@@ -17,7 +17,7 @@ const SUBCATEGORY_TAG_PREFIX='finwealth-subcategory:';
 const DEBT_UI_TYPES=['lend','borrow','collect','repay'];
 const DEBT_UI_TAGS=new Set(DEBT_UI_TYPES.map(item=>`wallet-ui:${item}`));
 const isDebtMovement=item=>(item.tags||[]).some(tag=>DEBT_UI_TAGS.has(String(tag)));
-const requestContext=new AsyncLocalStorage(),categoryCaches=new Map(),debtReportCaches=new Map(),dataCaches=new Map(),inflightRequests=new Map();
+const requestContext=new AsyncLocalStorage(),categoryCaches=new Map(),categoryTypeCaches=new Map(),debtReportCaches=new Map(),dataCaches=new Map(),inflightRequests=new Map();
 function readProfiles(){try{const parsed=JSON.parse(fs.readFileSync(profilesFile,'utf8'));return Array.isArray(parsed.profiles)?parsed.profiles.filter(item=>item&&item.id&&item.name&&item.token):[]}catch{return []}}
 let profiles=readProfiles();
 function saveProfiles(){fs.writeFileSync(profilesFile,JSON.stringify({profiles},null,2),{mode:0o600})}
@@ -77,6 +77,9 @@ function transactionSubcategory(transaction){
   return match?match[1].trim():'';
 }
 const transaction = (group,t) => ({id:group.id,journalId:t.transaction_journal_id,type:t.type,date:t.date,amount:Number(t.amount),description:t.description,category:t.category_name,subcategory:transactionSubcategory(t),sourceId:t.source_id,destinationId:t.destination_id,sourceName:t.source_name,destinationName:t.destination_name,tags:t.tags||[],budgetId:t.budget_id||null,budgetName:t.budget_name||null,billId:t.bill_id||null,billName:t.bill_name||null,notes:t.notes||''});
+// "Hôm nay" theo giờ Việt Nam; toISOString() là UTC nên trước 7h sáng sẽ bị lùi một ngày.
+const appTimeZone=process.env.TZ||'Asia/Ho_Chi_Minh',localDateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:appTimeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+const todayLocal=()=>localDateFormat.format(new Date());
 const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'');
 const validMonth=value=>/^\d{4}-\d{2}$/.test(value||'');
 function monthEnd(month){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+1);date.setUTCDate(0);return date.toISOString().slice(0,10)}
@@ -88,6 +91,17 @@ async function getAccounts(requested){
   const data=await cached(`accounts:${type}`,30_000,async()=>(await allPages(`/accounts?type=${type}`)).map(account));
   return requested==='savings'?data.filter(item=>item.typeLabel==='savingAsset'):data;
 }
+// Loại thu/chi của hạng mục buộc Firefly cộng dồn toàn bộ lịch sử (~5s), nên giữ lâu và làm mới ngầm.
+// Không xóa khi ghi giao dịch: lượt dùng 12 tháng gần nhất đã bù cho hạng mục vừa được dùng lần đầu.
+const CATEGORY_TYPES_TTL=12*3600_000;
+function categoryTypes(){
+  const key=profileKey(),entry=categoryTypeCaches.get(key)||{};categoryTypeCaches.set(key,entry);
+  if(!entry.promise&&!(entry.expires>Date.now())){
+    entry.promise=allPages(`/categories?start=1970-01-01&end=${todayLocal()}`).then(items=>{entry.data=new Map(items.map(item=>{const attributes=item.attributes||{};return [String(item.id),[...(attributes.spent?.length?['expense']:[]),...(attributes.earned?.length?['income']:[])]]}));entry.expires=Date.now()+CATEGORY_TYPES_TTL;return entry.data}).finally(()=>{entry.promise=null});
+  }
+  if(entry.data){entry.promise?.catch(error=>console.error(`Không làm mới được loại hạng mục: ${error.message}`));return Promise.resolve(entry.data)}
+  return entry.promise;
+}
 async function getTransactions(start,end,accountId=null){
   const safeAccount=/^\d+$/.test(String(accountId||''))?String(accountId):'',base=safeAccount?`/accounts/${safeAccount}/transactions`:'/transactions';
   return cached(`transactions:${safeAccount||'all'}:${start}:${end}`,45_000,async()=>{
@@ -96,7 +110,7 @@ async function getTransactions(start,end,accountId=null){
   });
 }
 async function getSummary(month){
-  const today=new Date().toISOString().slice(0,10),end=month===today.slice(0,7)?today:monthEnd(month);
+  const today=todayLocal(),end=month===today.slice(0,7)?today:monthEnd(month);
   return cached(`summary:${month}:${end}`,60_000,async()=>{
     const data=await firefly(`/summary/basic?start=${month}-01&end=${end}`),netWorth=Object.values(data).find(item=>item.key?.startsWith('net-worth-in-'));
     return {netWorth:Number(netWorth?.monetary_value||0),formatted:netWorth?.value_parsed||null,currency:netWorth?.currency_code||'VND'};
@@ -209,7 +223,7 @@ async function handleApi(req, res, url) {
     if(newToken&&newToken.length<100)throw Object.assign(new Error('Token Firefly không hợp lệ.'),{status:400});
     if(newToken)await fireflyWithToken('/accounts?type=asset&limit=1',newToken);
     profile.name=name;if(newToken)profile.token=newToken;saveProfiles();
-    clearProfileCaches(id);
+    clearProfileCaches(id);if(newToken)categoryTypeCaches.delete(id);
     return json(res,200,{data:{id:profile.id,name:profile.name}});
   }
   const accountMatch=url.pathname.match(/^\/api\/accounts\/(\d+)$/);
@@ -262,16 +276,17 @@ async function handleApi(req, res, url) {
   }
   if (req.method === 'GET' && url.pathname === '/api/categories') {
     const cacheKey=profileKey(),categoryCache=categoryCaches.get(cacheKey);if(categoryCache&&categoryCache.expires>Date.now())return json(res,200,{data:categoryCache.data});
-    const today=new Date().toISOString().slice(0,10);
-    const rankingStart=new Date();rankingStart.setFullYear(rankingStart.getFullYear()-1);
-    const [categoryItems,transactions]=await Promise.all([
-      allPages(`/categories?start=1970-01-01&end=${today}`),
-      getTransactions(rankingStart.toISOString().slice(0,10),today)
+    // Cùng khoảng 12 tháng với dashboard nên thường dùng lại được giao dịch đã cache.
+    const window=monthWindow(todayLocal().slice(0,7),12);
+    const [categoryItems,transactions,longTermTypes]=await Promise.all([
+      allPages('/categories'),
+      getTransactions(window.start,window.end),
+      categoryTypes()
     ]);
     const usage={expense:new Map(),income:new Map()};
     for(const item of transactions){if(isDebtMovement(item))continue;const type=item.type==='withdrawal'?'expense':item.type==='deposit'?'income':null,name=item.category;if(type&&name)usage[type].set(name,(usage[type].get(name)||0)+1)}
     const data=categoryItems.map(item=>{
-      const attributes=item.attributes||{},hasExpense=Array.isArray(attributes.spent)&&attributes.spent.length>0,hasIncome=Array.isArray(attributes.earned)&&attributes.earned.length>0;
+      const attributes=item.attributes||{},known=longTermTypes.get(String(item.id))||[],hasExpense=known.includes('expense')||usage.expense.has(attributes.name),hasIncome=known.includes('income')||usage.income.has(attributes.name);
       return {
         id:item.id,
         name:attributes.name||'',
@@ -284,7 +299,7 @@ async function handleApi(req, res, url) {
     return json(res,200,{data});
   }
   if(req.method==='GET'&&url.pathname==='/api/budgets'){
-    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:new Date().toISOString().slice(0,7);
+    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:todayLocal().slice(0,7);
     return json(res,200,{data:await getBudgets(month)});
   }
   if(req.method==='POST'&&url.pathname==='/api/budgets'){
@@ -307,7 +322,7 @@ async function handleApi(req, res, url) {
   const budgetLimitMatch=url.pathname.match(/^\/api\/budgets\/(\d+)\/limit$/);
   if(budgetLimitMatch&&req.method==='PUT'){
     const budgetId=budgetLimitMatch[1],input=await readJsonBody(req),amount=Number(input.amount);
-    const month=validMonth(input.month)?input.month:new Date().toISOString().slice(0,7),start=`${month}-01`,end=monthEnd(month);
+    const month=validMonth(input.month)?input.month:todayLocal().slice(0,7),start=`${month}-01`,end=monthEnd(month);
     if(!Number.isFinite(amount)||amount<0)throw Object.assign(new Error('Hạn mức không hợp lệ.'),{status:400});
     const existing=(await firefly(`/budgets/${budgetId}/limits?start=${start}&end=${end}`)).data||[];
     const current=existing.find(item=>String(item.attributes?.budget_id)===String(budgetId))||existing[0]||null;
@@ -319,7 +334,7 @@ async function handleApi(req, res, url) {
     clearProfileCaches();return json(res,200,{data:{budgetId,limitId:result.data?.id,amount}});
   }
   if(req.method==='GET'&&url.pathname==='/api/bills'){
-    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:new Date().toISOString().slice(0,7);
+    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:todayLocal().slice(0,7);
     return json(res,200,{data:await getBills(month)});
   }
   if(req.method==='POST'&&url.pathname==='/api/bills'){
@@ -346,10 +361,12 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/debt-report') {
     const requested=url.searchParams.get('period'),period=['all','year','12m'].includes(requested)?requested:'all',cacheKey=`${profileKey()}:${period}`,cached=debtReportCaches.get(cacheKey),refresh=url.searchParams.get('refresh')==='1';
     if(!refresh&&cached&&cached.expires>Date.now())return json(res,200,{data:cached.data});
-    const now=new Date(),end=now.toISOString().slice(0,10),startDate=new Date(now);
-    if(period==='year')startDate.setMonth(0,1);else if(period==='12m')startDate.setFullYear(startDate.getFullYear()-1);
+    const end=todayLocal(),startDate=new Date(`${end}T00:00:00Z`);
+    if(period==='year')startDate.setUTCMonth(0,1);else if(period==='12m')startDate.setUTCFullYear(startDate.getUTCFullYear()-1);
     const start=period==='all'?'2000-01-01':startDate.toISOString().slice(0,10);
-    const accounts=(await getAccounts('liabilities')).filter(item=>item.active),stats=new Map(accounts.map(item=>[String(item.id),{issued:0,settled:0}])),accountsById=new Map(accounts.map(item=>[String(item.id),item])),transactions=await getTransactions(start,end);
+    const accounts=(await getAccounts('liabilities')).filter(item=>item.active),stats=new Map(accounts.map(item=>[String(item.id),{issued:0,settled:0}])),accountsById=new Map(accounts.map(item=>[String(item.id),item]));
+    // Chỉ tải giao dịch của các tài khoản nợ (song song) thay vì toàn bộ lịch sử; bỏ trùng khi giao dịch nằm giữa hai tài khoản nợ.
+    const seenJournals=new Set(),transactions=(await Promise.all(accounts.map(item=>getTransactions(start,end,item.id)))).flat().filter(item=>!seenJournals.has(item.journalId)&&seenJournals.add(item.journalId));
     for(const transaction of transactions){
       const amount=Number(transaction.amount)||0,source=accountsById.get(String(transaction.sourceId)),destination=accountsById.get(String(transaction.destinationId));
       if(source){const item=stats.get(String(source.id));if(source.liabilityDirection==='credit')item.settled+=amount;else item.issued+=amount}
@@ -359,18 +376,18 @@ async function handleApi(req, res, url) {
     const data={period,start,end,lending:build('credit'),owing:build('debit')};debtReportCaches.set(cacheKey,{data,expires:Date.now()+5*60*1000});return json(res,200,{data});
   }
   if (req.method === 'GET' && url.pathname === '/api/dashboard') {
-    const today=new Date().toISOString().slice(0,10),month=validMonth(url.searchParams.get('month'))?url.searchParams.get('month'):today.slice(0,7),historyEnd=validDate(url.searchParams.get('historyEnd'))?url.searchParams.get('historyEnd'):today;
+    const today=todayLocal(),month=validMonth(url.searchParams.get('month'))?url.searchParams.get('month'):today.slice(0,7),historyEnd=validDate(url.searchParams.get('historyEnd'))?url.searchParams.get('historyEnd'):today;
     const defaultStart=new Date(`${historyEnd}T00:00:00Z`);defaultStart.setUTCDate(defaultStart.getUTCDate()-29);
     const historyStart=validDate(url.searchParams.get('historyStart'))?url.searchParams.get('historyStart'):defaultStart.toISOString().slice(0,10);
     if(historyStart>historyEnd)throw Object.assign(new Error('Khoảng lịch sử không hợp lệ.'),{status:400});
     return json(res,200,{data:await getDashboard(month,historyStart,historyEnd)});
   }
   if (req.method === 'GET' && url.pathname === '/api/summary') {
-    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:new Date().toISOString().slice(0,7);
+    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:todayLocal().slice(0,7);
     return json(res,200,{data:await getSummary(month)});
   }
   if (req.method === 'GET' && url.pathname === '/api/transactions') {
-    const requestedStart=url.searchParams.get('start'), requestedEnd=url.searchParams.get('end'), month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month')||'') ? url.searchParams.get('month') : new Date().toISOString().slice(0,7);
+    const requestedStart=url.searchParams.get('start'), requestedEnd=url.searchParams.get('end'), month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month')||'') ? url.searchParams.get('month') : todayLocal().slice(0,7);
     const monthEnd = new Date(`${month}-01T00:00:00Z`); monthEnd.setUTCMonth(monthEnd.getUTCMonth()+1); monthEnd.setUTCDate(0);
     const start=/^\d{4}-\d{2}-\d{2}$/.test(requestedStart||'')?requestedStart:`${month}-01`, end=/^\d{4}-\d{2}-\d{2}$/.test(requestedEnd||'')?requestedEnd:monthEnd.toISOString().slice(0,10);
     const accountId=/^\d+$/.test(url.searchParams.get('accountId')||'')?url.searchParams.get('accountId'):null;
@@ -378,7 +395,7 @@ async function handleApi(req, res, url) {
     return json(res,200,{data});
   }
   if (req.method === 'GET' && url.pathname === '/api/cashflow') {
-    const requested=url.searchParams.get('end'), endMonth=/^\d{4}-\d{2}$/.test(requested||'')?requested:new Date().toISOString().slice(0,7);
+    const requested=url.searchParams.get('end'), endMonth=/^\d{4}-\d{2}$/.test(requested||'')?requested:todayLocal().slice(0,7);
     const count=Math.min(12,Math.max(1,Number(url.searchParams.get('months'))||12));
     return json(res,200,{data:await getCashflow(endMonth,count)});
   }
@@ -394,6 +411,16 @@ async function handleApi(req, res, url) {
   if(transactionMatch&&req.method==='DELETE'){await firefly(`/transactions/${transactionMatch[1]}`,{method:'DELETE'});clearProfileCaches();res.writeHead(204);return res.end()}
   json(res,404,{message:'API không tồn tại.'});
 }
+// Chỉ phục vụ khi truy cập bằng tên máy cục bộ (chặn DNS rebinding) và chỉ nhận lệnh ghi do chính trang này gửi (chặn CSRF).
+const allowedHosts=new Set((process.env.ALLOWED_HOSTS||'localhost,127.0.0.1,[::1]').split(',').map(item=>item.trim().toLowerCase()).filter(Boolean));
+function foreignRequestReason(req){
+  const host=String(req.headers.host||'').toLowerCase();
+  if(!allowedHosts.has(host.replace(/:\d+$/,'')))return 'Host không được phép.';
+  if(['GET','HEAD'].includes(req.method))return null;
+  if(req.headers.origin){let originHost='';try{originHost=new URL(req.headers.origin).host.toLowerCase()}catch{}if(originHost!==host)return 'Nguồn yêu cầu không hợp lệ.'}
+  if(String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json')return 'Yêu cầu ghi phải gửi dạng JSON.';
+  return null;
+}
 function serve(res, pathname) {
   const relative=pathname==='/'?'index.html':decodeURIComponent(pathname).replace(/^\/+/, '');
   const file=path.resolve(root,relative);
@@ -401,4 +428,8 @@ function serve(res, pathname) {
   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
   res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache, must-revalidate','Pragma':'no-cache'}); fs.createReadStream(file).pipe(res);
 }
-http.createServer((req,res)=>{const url=new URL(req.url,'http://localhost'),profile=selectedProfile(req);requestContext.run({profileId:profile?.id||'none',token:profile?.token||defaultToken},async()=>{try{if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>console.log(`Wallet UI listening on :${port}`));
+http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),profile=selectedProfile(req);requestContext.run({profileId:profile?.id||'none',token:profile?.token||defaultToken},async()=>{try{if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
+  console.log(`Wallet UI listening on :${port}`);
+  // Tải trước loại hạng mục để lần mở "Thêm ghi chép" đầu tiên không phải chờ.
+  for(const profile of profiles)requestContext.run({profileId:profile.id,token:profile.token},()=>categoryTypes()?.catch(error=>console.error(`Không tải trước được loại hạng mục (${profile.name}): ${error.message}`)));
+});
