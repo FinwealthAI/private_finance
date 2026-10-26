@@ -367,12 +367,15 @@ async function handleApi(req, res, url) {
     const accounts=(await getAccounts('liabilities')).filter(item=>item.active),stats=new Map(accounts.map(item=>[String(item.id),{issued:0,settled:0}])),accountsById=new Map(accounts.map(item=>[String(item.id),item]));
     // Chỉ tải giao dịch của các tài khoản nợ (song song) thay vì toàn bộ lịch sử; bỏ trùng khi giao dịch nằm giữa hai tài khoản nợ.
     const seenJournals=new Set(),transactions=(await Promise.all(accounts.map(item=>getTransactions(start,end,item.id)))).flat().filter(item=>!seenJournals.has(item.journalId)&&seenJournals.add(item.journalId));
+    // Xếp theo dấu số dư thực tế (dương: người khác nợ mình, âm: mình nợ) thay vì chiều lúc tạo tài khoản,
+    // vì một tài khoản có thể đổi chiều, vd. thu hết khoản cho vay rồi đi vay lại từ cùng tài khoản.
+    const side=item=>{const balance=Number(item.balance)||0;return balance>0?'credit':balance<0?'debit':item.liabilityDirection};
     for(const transaction of transactions){
       const amount=Number(transaction.amount)||0,source=accountsById.get(String(transaction.sourceId)),destination=accountsById.get(String(transaction.destinationId));
-      if(source){const item=stats.get(String(source.id));if(source.liabilityDirection==='credit')item.settled+=amount;else item.issued+=amount}
-      if(destination){const item=stats.get(String(destination.id));if(destination.liabilityDirection==='credit')item.issued+=amount;else item.settled+=amount}
+      if(source){const item=stats.get(String(source.id));if(side(source)==='credit')item.settled+=amount;else item.issued+=amount}
+      if(destination){const item=stats.get(String(destination.id));if(side(destination)==='credit')item.issued+=amount;else item.settled+=amount}
     }
-    const build=direction=>{const rows=accounts.filter(item=>item.liabilityDirection===direction).map(item=>({id:item.id,name:item.name,balance:Math.abs(Number(item.balance)||0),active:item.active,...stats.get(String(item.id))})).sort((a,b)=>b.balance-a.balance),outstanding=rows.reduce((sum,item)=>sum+item.balance,0),settled=rows.reduce((sum,item)=>sum+item.settled,0),issued=rows.reduce((sum,item)=>sum+item.issued,0),total=Math.max(outstanding+settled,issued);return {rows,outstanding,settled,issued,total,progress:total>0?Math.min(100,settled/total*100):0}};
+    const build=direction=>{const rows=accounts.filter(item=>side(item)===direction).map(item=>({id:item.id,name:item.name,balance:Math.abs(Number(item.balance)||0),active:item.active,...stats.get(String(item.id))})).sort((a,b)=>b.balance-a.balance),outstanding=rows.reduce((sum,item)=>sum+item.balance,0),settled=rows.reduce((sum,item)=>sum+item.settled,0),issued=rows.reduce((sum,item)=>sum+item.issued,0),total=Math.max(outstanding+settled,issued);return {rows,outstanding,settled,issued,total,progress:total>0?Math.min(100,settled/total*100):0}};
     const data={period,start,end,lending:build('credit'),owing:build('debit')};debtReportCaches.set(cacheKey,{data,expires:Date.now()+5*60*1000});return json(res,200,{data});
   }
   if (req.method === 'GET' && url.pathname === '/api/dashboard') {
