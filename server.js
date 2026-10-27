@@ -385,10 +385,6 @@ async function handleApi(req, res, url) {
     if(historyStart>historyEnd)throw Object.assign(new Error('Khoảng lịch sử không hợp lệ.'),{status:400});
     return json(res,200,{data:await getDashboard(month,historyStart,historyEnd)});
   }
-  if (req.method === 'GET' && url.pathname === '/api/summary') {
-    const requested=url.searchParams.get('month'),month=validMonth(requested)?requested:todayLocal().slice(0,7);
-    return json(res,200,{data:await getSummary(month)});
-  }
   if (req.method === 'GET' && url.pathname === '/api/transactions') {
     const requestedStart=url.searchParams.get('start'), requestedEnd=url.searchParams.get('end'), month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month')||'') ? url.searchParams.get('month') : todayLocal().slice(0,7);
     const monthEnd = new Date(`${month}-01T00:00:00Z`); monthEnd.setUTCMonth(monthEnd.getUTCMonth()+1); monthEnd.setUTCDate(0);

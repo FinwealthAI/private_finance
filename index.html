@@ -98,10 +98,6 @@
                     <p class="greeting">Đang kết nối <strong id="currentProfileName">Firefly</strong></p>
                 </div>
                 <div class="header-right">
-                    <button class="hdr-btn" id="bellBtn" title="Thông báo">
-                        <i data-lucide="bell"></i>
-                        <span class="badge-dot"></span>
-                    </button>
                     <div class="profile-switcher">
                         <button class="user-avatar" id="userBtn" title="Chuyển kết nối Firefly"><span id="currentProfileInitials">FF</span></button>
                         <div class="profile-menu" id="profileMenu">
@@ -122,7 +118,6 @@
                         <h1>Trang chủ</h1>
                         <div class="page-actions">
                             <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới dữ liệu"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
-                            <button class="icon-action-btn" title="Cài đặt"><i data-lucide="settings-2"></i></button>
                         </div>
                     </div>
 
@@ -301,7 +296,6 @@
                         <div class="wallet-tabs">
                             <button class="w-tab active" data-wtarget="my-accounts">Tài khoản của tôi</button>
                             <button class="w-tab" data-wtarget="savings">Sổ tiết kiệm</button>
-                            <button class="w-tab" data-wtarget="accumulate">Tích lũy</button>
                         </div>
 
                         <!-- My Accounts Tab -->
@@ -314,11 +308,9 @@
                                     </div>
                                     <label class="w-select"><span>Loại tài khoản:</span><select id="walletTypeFilter"><option value="">Tất cả</option><option value="defaultAsset">Tài khoản tài sản</option><option value="cashWalletAsset">Tiền mặt</option><option value="ccAsset">Thẻ tín dụng</option><option value="savingAsset">Sổ tiết kiệm</option></select><i data-lucide="chevron-down"></i></label>
                                     <label class="w-select"><span>Trạng thái:</span><select id="walletStatusFilter"><option value="">Tất cả</option><option value="active">Đang hoạt động</option><option value="inactive">Đã tắt</option></select><i data-lucide="chevron-down"></i></label>
-                                    <label class="w-select"><span>Báo cáo:</span><select id="walletReportFilter"><option value="">Tất cả</option></select><i data-lucide="chevron-down"></i></label>
                                 </div>
                                 <div class="wfilter-right">
                                     <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới danh sách tài khoản"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
-                                    <button class="icon-action-btn" title="Cài đặt cột"><i data-lucide="settings-2"></i></button>
                                 </div>
                             </div>
 
@@ -336,78 +328,7 @@
                                         </tr>
                                     </thead>
                                     <tbody id="walletTableBody" data-api-content>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-green"><i data-lucide="banknote"></i></div><span>Tiền mặt</span></div></td>
-                                            <td class="money pos">10,650,138 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Tiền mặt</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-blue"><i data-lucide="credit-card"></i></div><span>VIB</span></div></td>
-                                            <td class="money pos">7,723,709 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Tài khoản ngân hàng</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-purple"><i data-lucide="wallet"></i></div><span>Ví MOMO</span></div></td>
-                                            <td class="money pos">201,194 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Ví điện tử</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-orange"><i data-lucide="credit-card"></i></div><span>VPB</span></div></td>
-                                            <td class="money pos">18,749,388 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Tài khoản ngân hàng</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-cyan"><i data-lucide="zap"></i></div><span>Zalo Pay</span></div></td>
-                                            <td class="money pos">179,834 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Ví điện tử</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-red"><i data-lucide="credit-card"></i></div><span>VIB Tín dụng</span></div></td>
-                                            <td class="money neg">-32,659,718 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Thẻ tín dụng</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-indigo"><i data-lucide="building"></i></div><span>Bất Động Sản</span></div></td>
-                                            <td class="money pos">1,650,000,374 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Tài sản</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-yellow"><i data-lucide="coins"></i></div><span>Ngoại Tệ &amp; Vàng</span></div></td>
-                                            <td class="money pos">33,334,000 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Đầu tư</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
-                                        <tr>
-                                            <td><div class="acc-cell"><div class="acc-icon-sm bg-pink"><i data-lucide="shield"></i></div><span>Bảo Hiểm</span></div></td>
-                                            <td class="money pos">106,346,000 đ</td>
-                                            <td><span class="status-badge active">Đang hoạt động</span></td>
-                                            <td>Bảo hiểm</td>
-                                            <td><span class="report-badge yes">Có</span></td>
-                                            <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                        </tr>
+                                        <tr><td colspan="5" class="api-empty">Đang tải dữ liệu...</td></tr>
                                     </tbody>
                                     <tfoot>
                                         <tr>
@@ -473,161 +394,7 @@
 
                             <!-- Savings List -->
                             <div class="savings-list" id="savingsList" data-api-content>
-                                <div class="sav-card">
-                                    <div class="sav-card-header">
-                                        <div class="sav-title-row">
-                                            <div class="sav-icon bg-blue"><i data-lucide="landmark"></i></div>
-                                            <div>
-                                                <p class="sav-name">Tiết kiệm VIB — 6 tháng</p>
-                                                <p class="sav-bank">Ngân hàng VIB</p>
-                                            </div>
-                                        </div>
-                                        <span class="sav-status active">Đang gửi</span>
-                                    </div>
-                                    <div class="sav-card-body">
-                                        <div class="sav-info-grid">
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Số tiền gốc</span>
-                                                <span class="sav-info-val">100,000,000 đ</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Lãi suất</span>
-                                                <span class="sav-info-val" style="color:#1e40af">6.5% / năm</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày gửi</span>
-                                                <span class="sav-info-val">15/03/2026</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày đáo hạn</span>
-                                                <span class="sav-info-val" style="color:#d97706">15/09/2026</span>
-                                            </div>
-                                        </div>
-                                        <div class="sav-progress-wrap">
-                                            <div class="sav-progress-labels">
-                                                <span>Tiến độ</span>
-                                                <span>83%</span>
-                                            </div>
-                                            <div class="sav-progress-bar"><div class="sav-progress-fill" style="width:83%;background:#3b82f6"></div></div>
-                                        </div>
-                                        <div class="sav-interest-preview">
-                                            <span>Dự kiến lãi:</span>
-                                            <span class="sav-interest-val">3,250,000 đ</span>
-                                        </div>
-                                    </div>
-                                    <div class="sav-card-footer">
-                                        <button class="sav-btn-secondary"><i data-lucide="eye"></i> Xem chi tiết</button>
-                                        <button class="sav-btn-secondary"><i data-lucide="edit-3"></i> Chỉnh sửa</button>
-                                        <button class="sav-btn-danger"><i data-lucide="log-out"></i> Tất toán</button>
-                                    </div>
-                                </div>
-
-                                <div class="sav-card">
-                                    <div class="sav-card-header">
-                                        <div class="sav-title-row">
-                                            <div class="sav-icon bg-orange"><i data-lucide="landmark"></i></div>
-                                            <div>
-                                                <p class="sav-name">Tiết kiệm VPBank — 12 tháng</p>
-                                                <p class="sav-bank">Ngân hàng VPBank</p>
-                                            </div>
-                                        </div>
-                                        <span class="sav-status active">Đang gửi</span>
-                                    </div>
-                                    <div class="sav-card-body">
-                                        <div class="sav-info-grid">
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Số tiền gốc</span>
-                                                <span class="sav-info-val">150,000,000 đ</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Lãi suất</span>
-                                                <span class="sav-info-val" style="color:#1e40af">6.2% / năm</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày gửi</span>
-                                                <span class="sav-info-val">20/08/2025</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày đáo hạn</span>
-                                                <span class="sav-info-val" style="color:#10b981">20/08/2026</span>
-                                            </div>
-                                        </div>
-                                        <div class="sav-progress-wrap">
-                                            <div class="sav-progress-labels">
-                                                <span>Tiến độ</span>
-                                                <span>100% — Đáo hạn hôm nay!</span>
-                                            </div>
-                                            <div class="sav-progress-bar"><div class="sav-progress-fill" style="width:100%;background:#10b981"></div></div>
-                                        </div>
-                                        <div class="sav-interest-preview">
-                                            <span>Dự kiến lãi:</span>
-                                            <span class="sav-interest-val">9,300,000 đ</span>
-                                        </div>
-                                    </div>
-                                    <div class="sav-card-footer">
-                                        <button class="sav-btn-secondary"><i data-lucide="eye"></i> Xem chi tiết</button>
-                                        <button class="sav-btn-secondary"><i data-lucide="edit-3"></i> Chỉnh sửa</button>
-                                        <button class="sav-btn-primary"><i data-lucide="log-out"></i> Tất toán ngay</button>
-                                    </div>
-                                </div>
-
-                                <div class="sav-card">
-                                    <div class="sav-card-header">
-                                        <div class="sav-title-row">
-                                            <div class="sav-icon bg-purple"><i data-lucide="landmark"></i></div>
-                                            <div>
-                                                <p class="sav-name">Online VIB — 3 tháng (TS)</p>
-                                                <p class="sav-bank">Ngân hàng VIB (Online)</p>
-                                            </div>
-                                        </div>
-                                        <span class="sav-status matured">Đáo hạn</span>
-                                    </div>
-                                    <div class="sav-card-body">
-                                        <div class="sav-info-grid">
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Số tiền gốc</span>
-                                                <span class="sav-info-val">37,500,000 đ</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Lãi suất</span>
-                                                <span class="sav-info-val" style="color:#1e40af">5.8% / năm</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày gửi</span>
-                                                <span class="sav-info-val">20/05/2026</span>
-                                            </div>
-                                            <div class="sav-info-item">
-                                                <span class="sav-info-label">Ngày đáo hạn</span>
-                                                <span class="sav-info-val" style="color:#6366f1">20/08/2026</span>
-                                            </div>
-                                        </div>
-                                        <div class="sav-progress-wrap">
-                                            <div class="sav-progress-labels">
-                                                <span>Tiến độ</span>
-                                                <span>100%</span>
-                                            </div>
-                                            <div class="sav-progress-bar"><div class="sav-progress-fill" style="width:100%;background:#6366f1"></div></div>
-                                        </div>
-                                        <div class="sav-interest-preview">
-                                            <span>Tổng lãi đã nhận:</span>
-                                            <span class="sav-interest-val">543,750 đ</span>
-                                        </div>
-                                    </div>
-                                    <div class="sav-card-footer">
-                                        <button class="sav-btn-secondary"><i data-lucide="eye"></i> Xem chi tiết</button>
-                                        <button class="sav-btn-secondary"><i data-lucide="refresh-cw"></i> Tái tục</button>
-                                        <button class="sav-btn-danger"><i data-lucide="trash-2"></i> Xóa</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Accumulate Tab -->
-                        <div class="w-tab-content" id="wc-accumulate">
-                            <div class="empty-state">
-                                <div class="empty-icon"><i data-lucide="trending-up"></i></div>
-                                <p>Bạn chưa có khoản tích lũy nào</p>
-                                <button class="primary-action-btn"><i data-lucide="plus"></i> Thêm khoản tích lũy</button>
+                                <div class="api-empty">Đang tải dữ liệu...</div>
                             </div>
                         </div>
 
@@ -786,7 +553,6 @@
                         </div>
                         <div class="txn-filters-right">
                             <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới lịch sử ghi chép"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
-                            <button class="icon-action-btn" title="Cài đặt cột"><i data-lucide="settings-2"></i></button>
                         </div>
                     </div>
 
@@ -811,96 +577,6 @@
                             </thead>
                             <tbody id="txnTableBody" data-api-content>
                                 <tr class="txn-initial-loading"><td colspan="6" class="api-empty">Đang tải dữ liệu từ Firefly...</td></tr>
-                                <tr class="txn-row" data-type="income">
-                                    <td class="date-cell"><span class="date-badge">18/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-green"><i data-lucide="banknote"></i></div> Tiền mặt</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#10b981"></div> Lương</div></td>
-                                    <td class="note-cell">Lương tháng 8</td>
-                                    <td class="num-col pos">24,500,000 đ</td>
-                                    <td class="num-col">—</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">20/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-orange"><i data-lucide="wallet"></i></div> MOMO</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#f59e0b"></div> Ăn uống</div></td>
-                                    <td class="note-cell">Cơm trưa</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">85,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">17/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-blue"><i data-lucide="credit-card"></i></div> VIB</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#3b82f6"></div> Đi lại</div></td>
-                                    <td class="note-cell">Đổ xăng xe</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">350,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">15/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-purple"><i data-lucide="credit-card"></i></div> VPB</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#8b5cf6"></div> Mua sắm</div></td>
-                                    <td class="note-cell">Quần áo mùa hè</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">1,200,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">12/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-green"><i data-lucide="banknote"></i></div> Tiền mặt</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#ec4899"></div> Sức khỏe</div></td>
-                                    <td class="note-cell">Khám bệnh</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">250,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">10/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-blue"><i data-lucide="credit-card"></i></div> VIB</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#6366f1"></div> Học tập</div></td>
-                                    <td class="note-cell">Khóa học online</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">500,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">08/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-orange"><i data-lucide="wallet"></i></div> MOMO</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#f59e0b"></div> Ăn uống</div></td>
-                                    <td class="note-cell">Cafe sáng</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">65,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">05/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-blue"><i data-lucide="credit-card"></i></div> VIB</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#14b8a6"></div> Nhà ở</div></td>
-                                    <td class="note-cell">Tiền điện nước</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">1,450,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">03/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-purple"><i data-lucide="credit-card"></i></div> VPB</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#d97706"></div> Giải trí</div></td>
-                                    <td class="note-cell">Xem phim</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">180,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
-                                <tr class="txn-row" data-type="expense">
-                                    <td class="date-cell"><span class="date-badge">01/08/2026</span></td>
-                                    <td><div class="mini-acc"><div class="acc-icon-sm bg-green"><i data-lucide="banknote"></i></div> Tiền mặt</div></td>
-                                    <td><div class="cat-cell"><div class="cat-dot" style="background:#ef4444"></div> Gia đình</div></td>
-                                    <td class="note-cell">Phụ giúp bố mẹ</td>
-                                    <td class="num-col">—</td>
-                                    <td class="num-col neg">3,000,000 đ</td>
-                                    <td><div class="row-actions"><button title="Sửa"><i data-lucide="edit-3"></i></button><button title="Xóa"><i data-lucide="trash-2"></i></button></div></td>
-                                </tr>
                             </tbody>
                             <tfoot>
                                 <tr>
