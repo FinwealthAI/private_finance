@@ -13,6 +13,10 @@ docker compose up -d --build wallet-ui
 
 Mở `http://localhost:8081`.
 
+## Đăng nhập
+
+Phải đăng nhập bằng email + mật khẩu của một user Firefly (kiểm tra qua trang đăng nhập web của Firefly; mật khẩu không được lưu). User phải là chủ token của ít nhất một hồ sơ trong `profiles.json`. Chủ (`owner`) của Firefly thấy mọi hồ sơ; user khác chỉ thấy hồ sơ của chính mình và không dùng được bảo hiểm, nhóm hạng mục chung, quản lý kết nối. Phiên giữ 30 ngày, lưu băm trong SQLite (`auth_sessions`) nên rebuild container không làm đăng xuất.
+
 Nếu token hiện tại không phải Personal Access Token của Firefly, tạo token trong **Options > Profile > OAuth > Personal Access Tokens**, rồi ghi token vào `firefly-iii/import/token.txt` hoặc đổi biến/mount `FIREFLY_TOKEN_FILE` trong Compose.
 
 ## Ánh xạ nghiệp vụ

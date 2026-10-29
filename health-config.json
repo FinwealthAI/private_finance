@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "savingsRateTarget": 20,
+  "emergencyMonths": {
+    "min": 3,
+    "target": 6
+  },
+  "debtServiceLimit": {
+    "warn": 30,
+    "danger": 40
+  },
+  "windowMonths": 6,
+  "goldPriceUrl": "https://finwealth.vn/mobile/api/charts/2435/",
+  "fxUrl": "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx?b=10",
+  "fxFallbackUrl": "https://open.er-api.com/v6/latest/USD",
+  "goldTypes": [
+    "SJC",
+    "Nhẫn 9999",
+    "PNJ",
+    "DOJI",
+    "Vàng khác"
+  ],
+  "investmentSuggestions": {
+    "011C066203": "securities",
+    "vàng": "gold",
+    "ngoai te & vang": "forex",
+    "bat đong san": "realEstate",
+    "bất động sản": "realEstate"
+  },
+  "accountGroups": {
+    "realEstate": [
+      "bat đong san",
+      "bất động sản"
+    ],
+    "fixed": [
+      "xe oto",
+      "bảo hiểm"
+    ],
+    "earmarked": [
+      "quỹ ăn chơi sonic"
+    ],
+    "provision": [
+      "Dự phòng phải thu khó đòi"
+    ]
+  },
+  "debtCategories": [
+    "Cho vay",
+    "Thu nợ",
+    "Trả nợ",
+    "Đi vay",
+    "Dự phòng nợ phải thu"
+  ],
+  "repayCategories": [
+    "Trả nợ"
+  ],
+  "savingsInterestCategories": [
+    "Lãi tiết kiệm"
+  ],
+  "investmentPnlCategory": "Lãi lỗ đầu tư",
+  "investmentPnlLegacyCategories": [
+    "Tiền lãi",
+    "Thua lỗ đầu tư"
+  ],
+  "categoryGroupDefaults": {
+    "debt": [
+      "Cho vay",
+      "Thu nợ",
+      "Trả nợ",
+      "Đi vay",
+      "Dự phòng nợ phải thu"
+    ],
+    "investment": [
+      "Lãi lỗ đầu tư",
+      "Thua lỗ đầu tư",
+      "Tiền lãi"
+    ],
+    "depreciation": [
+      "Khấu hao"
+    ],
+    "insurance": [
+      "Bảo hiểm",
+      "Bảo hiểm xe"
+    ],
+    "finance": [
+      "Chi phí tài chính"
+    ]
+  },
+  "sponsorWallets": {
+    "cash boss": "Boss",
+    "cash madam": "Madam"
+  },
+  "insurance": {
+    "reminderDays": [30, 7, 1],
+    "earlyPayDays": 45,
+    "staleMonths": 13,
+    "coverWarnYears": 3,
+    "coverDangerYears": 1,
+    "costGrowth": 0.08
+  },
+  "cardFeeCategory": "Chi phí tài chính",
+  "cardFeeCategories": [
+    "Chi phí tài chính"
+  ],
+  "cardRewardCategory": "Hoàn tiền thẻ",
+  "cardReminderDays": 7,
+  "cardPresets": [
+    {
+      "key": "vib-online-plus-2in1",
+      "label": "VIB Online Plus 2in1",
+      "source": "https://www.vib.com.vn/vn/the-tin-dung/vib-online-plus-2in1",
+      "note": "Điều khoản đọc từ trang VIB (biểu phí hiệu lực 19/03/2026, thể lệ điểm thưởng hiệu lực 06/03/2025). Ngày chốt sao kê và hạn mức do VIB cấp riêng cho từng khách hàng nên bạn tự nhập; lãi suất 2,54-3,71%/tháng tùy lịch sử tín dụng (30-44,5%/năm). Tích điểm: 5% chi tiêu trực tuyến nước ngoài, 3% trực tuyến còn lại, 0,1% chi tiêu khác (1 điểm = 1 đ), tối đa 600.000 điểm mỗi kỳ sao kê. Giao dịch trong sổ không có mã ngành của đơn vị chấp nhận thẻ nên việc nhận ra “trực tuyến” dựa vào từ khóa trong diễn giải: hãy chỉnh danh sách từ khóa cho đúng chi tiêu của bạn.",
+      "meta": {
+        "bank": "VIB",
+        "dueOffset": 25,
+        "lateFee": { "pct": 4, "min": 200000, "max": 2000000 },
+        "annualFee": { "amount": 599000, "waiveSpend": 0 },
+        "reward": {
+          "mode": "points",
+          "unit": 100,
+          "pointValue": 1,
+          "cap": 600000,
+          "minSpend": 0,
+          "excluded": ["Cho vay", "Trả nợ", "Đi vay", "Thu nợ", "Dự phòng nợ phải thu"],
+          "excludedKeywords": ["tiền điện", "tiền nước", "internet", "truyền hình", "nạp tiền điện thoại", "cước điện thoại", "trả góp", "đặt cọc", "thuế", "quảng cáo"],
+          "rules": [
+            { "name": "Trực tuyến nước ngoài (5%)", "categories": [], "keywords": ["openai", "chatgpt", "claude", "anthropic", "deepseek", "phí ai", "netflix", "spotify", "google", "youtube", "apple", "icloud", "amazon", "aws", "github", "canva", "notion", "midjourney", "cursor", "steam", "agoda", "booking"], "rate": 5, "cap": 0 },
+            { "name": "Trực tuyến còn lại (3%)", "categories": [], "keywords": ["shopee", "lazada", "tiki", "tiktok", "grab", "xanh sm", "traveloka", "vexere", "sendo", "online"], "rate": 3, "cap": 0 },
+            { "name": "Chi tiêu khác (0,1%)", "categories": [], "keywords": [], "rate": 0.1, "cap": 0 }
+          ]
+        }
+      }
+    }
+  ],
+  "sponsorCategory": "Góp quỹ",
+  "sponsorTopUp": true,
+  "debtProvision": {
+    "enabled": true,
+    "since": "2026-10",
+    "level2Months": 6,
+    "level3Months": 12,
+    "rates": {
+      "1": 0,
+      "2": 0,
+      "3": 1
+    },
+    "allowanceAccount": "Dự phòng phải thu khó đòi",
+    "expenseAccount": "Chi phí dự phòng nợ phải thu",
+    "revenueAccount": "Hoàn nhập dự phòng nợ phải thu",
+    "category": "Dự phòng nợ phải thu"
+  }
+}

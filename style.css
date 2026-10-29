@@ -290,6 +290,14 @@ html, body {
 .profile-add-btn { width:100%; display:flex; align-items:center; justify-content:center; gap:7px; margin-top:8px; padding:10px; border:1px dashed #b8c6d8; border-radius:9px; background:#fff; color:var(--primary); font:600 13px Inter,sans-serif; cursor:pointer; }
 .profile-add-btn:hover { background:var(--primary-light); border-color:var(--primary); }
 .profile-add-btn i { width:16px; height:16px; }
+.profile-add-btn[hidden] { display:none; }
+.profile-session { margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light); }
+.profile-session-email { padding:0 8px 8px; color:var(--text-muted); font-size:12px; word-break:break-all; }
+.profile-session-actions { display:flex; gap:6px; }
+.profile-logout-btn { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:#fff; color:var(--text-p); font:600 12.5px Inter,sans-serif; cursor:pointer; }
+.profile-logout-btn:hover { background:var(--surface-hover); border-color:#cbd5e1; }
+.profile-logout-btn.subtle { flex:0 0 auto; color:var(--text-muted); font-weight:500; }
+.profile-logout-btn i { width:15px; height:15px; }
 .profile-modal-box { width:min(620px,calc(100vw - 32px)); }
 .profile-security-note { display:flex; align-items:flex-start; gap:10px; padding:12px 14px; border-radius:10px; background:#ecfdf5; color:#047857; font-size:12px; }
 .profile-security-note i { width:18px; height:18px; flex-shrink:0; }
@@ -342,50 +350,18 @@ html, body {
 .primary-action-btn i { width:16px; height:16px; }
 
 /* ── DASHBOARD ── */
-.summary-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 16px;
-    margin-bottom: 24px;
-}
-
-.summary-card {
-    background: var(--surface);
-    border-radius: var(--radius-lg);
-    padding: 20px;
-    border: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    box-shadow: var(--shadow-xs);
-    transition: var(--transition);
-}
-.summary-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.card-icon {
-    width: 48px; height: 48px;
-    border-radius: var(--radius);
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-}
-.card-icon i { width:24px; height:24px; }
-.net-worth .card-icon { background: #e0e7ff; color: var(--accent); }
-.income .card-icon    { background: #d1fae5; color: var(--success); }
-.expense .card-icon   { background: #fee2e2; color: var(--danger); }
-.savings .card-icon   { background: #fef3c7; color: var(--warning); }
-
-.card-body { flex: 1; min-width: 0; }
 .card-label { font-size: 12px; color: var(--text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: .5px; }
 .card-value { font-size: 18px; font-weight: 700; color: var(--text-h); margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-change { font-size: 12px; display: flex; align-items: center; gap: 4px; }
-.card-change i { width:12px; height:12px; }
-.card-change.up   { color: var(--success); }
-.card-change.down { color: var(--danger); }
+
+/* Khối sức khỏe tài chính ở Trang chủ */
+.home-health { display:flex; flex-direction:column; gap:14px; margin-bottom:24px; }
 
 /* Dashboard Content */
+/* Cùng lưới 4 cột với các thẻ sức khỏe tài chính phía trên: biểu đồ 2 cột, tài khoản và giao dịch gần đây mỗi cái 1 cột, cao bằng nhau. */
 .dashboard-content {
     display: grid;
-    grid-template-columns: 1fr 360px;
-    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
 }
 
 .dash-card {
@@ -433,7 +409,7 @@ html, body {
 }
 .chart-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-.dash-right { display: flex; flex-direction: column; gap: 16px; }
+.dash-right { display: contents; }
 
 /* Account List in Dashboard */
 .account-list { display: flex; flex-direction: column; gap: 2px; }
@@ -1354,7 +1330,9 @@ html, body {
 .bill-actions button:hover { border-color:var(--primary); color:var(--primary); }
 .bill-actions button.danger:hover { border-color:var(--danger); color:var(--danger); }
 .bill-actions button i { width:15px; height:15px; }
-.bill-amount-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.bill-amount-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
+.bill-amount-grid>div { min-width:0; }
+.bill-amount-grid .form-input,.bill-amount-grid .form-select { width:100%; box-sizing:border-box; }
 .bill-amount-grid label { display:block; margin-bottom:6px; }
 
 .budget-row-actions { display:flex; gap:4px; flex-shrink:0; }
@@ -1406,3 +1384,488 @@ html, body {
 .budget-icon i { width:16px; height:16px; }
 .category-chips button { display:inline-flex; align-items:center; gap:7px; }
 .category-chips button.active .cat-icon { background:rgba(255,255,255,.22); color:#fff; }
+
+/* ===== Sức khỏe tài chính ===== */
+.health-page { display:flex; flex-direction:column; gap:28px; }
+.health-section { display:flex; flex-direction:column; gap:16px; }
+.health-section-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.health-section-head h2 { font-size:18px; color:var(--text-h); }
+.health-section-head p { color:var(--text-muted); font-size:13px; }
+.health-section .report-metric-grid { margin-bottom:0; }
+.health-split { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.health-split .report-chart-card { min-width:0; }
+.report-chart-box.health-chart { height:260px; }
+.report-metric strong.warn,.health-mini-grid strong.warn { color:var(--warning); }
+.health-note { margin-top:12px; color:var(--text-muted); font-size:12px; line-height:1.55; }
+.health-bar { position:relative; height:10px; background:var(--border); border-radius:99px; overflow:visible; }
+.health-bar>span { display:block; height:100%; border-radius:99px; background:var(--primary); transition:width .5s ease; }
+.health-bar>i { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--text-muted); }
+.health-bar.thin { height:6px; }
+.health-composition-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 150px 52px; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--border-light); font-size:13px; }
+.health-composition-row span { color:var(--text-p); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.health-composition-row strong { color:var(--text-h); font-size:13px; text-align:right; }
+.health-composition-row em { font-style:normal; color:var(--text-muted); font-size:12px; text-align:right; }
+.health-runway { padding:12px 0; border-bottom:1px solid var(--border-light); }
+.health-runway:last-of-type { border-bottom:0; }
+.health-runway-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:9px; }
+.health-runway-head span { color:var(--text-p); font-size:13px; font-weight:600; }
+.health-runway-head strong { color:var(--text-h); font-size:22px; }
+.health-runway small { display:block; margin-top:8px; color:var(--text-muted); font-size:12px; }
+.health-runway.ok .health-bar>span { background:var(--success); }
+.health-runway.warn .health-bar>span { background:var(--warning); }
+.health-runway.bad .health-bar>span { background:var(--danger); }
+.health-runway.ok .health-runway-head strong { color:var(--success); }
+.health-runway.bad .health-runway-head strong { color:var(--danger); }
+.health-mini-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.health-mini-grid>div { display:flex; flex-direction:column; gap:4px; padding:12px; border:1px solid var(--border); border-radius:11px; background:var(--surface-hover); min-width:0; }
+.health-mini-grid span { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; }
+.health-mini-grid strong { color:var(--text-h); font-size:19px; }
+.health-mini-grid small { color:var(--text-faint); font-size:11px; line-height:1.4; }
+.health-debt-list>div { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid var(--border-light); font-size:13px; }
+.health-debt-list span { color:var(--text-p); }
+.health-table-wrap { overflow-x:auto; }
+.health-table { width:100%; border-collapse:collapse; font-size:13px; }
+.health-table th { text-align:left; padding:0 12px 10px; color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; border-bottom:1px solid var(--border); }
+.health-table td { padding:14px 12px; vertical-align:top; border-bottom:1px solid var(--border-light); color:var(--text-p); line-height:1.55; }
+.health-table td:first-child { width:150px; white-space:nowrap; }
+.health-table td b { color:var(--text-h); display:block; }
+.health-table td small { display:block; color:var(--text-faint); font-size:11px; }
+.health-table .num-col { text-align:right; white-space:nowrap; }
+.health-table .muted { color:var(--text-faint); }
+.health-years { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px; font-size:12px; }
+.health-years .pos { color:var(--success); } .health-years .neg { color:var(--danger); }
+.health-link-btn { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:6px 11px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--primary); font:600 12px Inter,sans-serif; cursor:pointer; }
+.health-link-btn:hover { background:var(--primary-light); }
+.health-link-btn i { width:14px; height:14px; }
+#pnlModal .modal-box { width:520px; }
+@media (max-width:1100px) { .health-split { grid-template-columns:1fr; } .health-mini-grid { grid-template-columns:1fr; } }
+
+/* ===== Đầu tư ===== */
+.invest-page { display:flex; flex-direction:column; gap:24px; }
+.invest-page .report-metric-grid { margin-bottom:0; }
+.invest-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:16px; }
+.invest-list .api-empty { grid-column:1 / -1; border:1px dashed var(--border); border-radius:14px; background:#fff; }
+.invest-card { border:1px solid var(--border); border-radius:14px; padding:18px; background:#fff; box-shadow:var(--shadow-xs); display:flex; flex-direction:column; gap:14px; min-width:0; }
+.invest-card-head { display:flex; align-items:center; gap:12px; }
+.invest-icon { width:40px; height:40px; border-radius:11px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.invest-icon i { width:20px; height:20px; }
+.invest-icon.gold { background:#fef3c7; color:#b45309; } .invest-icon.securities { background:#e0e7ff; color:#4338ca; } .invest-icon.forex { background:#dcfce7; color:#15803d; }
+.invest-card-title { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.invest-card-title b { color:var(--text-h); font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.invest-card-title small,.invest-value small { color:var(--text-muted); font-size:12px; }
+.invest-value { text-align:right; display:flex; flex-direction:column; gap:2px; }
+.invest-value strong { color:var(--text-h); font-size:18px; }
+.invest-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 14px; margin:0; }
+.invest-stats dt { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+.invest-stats dd { margin:3px 0 0; color:var(--text-h); font-size:13px; font-weight:600; }
+.invest-lots { display:flex; flex-direction:column; gap:4px; padding:10px 12px; border-radius:10px; background:var(--surface-hover); font-size:12px; color:var(--text-p); }
+.invest-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.invest-actions .btn-save,.invest-actions .btn-save-outline { padding:8px 14px; font-size:13px; }
+.invest-actions .btn-save i,.invest-actions .btn-save-outline i { width:15px; height:15px; }
+.invest-actions button:disabled { opacity:.45; cursor:not-allowed; }
+.invest-actions .health-link-btn { margin-top:0; }
+.invest-trades h4 { margin:0 0 6px; color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; }
+.invest-trades>div { display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-bottom:1px solid var(--border-light); font-size:12px; color:var(--text-p); }
+.invest-trades>div:last-child { border-bottom:0; }
+.invest-trades b.pos { color:var(--success); } .invest-trades b.neg { color:var(--danger); }
+.invest-suggest { border:1px solid #fde68a; background:#fffbeb; border-radius:14px; padding:14px 18px; display:flex; flex-direction:column; gap:10px; }
+.invest-suggest h3 { margin:0; font-size:14px; color:#92400e; }
+.invest-suggest>div { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; color:var(--text-p); }
+.invest-suggest .health-link-btn { margin-top:0; }
+.invest-opening { display:flex; flex-direction:column; gap:14px; padding:14px; border:1px dashed var(--border); border-radius:12px; background:var(--surface-hover); }
+.invest-opening[hidden],.invest-opening .form-row[hidden] { display:none; }
+.invest-preview { display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-radius:10px; background:var(--surface-hover); }
+.invest-preview>div { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; color:var(--text-p); }
+.invest-preview strong { color:var(--text-h); font-size:15px; }
+.link-btn { border:0; background:transparent; color:var(--primary); font:600 12px Inter,sans-serif; cursor:pointer; padding:0 0 0 6px; }
+.link-btn:hover { text-decoration:underline; }
+#investAccountModal .modal-box,#investTradeModal .modal-box,#investCashModal .modal-box { width:520px; }
+#investAccountModal .modal-body,#investTradeModal .modal-body,#investCashModal .modal-body { max-height:70vh; overflow-y:auto; }
+@media (max-width:1100px) { .invest-list { grid-template-columns:1fr; } .invest-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.report-metric strong span { font-size:inherit; font-weight:inherit; letter-spacing:normal; text-transform:none; color:inherit; }
+.report-metric strong span.pos { color:var(--success); } .report-metric strong span.neg { color:var(--danger); }
+
+.invest-menu { position:relative; flex-shrink:0; }
+.invest-card-head .account-menu-popover { right:0; left:auto; min-width:210px; }
+.invest-row-del { border:0; background:transparent; color:var(--text-faint); cursor:pointer; padding:2px 0 2px 8px; vertical-align:middle; }
+.invest-row-del:hover { color:var(--danger); }
+.invest-row-del i { width:14px; height:14px; }
+.invest-trades>div>span:last-child { display:inline-flex; align-items:center; white-space:nowrap; }
+.invest-import { display:flex; flex-direction:column; gap:8px; }
+.invest-import h4 { margin:0; font-size:13px; color:var(--text-h); }
+.invest-import-row { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; align-items:start; padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:#fff; font-size:12px; color:var(--text-p); cursor:pointer; }
+.invest-import-row input { grid-row:1 / span 2; margin-top:3px; accent-color:var(--primary); }
+.invest-import-row em { font-style:normal; color:var(--text-muted); }
+.invest-menu .account-menu-trigger { width:32px; height:32px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text-muted); cursor:pointer; }
+.invest-menu .account-menu-trigger:hover { background:var(--surface-hover); color:var(--text-h); }
+.invest-menu .account-menu-trigger i { width:16px; height:16px; }
+.invest-menu .account-menu-popover { top:38px; }
+.invest-menu .account-menu-popover button { display:flex; align-items:center; width:100%; min-height:40px; padding:9px 11px; gap:10px; border:0; border-radius:8px; background:transparent; color:#344155; font:14px Inter,sans-serif; white-space:nowrap; cursor:pointer; text-align:left; }
+.invest-menu .account-menu-popover button i { width:16px; height:16px; flex-shrink:0; }
+.invest-menu .account-menu-popover button:hover { background:#edf7fc; color:#008ec9; }
+.invest-menu .account-menu-popover button.danger { color:#dc3545; }
+.invest-menu .account-menu-popover button.danger:hover { background:#fff0f1; color:#c82333; }
+.invest-actions .btn-save,.invest-actions .btn-save-outline { display:inline-flex; align-items:center; gap:6px; line-height:1; }
+.invest-row-link { cursor:pointer; border-radius:6px; transition:background .15s ease; }
+.invest-row-link:hover { background:var(--surface-hover); }
+.invest-row-link:hover>span:first-child { color:var(--primary); }
+.txn-row-focus td { background:#fff4c2!important; transition:background .6s ease; }
+
+/* Danh sách gọn và trang chi tiết tài khoản đầu tư */
+.invest-card.compact { cursor:pointer; gap:12px; transition:border-color .15s ease, box-shadow .15s ease; }
+.invest-card.compact:hover,.invest-card.compact:focus-visible { border-color:var(--primary); box-shadow:var(--shadow-sm); outline:none; }
+.invest-chevron { width:18px; height:18px; color:var(--text-faint); flex-shrink:0; }
+.invest-card.compact:hover .invest-chevron { color:var(--primary); }
+.invest-mini-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding-top:12px; border-top:1px solid var(--border-light); }
+.invest-mini-stats span { display:block; color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+.invest-mini-stats b { display:block; margin-top:3px; color:var(--text-h); font-size:13px; }
+.invest-list { grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); }
+.invest-detail { gap:20px; }
+.invest-detail-head { display:flex; }
+.invest-detail-head .health-link-btn { margin-top:0; }
+.invest-detail-title { display:flex; align-items:center; gap:14px; }
+.invest-detail-title>div:nth-child(2) { flex:1; min-width:0; }
+.invest-detail-title h2 { margin:0; font-size:22px; color:var(--text-h); }
+.invest-detail-title small { color:var(--text-muted); font-size:13px; }
+.invest-detail-title .invest-icon { width:48px; height:48px; }
+.invest-detail .report-metric-grid { margin-bottom:0; }
+.invest-detail-section { border:1px solid var(--border); border-radius:14px; padding:18px 20px; background:#fff; }
+.invest-detail-section h3 { margin:0 0 12px; font-size:15px; color:var(--text-h); }
+.invest-detail-section h3 small { margin-left:8px; color:var(--text-faint); font-size:12px; font-weight:400; }
+.invest-detail-section .api-empty { padding:16px; }
+
+/* ===== Thẻ tín dụng ===== */
+.cards-page { display:flex; flex-direction:column; gap:18px; }
+.cards-page>.api-empty { border:1px dashed var(--border); border-radius:14px; background:#fff; }
+.card-panel { border:1px solid var(--border); border-radius:16px; padding:20px; background:var(--bg); display:flex; flex-direction:column; gap:16px; }
+.card-title { flex-wrap:wrap; }
+.card-title>div:nth-child(2) { flex:1; min-width:160px; }
+.card-title h2 { font-size:20px; }
+.invest-icon.card { background:#fce7f3; color:#be185d; }
+.card-sections { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); gap:16px; align-items:start; }
+.card-col { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.card-sec { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.card-rules-table td small { display:block; color:var(--text-muted); font-size:11px; line-height:1.4; }
+.card-rules-table th:first-child,.card-rules-table td:first-child { min-width:150px; width:34%; }
+.card-sec h3 { margin:0; display:flex; align-items:center; gap:6px; }
+.card-wide { grid-column:1 / -1; }
+.card-statement-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.card-statement-head small,.card-limit small { color:var(--text-muted); font-size:12px; }
+.card-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; }
+.card-metric { padding:11px 12px; border:1px solid var(--border-light); border-radius:10px; background:var(--surface-hover); display:flex; flex-direction:column; gap:3px; min-width:0; }
+.card-metric>span { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; display:flex; align-items:center; gap:4px; }
+.card-metric b { color:var(--text-h); font-size:15px; overflow-wrap:anywhere; }
+.card-metric small { color:var(--text-muted); font-size:11px; }
+.card-limit { display:flex; flex-direction:column; gap:6px; }
+.card-bar>span { background:var(--success); }
+.card-bar.warn>span { background:var(--warning); }
+.card-bar.bad>span { background:var(--danger); }
+.card-subhead { margin:4px 0 0; font-size:13px; color:var(--text-h); }
+.health-note.warn { color:#b45309; }
+.card-sec .health-note { margin-top:0; }
+.card-details { border:1px solid var(--border); border-radius:12px; padding:10px 14px; background:#fff; }
+.card-details summary { cursor:pointer; color:var(--text-h); font-size:13px; font-weight:600; }
+.card-details[open] summary { margin-bottom:10px; }
+.card-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.card-chips .health-link-btn { margin-top:0; }
+.card-closed { display:flex; justify-content:space-between; padding:6px 0; color:var(--text-muted); font-size:13px; }
+.card-alerts { display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
+.card-alert { display:flex; align-items:center; gap:10px; width:100%; padding:11px 14px; border:1px solid #fde68a; border-radius:12px; background:#fffbeb; color:#92400e; font:500 13px Inter,sans-serif; text-align:left; cursor:pointer; }
+.card-alert span { flex:1; min-width:0; }
+.card-alert i,.card-alert svg { width:18px; height:18px; flex-shrink:0; }
+.card-alert.overdue { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+.card-alert:hover { filter:brightness(.97); }
+.form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 14px; }
+.card-setup-box { width:720px; }
+.card-setup-box .modal-body { max-height:72vh; }
+.card-fieldset { margin:0; padding:12px 14px 14px; border:1px solid var(--border); border-radius:12px; display:flex; flex-direction:column; gap:12px; min-width:0; }
+.card-fieldset legend { padding:0 6px; color:var(--text-h); font-size:13px; font-weight:700; }
+.card-rules-head { display:flex; flex-direction:column; gap:2px; }
+.card-rules-head small { color:var(--text-muted); }
+.card-rule { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,.8fr) minmax(0,1fr) auto; gap:8px; align-items:center; margin-bottom:12px; padding-bottom:12px; border-bottom:1px dashed var(--border); }
+.card-rule .form-input { min-width:0; padding:8px 10px; font-size:13px; }
+.card-rule [data-rule="name"] { order:1; } .card-rule [data-rule="rate"] { order:2; } .card-rule [data-rule="cap"] { order:3; } .card-rule .invest-row-del { order:4; }
+.card-rule [data-rule="categories"] { order:5; grid-column:1 / -1; } .card-rule [data-rule="keywords"] { order:6; grid-column:1 / -1; }
+.card-pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#cardRewardBox { display:flex; flex-direction:column; gap:14px; }
+.card-fieldset .amount-input input { min-width:0; font-size:15px; }
+.card-fieldset .amount-input .currency { padding-right:12px; }
+#cardPresetNote { line-height:1.5; }
+@media (max-width:720px) { .form-grid { grid-template-columns:1fr; } .card-rule { grid-template-columns:1fr 1fr; } }
+.invest-detail-foot { display:flex; }
+.invest-detail-foot .health-link-btn { margin-top:0; }
+.invest-table { width:100%; border-collapse:collapse; font-size:13px; }
+.invest-table th { text-align:left; padding:0 10px 10px; color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; border-bottom:1px solid var(--border); white-space:nowrap; }
+.invest-table td { padding:11px 10px; border-bottom:1px solid var(--border-light); color:var(--text-p); }
+.invest-table tbody tr:last-child td { border-bottom:0; }
+.invest-table .num-col { text-align:right; white-space:nowrap; }
+.invest-table tr.invest-row-link:hover td { background:var(--surface-hover); }
+.invest-table tr.invest-row-link:hover td:nth-child(2) { color:var(--primary); }
+.invest-page[hidden] { display:none; }
+
+.txn-invest-note { display:flex; align-items:center; gap:12px; margin:0 0 14px; padding:10px 14px; border:1px solid #bfdbfe; border-radius:11px; background:#eff6ff; color:var(--text-p); font-size:13px; }
+.txn-invest-note[hidden] { display:none; }
+.txn-invest-note>i { width:18px; height:18px; color:var(--primary); flex-shrink:0; }
+.txn-invest-note>span { flex:1; min-width:0; }
+.txn-invest-note .health-link-btn { margin-top:0; white-space:nowrap; }
+#page-transactions .txn-summary-strip.invest-mode .net-strip { display:flex; }
+#wc-invest .invest-page { margin-top:4px; }
+#wc-invest .invest-list { grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); }
+.wallet-tab-note { margin:0 0 12px; color:var(--text-muted); font-size:13px; }
+.wallet-row-actions .wallet-activate-btn { width:auto; padding:0 12px; gap:6px; border:1px solid var(--border); background:#fff; color:var(--primary); font:600 13px Inter,sans-serif; white-space:nowrap; }
+.wallet-row-actions .wallet-activate-btn i { width:15px; height:15px; }
+#walletViewTabs { margin-top:4px; }
+.wallet-table .status-badge { white-space:nowrap; }
+.health-trend { margin-top:14px; padding-top:12px; border-top:1px solid var(--border-light); }
+.health-trend-head { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; }
+.health-trend-head b { color:var(--text-h); font-size:13px; }
+.health-trend-head small { color:var(--text-faint); font-size:11px; }
+.report-chart-box.health-chart.small { height:230px; }
+#healthRunwaySection .health-section-head .health-link-btn { margin-top:0; margin-left:auto; }
+.runway-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.report-metric.runway-tier1 { border-top:3px solid #ef4444; } .report-metric.runway-tier2 { border-top:3px solid #3b82f6; } .report-metric.runway-tier3 { border-top:3px solid #10b981; }
+.report-metric strong.warn { color:var(--warning); }
+#categoryGroupsModal .modal-box { width:680px; }
+#categoryGroupsModal .modal-body { max-height:72vh; overflow-y:auto; display:flex; flex-direction:column; gap:14px; }
+#categoryGroupsModal .settle-summary dl { grid-template-columns:repeat(3,1fr); }
+.form-select.compact { min-height:34px; padding:5px 10px; font-size:13px; }
+@media (max-width:900px) { .runway-grid { grid-template-columns:1fr; } }
+
+/* ===== Cài đặt ===== */
+.header-settings { text-decoration:none; }
+.header-settings.active { color:var(--primary); border-color:var(--primary); background:var(--primary-light); }
+.settings-layout { display:grid; grid-template-columns:240px minmax(0,1fr); gap:20px; align-items:start; }
+.settings-nav { display:flex; flex-direction:column; gap:4px; padding:10px; border:1px solid var(--border); border-radius:14px; background:#fff; position:sticky; top:12px; }
+.settings-nav-item { display:flex; align-items:center; gap:10px; padding:10px 12px; border:0; border-radius:9px; background:transparent; color:var(--text-p); font:500 14px Inter,sans-serif; text-align:left; cursor:pointer; }
+.settings-nav-item i { width:17px; height:17px; flex-shrink:0; color:var(--text-muted); }
+.settings-nav-item:hover { background:var(--surface-hover); }
+.settings-nav-item.active { background:var(--primary-light); color:var(--primary); font-weight:600; }
+.settings-nav-item.active i { color:var(--primary); }
+.settings-content { min-width:0; }
+.settings-card { border:1px solid var(--border); border-radius:14px; padding:22px; background:#fff; display:flex; flex-direction:column; gap:18px; }
+.settings-card-head h2 { margin:0 0 6px; font-size:18px; color:var(--text-h); }
+.settings-card-head p { margin:0; color:var(--text-muted); font-size:13px; line-height:1.6; }
+.settings-totals { display:flex; flex-wrap:wrap; gap:12px; }
+.settings-totals>div { display:flex; flex-direction:column; gap:3px; min-width:150px; padding:12px 14px; border:1px solid var(--border); border-radius:11px; background:var(--surface-hover); }
+.settings-totals span { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+.settings-totals strong { color:var(--text-h); font-size:16px; }
+.settings-totals small { color:var(--text-faint); font-size:11px; }
+@media (max-width:900px) { .settings-layout { grid-template-columns:1fr; } .settings-nav { position:static; flex-direction:row; flex-wrap:wrap; } }
+.bill-auto-box { border:1px dashed var(--border); border-radius:12px; padding:12px 14px; background:var(--surface-hover); gap:12px; }
+.bill-auto-box>div:not([hidden]) { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
+.bill-auto-tag { color:var(--primary); font-weight:600; }
+/* Popup hóa đơn rộng hơn: khung co theo chiều cao cửa sổ, thân cuộn, nút Hủy/Lưu luôn nằm trong khung. */
+#addBillModal .modal-box { width:760px; max-width:calc(100vw - 32px); max-height:calc(100vh - 32px); display:flex; flex-direction:column; }
+#addBillModal .modal-header,#addBillModal .modal-footer { flex-shrink:0; }
+#addBillModal .modal-body { flex:1 1 auto; min-height:0; max-height:none; overflow-x:hidden; overflow-y:auto; }
+#addBillModal .bill-amount-grid.bill-schedule-grid { grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr)); }
+@media(max-width:720px){ #addBillModal .bill-amount-grid.bill-schedule-grid { grid-template-columns:1fr; } }
+
+/* Phân nhóm hạng mục: bảng tổng theo nhóm, thanh tìm/lọc và ghi chú cuối bảng */
+.category-summary tr.is-living td { font-weight:700; color:var(--text-h); }
+.settings-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.settings-toolbar input[type=search] { flex:1 1 220px; max-width:320px; }
+.settings-toolbar .muted { margin-left:auto; color:var(--text-faint); font-size:12px; }
+.settings-note { margin:0; color:var(--text-muted); font-size:12px; line-height:1.6; }
+tr[hidden] { display:none; }
+.form-input.compact { min-height:34px; padding:5px 10px; font-size:13px; }
+
+/* ===== Báo cáo: tab tổng quan "Sức khỏe tài chính" và các báo cáo con ===== */
+.report-stack { display:flex; flex-direction:column; gap:16px; }
+.report-lead { color:var(--text-p); font-size:13px; }
+.health-summary { display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; margin-bottom:16px; }
+.health-summary small { color:var(--text-muted); font-size:12px; margin-left:4px; }
+.health-status { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:99px; font:600 11px Inter,sans-serif; font-style:normal; white-space:nowrap; }
+.health-status i, .health-status svg { width:13px; height:13px; }
+.health-status.good { color:#047857; background:#ecfdf5; }
+.health-status.warn { color:#b45309; background:#fffbeb; }
+.health-status.bad { color:#b91c1c; background:#fef2f2; }
+.health-status.none { color:var(--text-muted); background:var(--border-light); }
+.health-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+.health-tile { display:flex; flex-direction:column; align-items:stretch; gap:6px; min-width:0; padding:16px 16px 14px; border:1px solid var(--border); border-radius:13px; background:#fff; box-shadow:var(--shadow-xs); text-align:left; font-family:Inter,sans-serif; cursor:pointer; transition:var(--transition); }
+.health-tile:hover { border-color:var(--primary); box-shadow:var(--shadow-sm); transform:translateY(-1px); }
+.health-tile:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.health-tile-label { display:flex; align-items:center; gap:7px; color:var(--text-muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; min-width:0; }
+.health-tile-label i, .health-tile-label svg { width:15px; height:15px; flex-shrink:0; color:var(--text-faint); }
+.health-tile-value { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; }
+.health-tile-value strong { color:var(--text-h); font-size:21px; line-height:1.25; }
+.health-tile-value strong.pos { color:var(--success); } .health-tile-value strong.neg { color:var(--danger); } .health-tile-value strong.warn { color:var(--warning); }
+.health-tile>small { color:var(--text-muted); font-size:12px; line-height:1.45; }
+.health-spark { width:100%; height:34px; margin-top:2px; overflow:visible; }
+.health-spark polyline { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.health-spark rect.up { fill:rgba(16,185,129,.78); } .health-spark rect.down { fill:rgba(239,68,68,.6); }
+.health-spark .guide { stroke:var(--warning); stroke-width:1.5; stroke-dasharray:4 3; vector-effect:non-scaling-stroke; }
+.health-tile-link { display:flex; align-items:center; gap:5px; margin-top:auto; padding-top:8px; color:var(--primary); font-size:12px; font-weight:600; }
+.health-tile-link i, .health-tile-link svg { width:14px; height:14px; transition:transform .18s ease; }
+.health-tile:hover .health-tile-link svg { transform:translateX(2px); }
+.report-group-badge { flex-shrink:0; padding:2px 7px; border-radius:99px; background:var(--border-light); color:var(--text-muted); font:600 10px Inter,sans-serif; font-style:normal; white-space:nowrap; }
+.report-category-name>span:not(.report-category-rank) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.health-composition-row span small { display:block; color:var(--text-faint); font-size:11px; }
+.flow-table td small { display:inline; margin-left:6px; }
+.flow-table td.pos { color:var(--success); } .flow-table td.neg { color:var(--danger); }
+.debt-overview-card { margin-bottom:20px; }
+@media (max-width:1200px) { .health-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:600px) { .health-tiles { grid-template-columns:1fr; } }
+
+/* ===== Cấp độ thu hồi của khoản cho vay ===== */
+.debt-level-chips { display:flex; flex-wrap:wrap; gap:8px; margin:-4px 0 18px; }
+.debt-level-chip { display:inline-flex; align-items:baseline; gap:7px; padding:5px 11px; border:1px solid var(--border); border-radius:99px; background:#fff; color:var(--text-p); font-size:12px; }
+.debt-level-chip b { color:var(--text-muted); font-weight:600; }
+.debt-level-chip em { color:var(--text-faint); font-style:normal; font-size:11px; }
+.debt-level-chip.level-2 { border-color:#fde68a; background:#fffbeb; }
+.debt-level-chip.level-3 { border-style:dashed; color:var(--text-muted); }
+.debt-level { flex-shrink:0; width:172px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text-p); font:500 12px Inter,sans-serif; cursor:pointer; }
+.debt-level.level-2 { border-color:#fde68a; background:#fffbeb; color:#b45309; }
+.debt-level.level-3 { border-color:#e5e7eb; background:var(--border-light); color:var(--text-muted); }
+.debt-level:disabled { opacity:.5; cursor:wait; }
+@media (max-width:720px) { .debt-level { width:118px; } }
+
+/* Phân nhóm tuổi nợ và dự phòng phải thu khó đòi */
+.debt-group-pills { display:flex; flex-wrap:wrap; gap:5px; margin-top:5px; }
+.debt-group-pill { padding:1px 8px; border-radius:99px; background:var(--border-light); color:var(--text-muted); font:600 10.5px Inter,sans-serif; white-space:nowrap; }
+.debt-group-pill.level-2 { background:#fffbeb; color:#b45309; }
+.debt-group-pill.level-3 { background:#fef2f2; color:#b91c1c; }
+.debt-amount small { display:block; margin-top:2px; color:var(--text-muted); font:500 11px Inter,sans-serif; text-align:right; }
+.debt-provision-card { margin:0 0 20px; padding:16px 18px; border:1px solid var(--border); border-radius:13px; background:#fff; }
+.debt-provision-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.debt-provision-grid>div { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.debt-provision-grid span { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; }
+.debt-provision-grid strong { color:var(--text-h); font-size:17px; }
+@media (max-width:900px) { .debt-provision-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* ===== Chú giải (dấu "i") ===== */
+.info-tip { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:15px; height:15px; margin-left:6px; border:1px solid var(--text-faint); border-radius:50%; background:#fff; color:var(--text-muted); font:700 10px/1 Inter,sans-serif; font-style:normal; letter-spacing:0; text-transform:none; vertical-align:middle; cursor:help; }
+.info-tip:hover, .info-tip:focus-visible { border-color:var(--primary); color:var(--primary); outline:none; }
+.tip-pop { position:fixed; z-index:3000; max-width:340px; padding:10px 12px; border-radius:9px; background:#111827; color:#f9fafb; font:400 12px/1.55 Inter,sans-serif; white-space:pre-line; box-shadow:var(--shadow-lg); pointer-events:none; }
+.tip-pop[hidden] { display:none; }
+.debt-heading-tip { margin-left:2px; }
+
+/* ===== Trang nợ & cho vay: biểu đồ theo nhóm ===== */
+.debt-visuals { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:16px; margin-bottom:16px; }
+.debt-visuals[hidden], .debt-provision-card[hidden], .debt-done[hidden] { display:none; }
+.debt-visuals .report-chart-card { min-width:0; }
+.debt-donut-wrap { display:flex; align-items:center; flex-wrap:wrap; gap:18px; }
+.debt-donut { position:relative; flex-shrink:0; width:170px; height:170px; }
+.debt-donut-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 30px; text-align:center; pointer-events:none; }
+.debt-donut-center span { color:var(--text-muted); font-size:11px; }
+.debt-donut-center strong { color:var(--text-h); font-size:13px; line-height:1.25; }
+.debt-legend { display:flex; flex:1; flex-direction:column; gap:12px; min-width:200px; }
+.debt-legend-row { display:grid; grid-template-columns:10px minmax(0,1fr); align-items:start; gap:10px; }
+.debt-legend-row>i { margin-top:4px; }
+.debt-legend-row small strong { color:var(--text-h); font-size:12px; }
+.debt-legend-row>i { width:10px; height:10px; border-radius:3px; }
+.debt-legend-row b { display:block; color:var(--text-h); font-size:13px; }
+.debt-legend-row small { display:block; color:var(--text-muted); font-size:11px; font-weight:500; }
+.debt-account-link .debt-info { flex:1; min-width:0; }
+.debt-stackbar { display:flex; gap:2px; height:7px; margin-top:6px; overflow:hidden; border-radius:99px; background:var(--border-light); }
+.debt-stackbar i { display:block; min-width:3px; }
+.debt-waterfall { display:flex; gap:2px; height:16px; margin:2px 0 16px; overflow:hidden; border-radius:99px; background:var(--border-light); }
+.debt-waterfall i.net { background:#10b981; }
+.debt-waterfall i.booked { background:#ef4444; }
+.debt-waterfall i.pending { background:repeating-linear-gradient(45deg,#f59e0b 0 4px,#fde68a 4px 8px); }
+.debt-provision-card .report-card-heading { margin-bottom:12px; }
+.debt-provision-grid strong.neg { color:var(--danger); }
+.debt-provision-grid strong.pos { color:var(--success); }
+.debt-done { margin-top:18px; padding-top:8px; border-top:1px dashed var(--border); }
+.debt-done summary { padding:6px 4px; color:var(--text-muted); font-size:13px; font-weight:600; cursor:pointer; }
+.debt-amount.muted { color:var(--text-faint); font-size:12px; font-weight:500; }
+@media (max-width:1100px) { .debt-visuals { grid-template-columns:1fr; } }
+
+.debt-list-hint { margin:-4px 4px 6px; color:var(--text-muted); font-size:12px; }
+
+.dashboard-content .dash-card { display:flex; flex-direction:column; min-width:0; }
+.dashboard-content .chart-card { grid-column:span 2; }
+.dash-chart-box { position:relative; flex:1; min-height:260px; }
+.dashboard-content .txn-info { flex:1; min-width:0; }
+.dashboard-content .txn-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.35; word-break:break-word; }
+.dashboard-content .txn-amount { white-space:nowrap; }
+.dashboard-content .total-row { margin-top:auto; }
+@media (max-width:1200px) { .dashboard-content { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:720px) { .dashboard-content { grid-template-columns:1fr; } .dashboard-content .chart-card { grid-column:auto; } }
+
+.dashboard-content .account-row, .dashboard-content .txn-row { gap:10px; }
+.dashboard-content .acc-type { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.dashboard-content .acc-balance { margin-left:auto; }
+.dashboard-content .total-row { gap:8px; font-size:13px; }
+.dashboard-content .total-row>span:first-child { white-space:nowrap; }
+.dashboard-content .total-val { font-size:14px; white-space:nowrap; }
+
+/* ===== Tab Bảo hiểm (dùng lại thẻ và bảng của tab Đầu tư) ===== */
+.invest-icon.ins-life { background:#fee2e2; color:#b91c1c; } .invest-icon.ins-health { background:#dcfce7; color:#15803d; } .invest-icon.ins-other { background:#e0e7ff; color:#4338ca; }
+.ins-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+#insuranceGroups { display:flex; flex-direction:column; gap:28px; }
+#insuranceGroups:not(:empty),#insuranceAttention:not(:empty),#insuranceReconcile:not(:empty) { margin-top:24px; }
+.invest-card.compact .ins-chips { min-height:4px; }
+.invest-detail-title .ins-chips { margin-left:auto; justify-content:flex-end; }
+.ins-chip { display:inline-flex; align-items:center; padding:3px 9px; border-radius:999px; font-size:11.5px; font-weight:600; line-height:1.4; background:#eef2f7; color:var(--text-muted); }
+.ins-chip.ok { background:#dcfce7; color:#15803d; } .ins-chip.warn { background:#fef3c7; color:#b45309; } .ins-chip.danger { background:#fee2e2; color:#b91c1c; } .ins-chip.info { background:#e0e7ff; color:#4338ca; } .ins-chip.muted { background:#eef2f7; color:var(--text-muted); }
+.ins-attention>div { justify-content:flex-start; }
+.ins-attention>div .health-link-btn { margin-left:auto; }
+.ins-attention>div>span:not(.ins-chip) { flex:1; min-width:220px; }
+.ins-alerts { display:flex; flex-direction:column; gap:8px; border:1px solid #fde68a; background:#fffbeb; border-radius:14px; padding:12px 16px; margin-bottom:16px; }
+.ins-alerts>div { display:flex; gap:10px; align-items:flex-start; font-size:13px; color:var(--text-p); }
+.ins-reconcile { display:flex; flex-direction:column; gap:10px; border:1px solid var(--border); border-radius:14px; background:#fff; padding:14px 18px; }
+.ins-reconcile>div { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; color:var(--text-p); }
+.ins-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px 18px; margin:0; }
+.ins-info dt { color:var(--text-muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; }
+.ins-info dd { margin:3px 0 0; color:var(--text-h); font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.ins-text { margin:0; white-space:pre-wrap; font-size:13px; line-height:1.6; color:var(--text-p); }
+.ins-proj-controls { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end; margin-bottom:16px; }
+.ins-proj-controls label { display:flex; flex-direction:column; gap:5px; font-size:12px; font-weight:600; color:var(--text-muted); }
+.ins-proj-controls input { width:170px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font:inherit; font-size:13px; color:var(--text-h); }
+.ins-proj-result { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:16px; }
+.ins-danger { color:var(--danger); }
+.ins-benefits { table-layout:fixed; width:100%; }
+.ins-benefits th:nth-child(1) { width:19%; } .ins-benefits th:nth-child(2) { width:11%; } .ins-benefits th:nth-child(3) { width:21%; } .ins-benefits th:nth-child(4) { width:27%; } .ins-benefits th:nth-child(5) { width:9%; } .ins-benefits th:nth-child(6) { width:7%; } .ins-benefits th:nth-child(7) { width:6%; }
+.ins-benefits th,.ins-benefits td { vertical-align:top; overflow-wrap:anywhere; padding-left:8px; padding-right:8px; }
+.ins-benefits .ins-chip { white-space:nowrap; }
+.ins-benefits .ins-row-actions { display:table-cell; text-align:right; }
+.ins-benefits .ins-row-actions .invest-row-del { padding:2px 3px; }
+.ins-benefits td small,.ins-coverage td small { display:block; margin-top:3px; color:var(--text-muted); font-size:11.5px; font-weight:400; line-height:1.45; }
+.ins-benefits td b,.ins-coverage td b { color:var(--text-h); }
+.ins-benefits .ins-amount b { white-space:nowrap; }
+.ins-benefits .ins-cond { line-height:1.5; font-size:12.5px; }
+.ins-benefit-group td { background:var(--surface-hover); color:var(--text-h); font-weight:700; font-size:12.5px; padding:8px 12px; }
+.ins-star { color:#d97706; font-size:13px; }
+.ins-row-actions { white-space:nowrap; }
+.ins-use { color:var(--primary); }
+.insurance-report .health-section { margin-top:22px; }
+.ins-report-table td small { display:block; margin-top:3px; color:var(--text-muted); font-size:11.5px; font-weight:400; line-height:1.4; }
+.ins-report-table td b { color:var(--text-h); }
+.ins-report-table .ins-chip { white-space:nowrap; }
+.ins-total td { border-top:2px solid var(--border); background:var(--surface-hover); }
+.ins-years { display:flex; flex-direction:column; gap:4px; border:1px solid var(--border); border-radius:14px; background:#fff; padding:14px 18px; }
+.ins-year-row { display:grid; grid-template-columns:44px minmax(120px,1fr) 150px; gap:2px 12px; align-items:center; padding:7px 0; border-bottom:1px solid var(--border-light); }
+.ins-year-row:last-child { border-bottom:0; }
+.ins-year { font-weight:700; color:var(--text-h); font-size:13px; }
+.ins-year-bar { height:10px; border-radius:6px; background:#eef2f7; overflow:hidden; }
+.ins-year-bar span { display:block; height:100%; border-radius:6px; background:var(--primary); }
+.ins-year-row b { text-align:right; font-size:13px; color:var(--text-h); }
+.ins-year-row small { grid-column:2 / -1; color:var(--text-muted); font-size:11.5px; }
+.ins-benefits-section h3 { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.ins-add-benefit { margin-top:0; margin-left:auto; }
+.ins-grid .ins-check { flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:8px; }
+.ins-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.ins-grid>div { min-width:0; }
+.ins-grid .form-input,.ins-grid .form-select { width:100%; box-sizing:border-box; }
+.ins-check { display:flex; align-items:flex-end; padding-bottom:10px; font-size:13px; color:var(--text-p); }
+.ins-check label { display:flex; align-items:center; gap:8px; margin:0; font-weight:500; cursor:pointer; }
+.ins-advanced { border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin:14px 0; background:var(--surface-hover); }
+.ins-advanced summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--text-h); }
+.ins-advanced[hidden] { display:none; }
+.ins-advanced .form-row { margin-top:12px; }
+#insuranceModal textarea.form-input,#insuranceModal .form-input { width:100%; box-sizing:border-box; font-family:inherit; }
+#insuranceModal .modal-box { width:min(700px,96vw); max-height:92vh; display:flex; flex-direction:column; }
+#insuranceModal .modal-body { overflow-y:auto; }
+#insuranceValueModal .modal-box { width:520px; max-width:96vw; }
+#insuranceLinkModal .modal-box { width:min(820px,96vw); max-height:92vh; display:flex; flex-direction:column; }
+#insuranceLinkModal .modal-body { overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
+.ins-link-list { display:flex; flex-direction:column; gap:6px; max-height:52vh; overflow-y:auto; }
+.ins-link-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto 150px; gap:12px; align-items:center; padding:9px 12px; border:1px solid var(--border-light); border-radius:10px; cursor:pointer; background:#fff; }
+.ins-link-row:hover { background:var(--surface-hover); }
+.ins-link-main { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.ins-link-main b { color:var(--text-h); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ins-link-main small { color:var(--text-muted); font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ins-link-amount { font-weight:700; font-size:13px; color:var(--text-h); white-space:nowrap; }
+.ins-link-row select { padding:6px 8px; border:1px solid var(--border); border-radius:8px; font:inherit; font-size:12px; background:#fff; }
+@media (max-width:900px) { .ins-info { grid-template-columns:repeat(2,minmax(0,1fr)); } .ins-grid { grid-template-columns:1fr; } .ins-link-row { grid-template-columns:auto minmax(0,1fr) auto; } .ins-link-row select { grid-column:2 / -1; } }
