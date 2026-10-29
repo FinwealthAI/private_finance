@@ -10,7 +10,8 @@ services:
     networks:
       - firefly_iii
     ports:
-      - 80:8080
+      # Chỉ máy này truy cập được (không mở ra mạng LAN)
+      - "127.0.0.1:80:8080"
     depends_on:
       - db
   db:
@@ -40,6 +41,33 @@ services:
       crond -f -L /dev/stdout"]
     networks:
       - firefly_iii
+    depends_on:
+      - app
+  wallet-ui:
+    build:
+      context: ../WalletUIClone
+    container_name: wallet_ui
+    restart: unless-stopped
+    environment:
+      FIREFLY_URL: http://app:8080
+      FIREFLY_TOKEN_FILE: /run/secrets/firefly_api_token
+      FIREFLY_PROFILES_FILE: /data/profiles.json
+      GOLD_PRICE_CACHE_FILE: /data/gold-price.json
+      FX_RATES_CACHE_FILE: /data/fx-rates.json
+      WALLET_DB_FILE: /data/db/wallet-ui.db
+      ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+    volumes:
+      - ./import/token.txt:/run/secrets/firefly_api_token:ro
+      - ./import/profiles.json:/data/profiles.json
+      - ./import/gold-price.json:/data/gold-price.json
+      - ./import/fx-rates.json:/data/fx-rates.json
+      - ./import/db:/data/db
+    networks:
+      - firefly_iii
+    ports:
+      # Chỉ máy này + thiết bị trong tailnet (Tailscale) truy cập được, không mở ra mạng LAN
+      - "127.0.0.1:8081:8080"
+      - "100.96.232.127:8081:8080"
     depends_on:
       - app
 
