@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "savingsRateTarget": 20,
+  "emergencyMonths": {
+    "min": 3,
+    "target": 6
+  },
+  "debtServiceLimit": {
+    "warn": 30,
+    "danger": 40
+  },
+  "windowMonths": 6,
+  "goldPriceUrl": "https://finwealth.vn/mobile/api/charts/2435/",
+  "fxUrl": "https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx?b=10",
+  "fxFallbackUrl": "https://open.er-api.com/v6/latest/USD",
+  "goldTypes": [
+    "SJC",
+    "Nhẫn 9999",
+    "PNJ",
+    "DOJI",
+    "Vàng khác"
+  ],
+  "investmentSuggestions": {
+    "011C066203": "securities",
+    "vàng": "gold",
+    "ngoai te & vang": "forex",
+    "bat đong san": "realEstate",
+    "bất động sản": "realEstate"
+  },
+  "accountGroups": {
+    "realEstate": [
+      "bat đong san",
+      "bất động sản"
+    ],
+    "fixed": [
+      "xe oto",
+      "bảo hiểm"
+    ],
+    "earmarked": [
+      "quỹ ăn chơi sonic"
+    ],
+    "provision": [
+      "Dự phòng phải thu khó đòi"
+    ]
+  },
+  "debtCategories": [
+    "Cho vay",
+    "Thu nợ",
+    "Trả nợ",
+    "Đi vay",
+    "Dự phòng nợ phải thu"
+  ],
+  "capitalCategories": [
+    "Góp vốn",
+    "Chuyển nội bộ"
+  ],
+  "repayCategories": [
+    "Trả nợ"
+  ],
+  "savingsInterestCategories": [
+    "Lãi tiết kiệm"
+  ],
+  "investmentPnlCategory": "Lãi lỗ đầu tư",
+  "investmentPnlLegacyCategories": [
+    "Tiền lãi",
+    "Thua lỗ đầu tư"
+  ],
+  "categoryGroupDefaults": {
+    "debt": [
+      "Cho vay",
+      "Thu nợ",
+      "Trả nợ",
+      "Đi vay",
+      "Dự phòng nợ phải thu"
+    ],
+    "investment": [
+      "Lãi lỗ đầu tư",
+      "Thua lỗ đầu tư",
+      "Tiền lãi"
+    ],
+    "depreciation": [
+      "Khấu hao"
+    ],
+    "insurance": [
+      "Bảo hiểm",
+      "Bảo hiểm xe"
+    ],
+    "finance": [
+      "Chi phí tài chính"
+    ]
+  },
+  "sponsorWallets": {
+    "cash boss": "Boss",
+    "cash madam": "Madam"
+  },
+  "insurance": {
+    "reminderDays": [30, 7, 1],
+    "earlyPayDays": 45,
+    "staleMonths": 13,
+    "coverWarnYears": 3,
+    "coverDangerYears": 1,
+    "costGrowth": 0.08
+  },
+  "cardFeeCategory": "Chi phí tài chính",
+  "cardFeeCategories": [
+    "Chi phí tài chính"
+  ],
+  "cardRewardCategory": "Hoàn tiền thẻ",
+  "cardReminderDays": 7,
+  "cardPresets": [
+    {
+      "key": "vib-online-plus-2in1",
+      "label": "VIB Online Plus 2in1",
+      "source": "https://www.vib.com.vn/vn/the-tin-dung/vib-online-plus-2in1",
+      "note": "Điều khoản đọc từ trang VIB (biểu phí hiệu lực 19/03/2026, thể lệ điểm thưởng hiệu lực 06/03/2025) và đã kiểm lại bằng sao kê 27/10/2026: tổng điểm tích khớp từng điểm khi online nước ngoài 5%, Shopee và online trong nước 3%, thanh toán qua cổng Payoo/VNPay và chi tiêu khác 0,1%, mã ngành 4900 (tiện ích, ví dụ thuê pin VinFast) 0 điểm, làm tròn từng giao dịch. Điểm hết hạn sau 6 tháng; phí giao dịch ngoại tệ 3,5%; hạn trả 25 ngày sau ngày sao kê. Ngày chốt sao kê, hạn mức, lãi suất và tỷ lệ thanh toán tối thiểu do VIB cấp riêng cho từng khách hàng nên bạn tự nhập (hoặc để skill đối chiếu sao kê điền từ sao kê). Sổ không có mã ngành của đơn vị chấp nhận thẻ nên việc nhận ra “trực tuyến” dựa vào từ khóa trong diễn giải: hãy chỉnh danh sách từ khóa cho đúng chi tiêu của bạn",
+      "meta": {
+        "bank": "VIB",
+        "dueOffset": 25,
+        "lateFee": { "pct": 4, "min": 200000, "max": 2000000 },
+        "annualFee": { "amount": 599000, "waiveSpend": 0 },
+        "reward": {
+          "mode": "points",
+          "unit": 100,
+          "pointValue": 1,
+          "cap": 600000,
+          "rounding": "round",
+          "minSpend": 0,
+          "excluded": ["Cho vay", "Trả nợ", "Đi vay", "Thu nợ", "Dự phòng nợ phải thu"],
+          "excludedMcc": ["4900", "4814"],
+          "excludedKeywords": ["thuê pin", "tiền điện", "tiền nước", "internet", "truyền hình", "nạp tiền điện thoại", "cước điện thoại", "trả góp", "đặt cọc", "thuế", "quảng cáo"],
+          "rules": [
+            { "name": "Trực tuyến nước ngoài (5%)", "categories": [], "keywords": ["openai", "chatgpt", "claude", "anthropic", "deepseek", "phí ai", "netflix", "spotify", "google", "youtube", "apple", "icloud", "amazon", "aws", "github", "canva", "notion", "midjourney", "cursor", "steam", "agoda", "booking"], "rate": 5, "cap": 0 },
+            { "name": "Trực tuyến còn lại (3%)", "categories": [], "keywords": ["shopee", "lazada", "tiki", "tiktok", "grab", "xanh sm", "traveloka", "vexere", "sendo", "online"], "rate": 3, "cap": 0 },
+            { "name": "Chi tiêu khác (0,1%)", "categories": [], "keywords": [], "rate": 0.1, "cap": 0 }
+          ]
+        }
+      }
+    },
+    {
+      "key": "vib-max-card",
+      "label": "VIB Max Card (hạng Starter)",
+      "source": "https://www.vib.com.vn/vn/max-card",
+      "note": "Điều khoản đọc từ trang VIB Max Card (biểu phí hiệu lực 18/03/2026) và kiểm bằng sao kê 30/09/2026: hạn trả 25 ngày sau ngày sao kê (rơi vào Chủ nhật thì dời sang thứ Hai), phí chậm thanh toán 5% (tối thiểu 200.000, tối đa 2.000.000), phí giao dịch ngoại tệ 4,4% và phí VND ở nước ngoài 1,1% (tối thiểu 10.000), phí thường niên và phí hội viên bằng 0 ở hạng Starter. Điểm: sao kê cho 0,1% (1 điểm cho 1.000 đ, làm tròn từng giao dịch) với chi tiêu mã ngành 4816; trang VIB nêu hạng Starter được 0,5% cho 5 danh mục (mua sắm, du lịch, ẩm thực, giải trí, giao dịch trực tuyến), tối đa 500.000/tháng và 6.000.000/năm, nhưng sổ không có mã ngành nên mẫu chỉ khai báo mức 0,1%: thêm quy tắc từ khóa nếu bạn muốn ước tính 0,5%. Điểm hết hạn sau 6 tháng. Thanh toán tối thiểu trên sao kê là 50.000 đ (mức sàn). Hạn mức do VIB cấp, hai thẻ VIB của bạn cùng hạn mức nên đặt cùng nhóm dùng chung hạn mức",
+      "meta": {
+        "bank": "VIB",
+        "dueOffset": 25,
+        "minPayFloor": 50000,
+        "lateFee": { "pct": 5, "min": 200000, "max": 2000000 },
+        "reward": {
+          "mode": "points",
+          "unit": 1000,
+          "pointValue": 1,
+          "cap": 500000,
+          "rounding": "round",
+          "minSpend": 0,
+          "excluded": ["Cho vay", "Trả nợ", "Đi vay", "Thu nợ", "Dự phòng nợ phải thu"],
+          "rules": [
+            { "name": "Chi tiêu (0,1%)", "categories": [], "keywords": [], "rate": 1, "cap": 0 }
+          ]
+        }
+      }
+    }
+  ],
+  "sponsorCategory": "Góp quỹ",
+  "sponsorTopUp": false,
+  "debtProvision": {
+    "enabled": true,
+    "since": "2026-10",
+    "level2Months": 6,
+    "level3Months": 12,
+    "rates": {
+      "1": 0,
+      "2": 0,
+      "3": 1,
+      "5": 1
+    },
+    "allowanceAccount": "Dự phòng phải thu khó đòi",
+    "expenseAccount": "Chi phí dự phòng nợ phải thu",
+    "revenueAccount": "Hoàn nhập dự phòng nợ phải thu",
+    "category": "Dự phòng nợ phải thu"
+  }
+}
