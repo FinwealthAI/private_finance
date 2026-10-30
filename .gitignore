@@ -1,0 +1,11 @@
+# Bí mật và dữ liệu thật: không bao giờ đưa lên git
+.env
+.db.env
+firefly-iii/import/
+redo-plan/
+.claude/
+.git-backup*/
+profiles.json
+*.log
+node_modules/
+__pycache__/

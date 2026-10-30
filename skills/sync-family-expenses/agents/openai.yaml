@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nhập chi tiêu gia đình"
+  short_description: "Chép khoản chi riêng sang tài khoản gia đình"
+  default_prompt: "Dùng $sync-family-expenses để xem trước và nhập các khoản chi Quỹ gia đình đã chọn (hỗ trợ lọc theo ngày phát sinh date hoặc ngày nhập created_at)."

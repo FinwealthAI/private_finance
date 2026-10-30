@@ -1,0 +1,4 @@
+interface:
+  display_name: "Đối chiếu sao kê bảo hiểm"
+  short_description: "Nhập sao kê, đối chiếu hợp đồng và báo điểm bất thường"
+  default_prompt: "Dùng $insurance-statement-audit để nhập sao kê bảo hiểm tôi vừa gửi, đối chiếu với điều khoản hợp đồng và sổ Firefly rồi báo các điểm bất thường."

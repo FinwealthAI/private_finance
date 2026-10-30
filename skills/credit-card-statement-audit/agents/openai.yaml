@@ -1,0 +1,4 @@
+interface:
+  display_name: "Đối chiếu sao kê thẻ tín dụng"
+  short_description: "Kiểm tra chi tiêu thẻ với sổ và cập nhật điểm thưởng"
+  default_prompt: "Dùng $credit-card-statement-audit để đọc sao kê thẻ tín dụng tôi vừa gửi, đối chiếu từng khoản với sổ Firefly, kiểm tra điểm thưởng và cập nhật điểm vào Finwealth."
