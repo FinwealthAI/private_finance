@@ -7,12 +7,12 @@ const PROVISION_TAG='FINWEALTH_PROVISION';
 // Thẻ gắn vào mọi bút toán dự phòng: đây là điều chỉnh định giá không bằng tiền nên không tính vào thu/chi, dòng tiền và tỷ lệ tiết kiệm.
 const PROVISION_FLAG='finwealth-provision';
 const markerPattern=new RegExp(`\\[${PROVISION_TAG}\\](\\{[^\\n]*\\})`);
-const DEFAULTS={enabled:false,since:null,excludeAccounts:[],level2Months:6,level3Months:12,rates:{1:0,2:0,3:1},allowanceAccount:'Dự phòng phải thu khó đòi',expenseAccount:'Chi phí dự phòng nợ phải thu',revenueAccount:'Hoàn nhập dự phòng nợ phải thu',category:'Dự phòng nợ phải thu'};
+const DEFAULTS={enabled:false,since:null,excludeAccounts:[],level2Months:6,level3Months:12,rates:{1:0,2:0,3:1,5:1},allowanceAccount:'Dự phòng phải thu khó đòi',expenseAccount:'Chi phí dự phòng nợ phải thu',revenueAccount:'Hoàn nhập dự phòng nợ phải thu',category:'Dự phòng nợ phải thu'};
 
 function settings(config){const raw=config.debtProvision||{};return {...DEFAULTS,...raw,rates:{...DEFAULTS.rates,...(raw.rates||{})}}}
 // Khách nợ nằm trong excludeAccounts (vd. quỹ nội bộ, người thân đã thỏa thuận riêng) không bị phân nhóm dự phòng: tỷ lệ mọi nhóm bằng 0.
 const isExcluded=(name,cfg)=>cfg.excludeAccounts.some(item=>norm(item)===norm(name));
-const cfgFor=(name,cfg)=>isExcluded(name,cfg)?{...cfg,rates:{1:0,2:0,3:0}}:cfg;
+const cfgFor=(name,cfg)=>isExcluded(name,cfg)?{...cfg,rates:{1:0,2:0,3:0,5:0}}:cfg;
 function parseProvision(notes){const match=String(notes||'').match(markerPattern);if(!match)return null;try{const value=JSON.parse(match[1]);return value&&/^\d{4}-\d{2}$/.test(value.month)&&value.debtor?{debtor:String(value.debtor),month:value.month}:null}catch{return null}}
 function shiftMonth(month,offset){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+offset);return date.toISOString().slice(0,7)}
 function monthEnd(month){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+1);date.setUTCDate(0);return date.toISOString().slice(0,10)}
@@ -43,13 +43,14 @@ function lotsAt(events,asOf){
   }
   return lots;
 }
+// Nhóm 5 (không thể thu hồi) chỉ do người dùng chọn thủ công (không tự suy ra từ tuổi nợ); tỷ lệ dự phòng của nhóm 5 mặc định 100%.
 // Phân loại và dự phòng cần có tại asOf. override {level,since}: nhóm do người dùng chọn thay cho tuổi nợ, có hiệu lực từ ngày since.
 function analyze(events,asOf,cfg,override=null){
-  const forced=override&&override.since<=asOf?override.level:null,byLevel={1:0,2:0,3:0};
+  const forced=override&&override.since<=asOf?override.level:null,byLevel={1:0,2:0,3:0,5:0};
   const lots=lotsAt(events,asOf).map(lot=>({...lot,level:forced||levelOf(lot.date,asOf,cfg),age:levelOf(lot.date,asOf,cfg)}));
   for(const lot of lots)byLevel[lot.level]+=lot.amount;
   const gross=lots.reduce((total,lot)=>total+lot.amount,0),provision=Math.round(lots.reduce((total,lot)=>total+lot.amount*num(cfg.rates[lot.level]),0));
-  return {lots,byLevel,gross,provision,level:lots.reduce((worst,lot)=>Math.max(worst,lot.level),1),oldest:lots[0]?.date||null,forced};
+  return {lots,byLevel,gross,provision,level:lots.reduce((worst,lot)=>Math.max(worst,lot.level),1),autoLevel:lots.reduce((worst,lot)=>Math.max(worst,lot.age),1),oldest:lots[0]?.date||null,forced};
 }
 
 // Kế hoạch bút toán từ tháng cfg.since đến tháng này. Tháng đã qua ghi ở ngày cuối tháng theo tuổi nợ tại ngày đó; tháng này ghi theo hôm nay và được cân lại mỗi lần chạy.

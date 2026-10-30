@@ -119,6 +119,18 @@ function averageBalanceByYear(account,transactions,today){
   return new Map([...totals].map(([year,entry])=>[year,entry.sum/entry.days]));
 }
 // Chứng khoán và bất động sản cùng một mô hình: giá trị là số dư, tiền vào/ra là chuyển khoản, lãi/lỗ hạch toán bằng một số có dấu.
+// Sổ cái của một bất động sản: mọi giao dịch chạm vào tài khoản, đã phân loại để trang chi tiết đọc được ngay.
+// invest = đầu tư thêm / góp vốn vào, return = thu tiền về, pnl = hạch toán lãi/lỗ, income/expense = thu/chi ghi thẳng vào tài khoản.
+function buildLedger(account,transactions,config){
+  const id=String(account.id),pnl=new Set([config.investmentPnlCategory,...(config.investmentPnlLegacyCategories||[])].map(norm)),capital=new Set((config.capitalCategories||[]).map(norm));
+  return transactions.filter(item=>String(item.sourceId)===id||String(item.destinationId)===id)
+    .sort((a,b)=>day(b.date).localeCompare(day(a.date))||String(b.id).localeCompare(String(a.id),undefined,{numeric:true}))
+    .map(item=>{
+      const incoming=String(item.destinationId)===id,category=norm(item.category);
+      const kind=pnl.has(category)?'pnl':(item.type==='transfer'||capital.has(category))?(incoming?'invest':'return'):(incoming?'income':'expense');
+      return {id:item.id,date:day(item.date),kind,type:item.type,amount:incoming?num(item.amount):-num(item.amount),counterpart:(incoming?item.sourceName:item.destinationName)||'',description:item.description||''};
+    });
+}
 function buildSecurities(account,transactions,today,config,kind='securities'){
   const pnl=investmentPnl(account,transactions,config),averages=averageBalanceByYear(account,transactions,today),currentYear=Number(today.slice(0,4));
   const years=[...pnl.keys()].sort((a,b)=>b-a).map(year=>{const average=averages.get(year)||0;return {year,profit:pnl.get(year),averageBalance:average,returnPct:average>0?pnl.get(year)/average*100:null}});
@@ -129,7 +141,7 @@ function buildSecurities(account,transactions,today,config,kind='securities'){
   const moves=transactions.filter(item=>item.type==='transfer'&&(String(item.destinationId)===id||String(item.sourceId)===id))
     .sort((a,b)=>day(b.date).localeCompare(day(a.date))||String(b.id).localeCompare(String(a.id),undefined,{numeric:true})).slice(0,30)
     .map(item=>{const incoming=String(item.destinationId)===id;return {id:item.id,date:day(item.date),amount:incoming?num(item.amount):-num(item.amount),counterpart:(incoming?item.sourceName:item.destinationName)||'',description:item.description||''}});
-  return {id:account.id,name:account.name,kind,balance:num(account.balance),totalProfit:sum([...pnl.values()]),years,entries,moves,pendingYear:pnl.has(currentYear)?null:currentYear};
+  return {id:account.id,name:account.name,kind,balance:num(account.balance),totalProfit:sum([...pnl.values()]),years,entries,moves,pendingYear:pnl.has(currentYear)?null:currentYear,...(kind==='realEstate'?{ledger:buildLedger(account,transactions,config)}:{})};
 }
 
 // Toàn bộ tài khoản đầu tư đang hoạt động, gom theo loại.

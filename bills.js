@@ -37,6 +37,11 @@ function dueDates({first,freq,skip=0,since=null,until}){
   }
   return found;
 }
+// Kỳ đến hạn kế tiếp từ ngày `from` (kể cả ngày đó); rỗng nếu hóa đơn đã quá ngày kết thúc. Firefly chỉ trả "kỳ tới" khi nó nằm trong tháng đang xem.
+function nextDue({first,freq,skip=0,from,endDate=null}){
+  const horizon=addMonths(from,12*(Math.max(1,Number(skip||0)+1))+1);
+  return dueDates({first,freq,skip,since:from,until:endDate&&endDate<horizon?endDate:horizon})[0]||'';
+}
 // Các kỳ đến hạn chưa được ghi (so với dấu trong giao dịch), theo từng hóa đơn đang theo dõi có bật tự động.
 function plannedRuns({bills,transactions,today}){
   const done=new Set();
@@ -69,4 +74,4 @@ function runTransaction(run,expenseAccountName='chi tiêu khác',incomeAccountNa
     :{...base,type:'withdrawal',source_id:run.rule.accountId,destination_name:expenseAccountName,bill_id:run.billId};
 }
 
-module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,dueDates,plannedRuns,runTransaction,paidRuns};
+module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,dueDates,nextDue,plannedRuns,runTransaction,paidRuns};

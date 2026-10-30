@@ -24,7 +24,11 @@ const prevClose=(close,statementDay)=>monthDate(close,-1,statementDay);
 // Hạn thanh toán của một kỳ sao kê: ngày đến hạn đầu tiên sau ngày chốt.
 const dueAfter=(close,dueDay)=>{const same=monthDate(close,0,dueDay);return same>close?same:monthDate(close,1,dueDay)};
 // Có thẻ ghi hạn theo "N ngày sau ngày sao kê" (VIB: 25 ngày) thay vì một ngày cố định trong tháng.
-const dueDate=(meta,close)=>meta.dueOffset>0?addDays(close,meta.dueOffset):dueAfter(close,meta.dueDay);
+const dueDate=(meta,close)=>{
+  if(!(meta.dueOffset>0))return dueAfter(close,meta.dueDay);
+  const due=addDays(close,meta.dueOffset);
+  return new Date(`${due}T00:00:00Z`).getUTCDay()===0?addDays(due,1):due;
+};
 
 // ===== Nhận diện khoản phát sinh: dấu trong ghi chú thắng; giao dịch cũ nhận theo diễn giải (chỉ đọc, không sửa dữ liệu). =====
 function entryKind(item,id,config){
@@ -78,6 +82,10 @@ function cardMetaInput(input,previous){
     if(meta.lateFee.max>0&&meta.lateFee.min>meta.lateFee.max)fail('Phí chậm thanh toán tối thiểu không được lớn hơn tối đa.');
   }
   if(/^\d+$/.test(String(input.payFromId||'')))meta.payFromId=String(input.payFromId);
+  if(num(input.minPayFloor)>0)meta.minPayFloor=bounded(input.minPayFloor,0,1e9,'Thanh toán tối thiểu cố định');
+  // Các thẻ cùng một nhóm dùng chung một hạn mức tín dụng (dư nợ cộng lại so với hạn mức).
+  const limitGroup=String(input.limitGroup||'').trim().slice(0,30);
+  if(limitGroup)meta.limitGroup=limitGroup;
   const fee=input.annualFee;
   if(fee&&(num(fee.amount)>0||num(fee.waiveSpend)>0)){
     meta.annualFee={amount:bounded(fee.amount,0,1e9,'Phí thường niên',{fallback:0}),month:bounded(fee.month,1,12,'Tháng thu phí thường niên'),day:bounded(fee.day,1,31,'Ngày thu phí thường niên',{fallback:1}),waiveSpend:bounded(fee.waiveSpend,0,1e12,'Chi tiêu để miễn phí',{fallback:0})};
@@ -87,18 +95,21 @@ function cardMetaInput(input,previous){
     const points=reward.mode==='points';
     if(reward.rules.length>12)fail('Tối đa 12 quy tắc hoàn tiền.');
     const rules=reward.rules.map((rule,index)=>({name:String(rule.name||'').trim().slice(0,40)||`Quy tắc ${index+1}`,categories:nameList(rule.categories,'Hạng mục của quy tắc',20),keywords:nameList(rule.keywords,'Từ khóa của quy tắc',40),rate:bounded(rule.rate,0,points?1000:100,points?'Số điểm':'Tỷ lệ hoàn tiền',{integer:false}),cap:bounded(rule.cap,0,1e12,'Mức tối đa mỗi kỳ',{fallback:0})}));
-    meta.reward={mode:points?'points':'cashback',minSpend:bounded(reward.minSpend,0,1e12,'Chi tiêu tối thiểu mỗi kỳ',{fallback:0}),cap:bounded(reward.cap,0,1e12,'Mức tối đa mỗi kỳ của cả thẻ',{fallback:0}),excluded:nameList(reward.excluded,'Hạng mục không được hoàn',30),excludedKeywords:nameList(reward.excludedKeywords,'Từ khóa không được hoàn',40),rules};
-    if(points){meta.reward.unit=bounded(reward.unit,1,1e9,'Số đồng cho mỗi lần tích điểm',{fallback:10000});meta.reward.pointValue=bounded(reward.pointValue,0,1e6,'Giá trị mỗi điểm',{integer:false,fallback:0})}
+    meta.reward={mode:points?'points':'cashback',minSpend:bounded(reward.minSpend,0,1e12,'Chi tiêu tối thiểu mỗi kỳ',{fallback:0}),cap:bounded(reward.cap,0,1e12,'Mức tối đa mỗi kỳ của cả thẻ',{fallback:0}),excluded:nameList(reward.excluded,'Hạng mục không được hoàn',30),excludedKeywords:nameList(reward.excludedKeywords,'Từ khóa không được hoàn',40),excludedMcc:nameList(reward.excludedMcc,'Mã ngành không được hoàn',30),rules};
+    if(points){meta.reward.unit=bounded(reward.unit,1,1e9,'Số đồng cho mỗi lần tích điểm',{fallback:10000});meta.reward.pointValue=bounded(reward.pointValue,0,1e6,'Giá trị mỗi điểm',{integer:false,fallback:0});if(reward.rounding==='round')meta.reward.rounding='round'}
   }
+  if(previous?.ref)meta.ref=previous.ref;
   if(previous?.points)meta.points=previous.points;
   if(previous?.statements)meta.statements=previous.statements;
   return meta;
 }
 // Số điểm do người dùng chụp từ app ngân hàng; mỗi ngày một số, giữ 24 lần gần nhất.
-function setPoints(meta,{date,value},today){
+function setPoints(meta,{date,value,expiring},today){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||date>today)fail('Ngày cập nhật điểm không hợp lệ.');
   const points=bounded(value,0,1e9,'Số điểm',{integer:false});
-  return {...meta,points:[...(meta.points||[]).filter(item=>item.date!==date),{date,value:points}].sort((a,b)=>a.date.localeCompare(b.date)).slice(-POINT_HISTORY)};
+  const entry={date,value:points};
+  if(expiring!==''&&expiring!==null&&expiring!==undefined&&Number(expiring)>0)entry.expiring=bounded(expiring,0,1e9,'Điểm sắp hết hạn',{integer:false});
+  return {...meta,points:[...(meta.points||[]).filter(item=>item.date!==date),entry].sort((a,b)=>a.date.localeCompare(b.date)).slice(-POINT_HISTORY)};
 }
 // Sao kê thực tế của ngân hàng thay cho số ước tính; amount rỗng thì xóa.
 function setStatement(meta,{close,amount,minDue},today){
@@ -123,7 +134,8 @@ function statementAt(meta,flow,balance,close,today){
   const amount=recorded?Math.round(num(recorded.amount)):Math.round(Math.max(0,-(balance-sum(flow.filter(entry=>entry.date>close),entry=>entry.delta))));
   const credits=(from,to)=>Math.round(sum(flow.filter(entry=>entry.delta>0&&entry.date>from&&entry.date<=to),entry=>entry.delta));
   const paid=credits(close,today),paidByDue=credits(close,due<today?due:today),remaining=Math.max(0,amount-paid);
-  const minDue=recorded&&recorded.minDue!==undefined?num(recorded.minDue):meta.minPayPct>0?Math.round(amount*meta.minPayPct/100):null;
+  const computedMin=meta.minPayPct>0||meta.minPayFloor>0?Math.max(Math.round(amount*(meta.minPayPct||0)/100),amount>0?num(meta.minPayFloor):0):null;
+  const minDue=recorded&&recorded.minDue!==undefined?num(recorded.minDue):computedMin;
   const settled=paidByDue>=amount-TOLERANCE;
   return {close,due,amount,estimated:!recorded,paid,paidByDue,remaining,minDue:minDue===null?null:Math.min(minDue,amount),onTime:settled?true:due>=today?null:false};
 }
@@ -145,10 +157,10 @@ function computeReward(reward,items){
   const rows=reward.rules.map(rule=>({name:rule.name,categories:rule.categories,keywords:rule.keywords||[],rate:rule.rate,cap:rule.cap,spend:0,raw:0}));
   let excludedSpend=0;
   for(const item of items){
-    if(categoryNames(item).some(name=>excluded.has(name))||mentions(norm(item.description),reward.excludedKeywords)){excludedSpend+=num(item.amount);continue}
+    if(categoryNames(item).some(name=>excluded.has(name))||mentions(norm(item.description),reward.excludedKeywords)||(item.mcc&&(reward.excludedMcc||[]).includes(String(item.mcc)))){excludedSpend+=num(item.amount);continue}
     const rule=ruleFor(reward.rules,item);if(!rule)continue;
     const row=rows[reward.rules.indexOf(rule)];
-    row.spend+=num(item.amount);row.raw+=points?Math.floor(num(item.amount)/unit)*rule.rate:num(item.amount)*rule.rate/100;
+    row.spend+=num(item.amount);row.raw+=points?(reward.rounding==='round'?Math.round(num(item.amount)*rule.rate/unit):Math.floor(num(item.amount)/unit)*rule.rate):num(item.amount)*rule.rate/100;
   }
   const eligible=spend>=num(reward.minSpend);
   for(const row of rows){row.spend=Math.round(row.spend);row.capped=row.cap>0&&row.raw>row.cap;row.reward=eligible?Math.floor(row.cap>0?Math.min(row.raw,row.cap):row.raw):0;row.raw=Math.floor(row.raw)}
@@ -176,7 +188,7 @@ function pointsEstimate(meta,cycles,spending){
     if(cycle.closed)credited+=part;else pending+=part;
   }
   const oldest=cycles.at(-1).open;
-  return {asOf:anchor.date,reported:anchor.value,credited:Math.floor(credited),pending:Math.floor(pending),balance:anchor.value+Math.floor(credited),value:Math.round((anchor.value+Math.floor(credited))*num(meta.reward.pointValue)),stale:anchor.date<oldest,history:meta.points.slice(-6).reverse()};
+  return {asOf:anchor.date,reported:anchor.value,credited:Math.floor(credited),pending:Math.floor(pending),balance:anchor.value+Math.floor(credited),expiring:anchor.expiring||0,value:Math.round((anchor.value+Math.floor(credited))*num(meta.reward.pointValue)),stale:anchor.date<oldest,history:meta.points.slice(-6).reverse()};
 }
 
 // ===== Phí thường niên: tính theo ngày thu danh nghĩa mỗi năm; chi tiêu từ lần thu trước tới nay so với điều kiện miễn phí. =====
@@ -218,6 +230,67 @@ function buildCard(account,transactions,today,config){
     entries:entries.slice(0,12)
   };
 }
+// ===== Đối chiếu sao kê ngân hàng với sổ =====
+// Ngày trong sổ thường là ngày ghi chép (nhiều giao dịch có thể gộp vào một ngày), không phải ngày giao dịch, nên ghép theo số tiền rồi mới xét ngày.
+const FEE_LINE=/^(phí|lãi|phạt)(\s|$)/;
+const stripVerb=text=>norm(text).replace(/^mua hàng\s*\/\s*/,'');
+function pairLines(lines,rows,window){
+  const pairs=new Map(),used=new Set(),gap=(line,row)=>Math.abs(dayDiff(line.postDate||line.date,row.date));
+  const pass=accept=>{
+    for(const line of lines){
+      if(pairs.has(line))continue;
+      const found=rows.filter(row=>!used.has(row)&&accept(line,row)).sort((a,b)=>gap(line,a)-gap(line,b)||Math.abs(a.amount-line.amount)-Math.abs(b.amount-line.amount))[0];
+      if(found){pairs.set(line,found);used.add(found)}
+    }
+  };
+  pass((line,row)=>Math.abs(row.amount-line.amount)<1);
+  pass((line,row)=>Math.abs(row.amount-line.amount)<=Math.max(1000,line.amount*0.015)&&gap(line,row)<=window);
+  return {pairs,used};
+}
+function auditStatement(statement,account,transactions,config){
+  const id=String(account.id),meta=account.card||parseCardMeta(account.notes)||{},close=statement.statementDate;
+  const flow=cardFlow(id,transactions);for(const entry of flow)entry.kind=entryKind(entry.item,id,config);
+  const start=statement.periodStart||monthDate(close,-1,Number(close.slice(8,10))),from=addDays(start,-20),to=addDays(close,20);
+  const rowOf=entry=>({id:entry.item.id,date:entry.date,amount:Math.abs(entry.delta),description:entry.item.description||'',category:entry.item.category||'',kind:entry.kind,type:entry.item.type});
+  const near=flow.filter(entry=>entry.date>from&&entry.date<=to),out=near.filter(entry=>entry.delta<0).map(rowOf),into=near.filter(entry=>entry.delta>0).map(rowOf);
+  const lines=statement.transactions.map((line,index)=>({...line,index})),charges=lines.filter(line=>line.amount>0),payments=lines.filter(line=>line.amount<0).map(line=>({...line,amount:-line.amount}));
+  const isFee=line=>FEE_LINE.test(stripVerb(line.description)),purchases=charges.filter(line=>!isFee(line)),feeLines=charges.filter(isFee);
+  const spendRows=out.filter(row=>!FEE_KINDS.includes(row.kind)),feeRows=out.filter(row=>FEE_KINDS.includes(row.kind));
+  const spendPairs=pairLines(purchases,spendRows,45),feePairs=pairLines(feeLines,feeRows,45),payPairs=pairLines(payments,into,45);
+  const result=(line,pair)=>{const row=pair.pairs.get(line)||null;return {index:line.index,date:line.date,postDate:line.postDate,description:line.description,mcc:line.mcc||null,amount:Math.abs(line.amount),status:!row?'missing':Math.abs(row.amount-Math.abs(line.amount))<1?'ok':'amountDiff',ledger:row,diff:row?Math.round(row.amount-Math.abs(line.amount)):null}};
+  const spend=purchases.map(line=>result(line,spendPairs)),fees=feeLines.map(line=>result(line,feePairs)),paid=payments.map(line=>({...result(line,payPairs),driftDays:payPairs.pairs.has(line)?dayDiff(line.postDate||line.date,payPairs.pairs.get(line).date):null}));
+  const inCycle=row=>row.date>start&&row.date<=close;
+  const extras=spendRows.filter(row=>!spendPairs.used.has(row)&&inCycle(row)).concat(feeRows.filter(row=>!feePairs.used.has(row)&&inCycle(row)));
+  const ledgerOnlyCredits=into.filter(row=>!payPairs.used.has(row)&&inCycle(row)); 
+  // Sổ thường ghi bù cả loạt giao dịch vào cuối tháng; khoản ghi sát ngày chốt kỳ trước có thể thuộc kỳ trước nên tách riêng.
+  const early=addDays(start,7),isEarly=row=>row.date<=early;for(const row of [...extras,...ledgerOnlyCredits])row.maybePrevious=isEarly(row);
+  const ledgerDebt=Math.round(-(num(account.balance)-sum(flow.filter(entry=>entry.date>close),entry=>entry.delta))),end=num(statement.endBalance);
+  // Điểm dự kiến theo quy tắc của thẻ, áp lên chính các dòng sao kê (có mã ngành nên loại trừ được chính xác hơn sổ).
+  const items=purchases.map(line=>({description:line.description,amount:line.amount,mcc:line.mcc,category:null}));
+  const expected=computeReward(meta.reward,items),perLine=items.map(item=>computeReward(meta.reward,[item]).reward);
+  const taken=new Set(),pointLines=(statement.pointLines||[]).map(line=>{const index=purchases.findIndex((entry,at)=>!taken.has(at)&&Math.abs(entry.amount-line.amount)<1);if(index>=0)taken.add(index);const expectedPoints=index>=0?perLine[index]:null;return {...line,expected:expectedPoints,diff:expectedPoints===null?null:Math.round(line.points-expectedPoints)}});
+  const pts=statement.points||{},reported=pts.earned,pointsDiff=reported===undefined?null:Math.round(reported-expected.reward);
+  const findings=[],add=(level,text)=>findings.push({level,text}),money=value=>`${Math.round(value).toLocaleString('vi-VN')} đ`;
+  const missing=[...spend,...fees].filter(line=>line.status==='missing'),different=[...spend,...fees].filter(line=>line.status==='amountDiff');
+  for(const line of missing)add('warn',`Sao kê có ${line.description} (${money(line.amount)}, ${line.date}) nhưng sổ không có khoản nào cùng số tiền.`);
+  for(const line of different)add(Math.abs(line.diff)>Math.max(1000,line.amount*0.015)?'warn':'info',`${line.description} (${line.date}): sao kê ${money(line.amount)}, sổ ghi ${money(line.ledger.amount)} ("${line.ledger.description}"), lệch ${money(line.diff)}.`);
+  for(const row of extras.filter(row=>!row.maybePrevious))add('warn',`Sổ ghi ${row.type==='transfer'?'chuyển ra khỏi thẻ':'chi'} ${money(row.amount)} "${row.description}" (${row.date}) trong kỳ nhưng sao kê không có khoản này.`);
+  const early_=extras.filter(row=>row.maybePrevious);
+  if(early_.length)add('info',`${early_.length} khoản chi trong sổ (tổng ${money(sum(early_,row=>row.amount))}) ghi từ ${start} đến ${early} không có trong sao kê này: nhiều khả năng thuộc kỳ trước (sổ ghi bù ngay sau ngày chốt). Đối chiếu bằng sao kê kỳ trước.`);
+  for(const row of ledgerOnlyCredits)add('info',`Sổ có khoản chuyển vào thẻ ${money(row.amount)} "${row.description}" (${row.date}) mà sao kê không có (thường là bút toán cấn bù).`);
+  for(const line of paid)if(line.status==='missing')add('warn',`Sao kê ghi nhận thanh toán ${money(line.amount)} ngày ${line.postDate||line.date} nhưng sổ không có khoản chuyển vào thẻ cùng số tiền.`);else if(Math.abs(line.driftDays)>3)add('info',`Thanh toán ${money(line.amount)}: ngân hàng ghi ${line.postDate||line.date}, sổ ghi ${line.ledger.date} (lệch ${Math.abs(line.driftDays)} ngày).`);
+  if(Math.abs(ledgerDebt-end)>TOLERANCE)add('warn',`Dư nợ cuối ngày ${close} theo sổ là ${money(ledgerDebt)}, sao kê là ${money(end)} (sổ ${ledgerDebt>end?'cao':'thấp'} hơn ${money(Math.abs(ledgerDebt-end))}).`);
+  else add('ok',`Dư nợ cuối ngày ${close} khớp: sổ ${money(ledgerDebt)}, sao kê ${money(end)}.`);
+  if(pointsDiff!==null){
+    if(Math.abs(pointsDiff)>Math.max(5,expected.reward*0.001))add('warn',`Điểm tích kỳ này: sao kê ${Math.round(reported).toLocaleString('vi-VN')}, quy tắc của thẻ cho ${expected.reward.toLocaleString('vi-VN')} (lệch ${pointsDiff.toLocaleString('vi-VN')}). Xem từng dòng để chỉnh từ khóa, mã ngành hoặc tỷ lệ.`);
+    else add('ok',`Điểm tích kỳ này khớp quy tắc: sao kê ${Math.round(reported).toLocaleString('vi-VN')}, quy tắc ${expected.reward.toLocaleString('vi-VN')}.`);
+  }
+  for(const line of pointLines)if(line.diff!==null&&Math.abs(line.diff)>1)add('warn',`Điểm dòng ${line.description} (${money(line.amount)}): ngân hàng cộng ${line.points.toLocaleString('vi-VN')}, quy tắc cho ${line.expected.toLocaleString('vi-VN')}.`);
+  if(pts.expiring>0)add('warn',`${Math.round(pts.expiring).toLocaleString('vi-VN')} điểm sẽ hết hạn trong 30 ngày tới: dùng hoặc quy đổi trước hạn.`);
+  return {close,periodStart:start,totals:{statementEnd:end,ledgerDebt,diff:ledgerDebt-end,missing:Math.round(sum(missing,line=>line.amount)),extra:Math.round(sum(extras,row=>row.amount)),amountDiff:Math.round(sum(different,line=>line.diff))},spend,fees,payments:paid,extras,ledgerOnlyCredits,
+    points:{reported:reported??null,expected:expected.reward,diff:pointsDiff,perLine:purchases.map((line,at)=>({description:line.description,amount:line.amount,mcc:line.mcc||null,expected:perLine[at]})),pointLines,available:pts.available??null,expiring:pts.expiring||0},findings};
+}
+
 // Thẻ cần nhắc ở Trang chủ: còn nợ sao kê và quá hạn hoặc sắp tới hạn.
 function cardAlerts(cards,reminderDays){
   return cards.filter(card=>card.active&&card.statement&&['due','overdue'].includes(card.statement.status)&&(card.statement.status==='overdue'||card.statement.daysLeft<=reminderDays))
@@ -225,4 +298,4 @@ function cardAlerts(cards,reminderDays){
     .sort((a,b)=>(a.status==='overdue'?-1:0)-(b.status==='overdue'?-1:0)||a.due.localeCompare(b.due));
 }
 
-module.exports={CARD_TAG,ENTRY_TAG,ENTRY_KINDS,FEE_KINDS,parseCardMeta,parseEntry,plainNotes,withMarker,entryKind,entryPlan,cardMetaInput,setPoints,setStatement,buildCard,cardAlerts,closeOnOrBefore,nextClose,prevClose,dueAfter,dueDate,computeReward};
+module.exports={CARD_TAG,ENTRY_TAG,ENTRY_KINDS,FEE_KINDS,parseCardMeta,parseEntry,plainNotes,withMarker,entryKind,entryPlan,cardMetaInput,setPoints,setStatement,buildCard,cardAlerts,closeOnOrBefore,nextClose,prevClose,dueAfter,dueDate,computeReward,auditStatement};

@@ -2,17 +2,23 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#18181b">
     <title>Finwealth</title>
     <meta name="description" content="Finwealth - quản lý tài chính cá nhân, theo dõi thu chi, tài khoản và lập kế hoạch tài chính.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <link rel="stylesheet" href="style.css">
+    <!-- Thư viện đã ghim phiên bản và phục vụ từ chính máy chủ (cache vĩnh viễn); defer để không chặn hiển thị, vẫn chạy đúng thứ tự trước script.js -->
+    <script defer src="vendor/lucide-1.64.0.min.js"></script>
+    <script defer src="vendor/chart-4.6.1.umd.min.js"></script>
+    <script defer src="script.js"></script>
 </head>
 <body>
     <!-- App Shell -->
     <div class="app-shell">
+        <div class="nav-backdrop" id="navBackdrop"></div>
 
         <!-- ========== SIDEBAR ========== -->
         <aside class="sidebar" id="sidebar">
@@ -24,6 +30,24 @@
                         <div class="add-note-main">
                             <i data-lucide="plus"></i>
                             <span class="label">Thêm ghi chép</span>
+                        </div>
+                    </button>
+                    <button class="add-note-btn capital-btn" id="openCapital" title="Góp vốn vào tài sản chung (ghi hai bút toán ở hai hồ sơ)">
+                        <div class="add-note-main">
+                            <i data-lucide="piggy-bank"></i>
+                            <span class="label">Góp vốn</span>
+                        </div>
+                    </button>
+                    <button class="add-note-btn capital-btn" id="openFund" hidden title="Chuyển tiền giữa Boss và Quỹ đen (ghi hai bút toán ở hai hồ sơ)">
+                        <div class="add-note-main">
+                            <i data-lucide="arrow-left-right"></i>
+                            <span class="label">Chuyển nội bộ</span>
+                        </div>
+                    </button>
+                    <button class="add-note-btn capital-btn" id="openBalance" title="Cân bằng tiểu khoản: chuyển nội bộ từ quỹ đen về tài khoản Boss đang âm">
+                        <div class="add-note-main">
+                            <i data-lucide="scale"></i>
+                            <span class="label">Cân bằng</span>
                         </div>
                     </button>
                 </div>
@@ -65,6 +89,7 @@
                             <button class="report-subitem" data-report-view="networth"><i data-lucide="landmark"></i><span>Tài sản ròng</span></button>
                             <button class="report-subitem" data-report-view="debt"><i data-lucide="hand-coins"></i><span>Nợ &amp; cho vay</span></button>
                             <button class="report-subitem" data-report-view="investments"><i data-lucide="trending-up"></i><span>Hiệu quả đầu tư</span></button>
+                            <button class="report-subitem" data-report-view="capital"><i data-lucide="piggy-bank"></i><span>Góp vốn</span></button>
                             <button class="report-subitem" data-report-view="insurance"><i data-lucide="shield-check"></i><span>Chi phí bảo hiểm</span></button>
                         </div>
                     </div>
@@ -85,6 +110,7 @@
             <!-- Top Header -->
             <header class="top-header">
                 <div class="header-left">
+                    <button class="nav-toggle" id="navToggle" type="button" aria-label="Mở menu" aria-controls="sidebar" aria-expanded="false"><i data-lucide="menu"></i></button>
                     <div class="logo-mark">
                         <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
                             <rect width="28" height="28" rx="8" fill="url(#logoGrad)"/>
@@ -138,6 +164,9 @@
                         <div class="card-alerts" id="cardAlerts" hidden></div>
                         <div class="health-overview" id="healthOverview"><div class="api-empty">Đang tải dữ liệu...</div></div>
                     </section>
+
+                    <!-- Hồ sơ tổng hợp: thành phần của từng thành viên -->
+                    <section class="home-health group-breakdown" id="groupBreakdown" hidden></section>
 
                     <!-- Dashboard Content -->
                     <div class="dashboard-content">
@@ -296,6 +325,7 @@
                                     
                                 </div>
                                 <div class="wfilter-right">
+                                    <button type="button" class="btn-save subaccount-btn" id="openSubaccount" title="Tạo tài khoản là một phần của tài khoản ngân hàng bên hồ sơ chủ quỹ (ví dụ VIB_quỹ đen thuộc VIB)"><i data-lucide="split"></i> Thêm tiểu khoản</button>
                                     <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới danh sách tài khoản"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
                                 </div>
                             </div>
@@ -624,6 +654,7 @@
                             </div>
                             <label class="w-select"><span>Thời gian:</span><select id="txnPeriod"><option value="30">30 ngày gần nhất</option><option value="month">Tháng này</option><option value="90">90 ngày gần nhất</option><option value="year">Năm nay</option><option value="all">Toàn bộ thời gian</option></select><i data-lucide="chevron-down"></i></label>
                             <label class="w-select"><span>Tài khoản:</span><select id="txnAccountFilter"><option value="">Tất cả</option></select><i data-lucide="chevron-down"></i></label>
+                            <label class="w-select" id="txnMemberWrap" hidden><span>Thành viên:</span><select id="txnMemberFilter"><option value="">Tất cả</option></select><i data-lucide="chevron-down"></i></label>
                             <label class="w-select"><span>Loại:</span><select id="txnTypeFilter"><option value="">Tất cả</option><option value="withdrawal">Chi tiền</option><option value="deposit">Thu tiền</option><option value="transfer">Chuyển khoản</option></select><i data-lucide="chevron-down"></i></label>
                             <label class="w-select"><span>Hạng mục:</span><select id="txnCategoryFilter"><option value="">Tất cả</option></select><i data-lucide="chevron-down"></i></label>
                         </div>
@@ -705,6 +736,7 @@
                 <section class="page" id="page-reports">
                     <div class="page-header">
                         <h1>Báo cáo</h1>
+                        <label class="report-view-picker"><span>Loại</span><select id="reportViewSelect" aria-label="Loại báo cáo"></select></label>
                     </div>
 
                     <div class="wallet-panel report-workspace">
@@ -804,6 +836,10 @@
                         <div class="report-section" data-report-panel="investments">
                             <div class="report-chart-card" id="healthInvestments"><div class="api-empty">Đang tải dữ liệu...</div></div>
                         </div>
+                        <div class="report-section" data-report-panel="capital">
+                            <div id="capitalReport"><div class="api-empty">Đang tải dữ liệu...</div></div>
+                        </div>
+
                         <div class="report-section" data-report-panel="insurance">
                             <div class="insurance-report" id="insuranceReport"><div class="api-empty">Đang tải dữ liệu...</div></div>
                         </div>
@@ -869,6 +905,7 @@
                                 <p class="debt-list-hint">Ô chọn nhóm ở mỗi dòng: mặc định tự động theo tuổi nợ, có thể ghi đè thủ công<span data-tip-for="debt.override"></span></p>
                                 <div class="debt-list" id="lendingDebtList" data-api-content><div class="api-empty">Đang tải dữ liệu...</div></div>
 
+                                <details class="debt-done debt-bad" id="lendingBadBox" hidden><summary>Không thể thu hồi (nhóm 5) <span id="lendingBadCount"></span></summary><div class="debt-list" id="lendingBadList"></div></details>
                                 <details class="debt-done" id="lendingDoneBox" hidden><summary>Đã thu xong <span id="lendingDoneCount"></span></summary><div class="debt-list" id="lendingDoneList"></div></details></div>
 
                             </div>
@@ -936,6 +973,11 @@
                             </div>
                             <div class="category-chips" id="txnCategoryChips"></div>
                         </div>
+                        <div class="form-row" id="txnPropertyRow" hidden>
+                            <label>Bất động sản liên quan (không bắt buộc)</label>
+                            <select class="form-select" id="txnProperty"><option value="">Không gắn</option></select>
+                            <small class="form-hint">Phí chung cư, thuế, sửa chữa, tiền thuê... gắn vào bất động sản để xem ở trang chi tiết. Vẫn tính vào thu chi theo hạng mục, không cộng vào giá vốn.</small>
+                        </div>
                         <div class="form-row" id="txnSourceRow">
                             <label id="txnSourceLabel">Tài khoản nguồn</label>
                             <select class="form-select" id="txnSourceAccount"></select>
@@ -993,6 +1035,11 @@
                         <div class="form-row"><label>Tên tài khoản</label><input class="form-input" id="editAccountName" type="text"></div>
                         <div class="form-row"><label>Loại tài khoản</label><input class="form-input" id="editAccountType" type="text" readonly></div>
                         <div class="form-row"><label>Trạng thái</label><select class="form-select" id="editAccountActive"><option value="true">Đang hoạt động</option><option value="false">Tạm ngưng</option></select></div>
+                        <div class="form-row" id="editAccountParentRow" hidden>
+                            <label for="editAccountParent">Là tiểu khoản của tài khoản</label>
+                            <select class="form-select" id="editAccountParent"></select>
+                            <small class="form-hint">Chọn tài khoản ngân hàng bên hồ sơ chủ quỹ mà tài khoản này là một phần. Khi xem hồ sơ gộp, hai bên hiện thành một tài khoản với số dư là tổng.</small>
+                        </div>
                         <label class="form-check"><input type="checkbox" id="editAccountNetWorth"><span>Tính số dư vào tài sản ròng</span></label>
                     </div>
                     <div class="modal-footer"><button class="btn-cancel" id="cancelEditAccount">Hủy</button><button class="btn-save" id="saveEditAccount"><i data-lucide="save"></i> Cập nhật</button></div>
@@ -1023,6 +1070,7 @@
                         <div class="form-grid">
                             <div class="form-row"><label for="cardBank">Ngân hàng phát hành</label><input type="text" class="form-input" id="cardBank" maxlength="40" autocomplete="off"></div>
                             <div class="form-row"><label for="cardLimit">Hạn mức tín dụng (đ)</label><div class="amount-input"><input type="number" id="cardLimit" min="0" step="1" placeholder="0"><span class="currency">đ</span></div></div>
+                            <div class="form-row"><label for="cardLimitGroup">Nhóm dùng chung hạn mức</label><input type="text" class="form-input" id="cardLimitGroup" maxlength="30" placeholder="Ví dụ: VIB (để trống nếu hạn mức riêng)" autocomplete="off"><small class="form-hint">Các thẻ cùng tên nhóm dùng chung một hạn mức: khả dụng tính trên tổng dư nợ của nhóm.</small></div>
                         </div>
                         <fieldset class="card-fieldset"><legend>Kỳ sao kê và hạn thanh toán</legend>
                             <div class="form-grid">
@@ -1030,6 +1078,7 @@
                                 <div class="form-row"><label for="cardDueDay">Ngày đến hạn trong tháng</label><input type="number" class="form-input" id="cardDueDay" min="1" max="31" placeholder="1 - 31"><small class="form-hint">Dùng khi ngân hàng cố định ngày trả mỗi tháng.</small></div>
                                 <div class="form-row"><label for="cardDueOffset">Hoặc: số ngày sau ngày chốt</label><input type="number" class="form-input" id="cardDueOffset" min="0" max="90" placeholder="Ví dụ VIB: 25"><small class="form-hint">Nếu nhập ô này thì dùng thay cho ngày cố định.</small></div>
                                 <div class="form-row"><label for="cardMinPay">Thanh toán tối thiểu (% dư nợ)</label><input type="number" class="form-input" id="cardMinPay" min="0" max="100" step="any" placeholder="0 = không hiện"></div>
+                                <div class="form-row"><label for="cardMinFloor">Thanh toán tối thiểu cố định (đ)</label><input type="number" class="form-input" id="cardMinFloor" min="0" step="1" placeholder="Ví dụ 50000; 0 = không có"><small class="form-hint">Mức sàn: tối thiểu phải trả là số lớn hơn giữa % dư nợ và mức này.</small></div>
                                 <div class="form-row"><label for="cardApr">Lãi suất trả chậm (%/năm)</label><input type="number" class="form-input" id="cardApr" min="0" max="100" step="any" placeholder="0 = không ước tính"></div>
                                 <div class="form-row"><label for="cardLateFeePct">Phí chậm thanh toán (% số tiền chậm)</label><input type="number" class="form-input" id="cardLateFeePct" min="0" max="100" step="any" placeholder="0 = không có"></div>
                                 <div class="form-row"><label for="cardLateFeeMin">Phí chậm thanh toán tối thiểu / tối đa (đ)</label><div class="card-pair"><input type="number" class="form-input" id="cardLateFeeMin" min="0" step="1" placeholder="Tối thiểu"><input type="number" class="form-input" id="cardLateFeeMax" min="0" step="1" placeholder="Tối đa (0 = không giới hạn)"></div></div>
@@ -1055,6 +1104,10 @@
                                 </div>
                                 <div class="form-row"><label for="cardRewardExcluded">Hạng mục không được hoàn / tích điểm</label><input type="text" class="form-input" id="cardRewardExcluded" placeholder="Ngăn cách bằng dấu phẩy, ví dụ: Bảo hiểm, Học phí" autocomplete="off"></div>
                                 <div class="form-row"><label for="cardRewardExcludedKw">Từ khóa trong diễn giải không được hoàn / tích điểm</label><input type="text" class="form-input" id="cardRewardExcludedKw" placeholder="Ví dụ: tiền điện, trả góp, đặt cọc" autocomplete="off"></div>
+                                <div class="form-grid">
+                                    <div class="form-row"><label for="cardRewardExcludedMcc">Mã ngành (MCC) không được tích điểm</label><input type="text" class="form-input" id="cardRewardExcludedMcc" placeholder="Ví dụ: 4900, 4814" autocomplete="off"><small class="form-hint">Chỉ dùng khi đối chiếu sao kê ngân hàng (sổ không có mã ngành).</small></div>
+                                    <div class="form-row" data-points-only><label for="cardRewardRounding">Cách làm tròn điểm</label><select class="form-select" id="cardRewardRounding"><option value="floor">Theo bậc chi tiêu (chẵn mỗi mức)</option><option value="round">Làm tròn từng giao dịch</option></select></div>
+                                </div>
                                 <div class="card-rules-head"><b>Quy tắc theo hạng mục</b><small class="form-hint" id="cardRulesHint"></small></div>
                                 <div id="cardRules"></div>
                                 <button type="button" class="health-link-btn" id="addCardRule"><i data-lucide="plus"></i> Thêm quy tắc</button>
@@ -1192,6 +1245,26 @@
                             <div><label for="insValueCharges">Khấu trừ trong năm (đ)</label><input type="number" class="form-input" id="insValueCharges" min="0" step="1" placeholder="Không bắt buộc"></div>
                             <div><label for="insValueCredited">Lãi ghi có trong năm (đ)</label><input type="number" class="form-input" id="insValueCredited" min="0" step="1" placeholder="Không bắt buộc"></div>
                         </div>
+                        <details class="ins-statement-detail">
+                            <summary>Sao kê thường niên (để đối chiếu với hợp đồng)</summary>
+                            <p class="ins-statement-hint">Nhập đúng các số in trên bảng thông tin thường niên của công ty bảo hiểm. App sẽ kiểm tra sao kê có cân không, phí ban đầu, phí quản lý, phí rủi ro và lãi có đúng hợp đồng không.</p>
+                            <div class="form-row ins-grid">
+                                <div><label for="insValueStart">Kỳ sao kê từ ngày</label><input type="date" class="form-input" id="insValueStart"></div>
+                                <div><label for="insValueOpening">Số dư đầu kỳ (đ)</label><input type="number" class="form-input" id="insValueOpening" min="0" step="1" placeholder="0"></div>
+                            </div>
+                            <div class="form-row ins-grid">
+                                <div><label for="insValuePremium">Phí đã đóng trong kỳ (đ)</label><input type="number" class="form-input" id="insValuePremium" min="0" step="1" placeholder="0"></div>
+                                <div><label for="insValueInitialFee">Phí ban đầu (đ)</label><input type="number" class="form-input" id="insValueInitialFee" min="0" step="1" placeholder="0"></div>
+                            </div>
+                            <div class="form-row ins-grid">
+                                <div><label for="insValueAllocated">Phí phân bổ vào tài khoản (đ)</label><input type="number" class="form-input" id="insValueAllocated" min="0" step="1" placeholder="0"></div>
+                                <div><label for="insValueUnpaid">Khấu trừ chưa thanh toán (đ)</label><input type="number" class="form-input" id="insValueUnpaid" min="0" step="1" placeholder="0"></div>
+                            </div>
+                            <div class="form-row ins-grid">
+                                <div><label for="insValueRisk">Phí bảo hiểm rủi ro (đ)</label><input type="number" class="form-input" id="insValueRisk" min="0" step="1" placeholder="0"></div>
+                                <div><label for="insValueAdmin">Phí quản lý hợp đồng (đ)</label><input type="number" class="form-input" id="insValueAdmin" min="0" step="1" placeholder="0"></div>
+                            </div>
+                        </details>
                         <div class="form-row"><label for="insValueNote">Ghi chú</label><input type="text" class="form-input" id="insValueNote" placeholder="Không bắt buộc" autocomplete="off"></div>
                     </div>
                     <div class="modal-footer"><button class="btn-cancel" id="cancelInsuranceValue">Hủy</button><button class="btn-save" id="confirmInsuranceValue"><i data-lucide="check"></i> Lưu</button></div>
@@ -1257,6 +1330,7 @@
                             <div><label for="billCategory">Hạng mục</label><select class="form-select" id="billCategory"></select></div>
                             <div><label for="billSubcategory">Hạng mục con</label><select class="form-select" id="billSubcategory" disabled></select></div>
                         </div>
+                        <div class="category-chips bill-category-chips" id="billCategoryChips"></div>
                         <div class="form-row bill-amount-grid bill-schedule-grid">
                             <div><label for="billDate">Ngày đến hạn đầu tiên</label><input type="date" class="form-input" id="billDate"></div>
                             <div><label for="billRepeat">Chu kỳ lặp</label><select class="form-select" id="billRepeat"><option value="weekly">Hàng tuần</option><option value="monthly" selected>Hàng tháng</option><option value="quarterly">Hàng quý</option><option value="half-year">Nửa năm</option><option value="yearly">Hàng năm</option></select></div>
@@ -1284,12 +1358,145 @@
                 </div>
             </div>
 
+            <div class="modal-overlay" id="fundModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3>Chuyển nội bộ Boss ⇄ Quỹ đen</h3>
+                        <button class="modal-close" id="closeFund"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="form-hint" id="fundIntro"></p>
+                        <div class="form-row">
+                            <label>Chuyển từ tài khoản</label>
+                            <select class="form-select" id="fundFrom"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Hồ sơ nhận</label>
+                            <select class="form-select" id="fundToProfile"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Vào tài khoản</label>
+                            <select class="form-select" id="fundToAccount"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Số tiền</label>
+                            <div class="amount-input">
+                                <input type="number" id="fundAmount" placeholder="0" min="0">
+                                <span class="currency">đ</span>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <label>Ngày chuyển</label>
+                            <input type="date" class="form-input" id="fundDate">
+                        </div>
+                        <div class="form-row">
+                            <label>Ghi chú (chỉ hiện ở phía Quỹ đen, không bắt buộc)</label>
+                            <input type="text" class="form-input" id="fundNote" maxlength="200" placeholder="VD: Tiền thưởng ngoài lương">
+                        </div>
+                        <small class="form-hint" id="fundHint"></small>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn-cancel" id="cancelFund">Hủy</button>
+                        <button class="btn-save" id="saveFund"><i data-lucide="arrow-left-right"></i> Chuyển</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="balanceModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3>Cân bằng tiểu khoản</h3>
+                        <button class="modal-close" id="closeBalance"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="form-hint" id="balanceIntro"></p>
+                        <div id="balanceList"></div>
+                        <small class="form-hint" id="balanceHint"></small>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn-cancel" id="cancelBalance">Hủy</button>
+                        <button class="btn-save" id="saveBalance"><i data-lucide="scale"></i> Cân bằng</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="subaccountModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3>Thêm tiểu khoản</h3>
+                        <button class="modal-close" id="closeSubaccount"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="form-hint" id="subaccountIntro"></p>
+                        <div class="form-row">
+                            <label for="subaccountParent">Là tiểu khoản của tài khoản</label>
+                            <select class="form-select" id="subaccountParent"></select>
+                        </div>
+                        <div class="form-row">
+                            <label for="subaccountName">Tên tiểu khoản</label>
+                            <input type="text" class="form-input" id="subaccountName" maxlength="255" autocomplete="off">
+                        </div>
+                        <small class="form-hint">Tiểu khoản có số dư và sổ riêng ở hồ sơ này. Khi xem hồ sơ gộp, nó được cộng vào tài khoản cha thành một dòng duy nhất. Số dư đầu kỳ ghi bằng giao dịch như tài khoản thường.</small>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn-cancel" id="cancelSubaccount">Hủy</button>
+                        <button class="btn-save" id="saveSubaccount"><i data-lucide="split"></i> Tạo tiểu khoản</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="capitalModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3>Góp vốn vào tài sản chung</h3>
+                        <button class="modal-close" id="closeCapital"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="form-hint" id="capitalIntro"></p>
+                        <div class="form-row">
+                            <label>Góp từ tài khoản</label>
+                            <select class="form-select" id="capitalFrom"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Hồ sơ nhận</label>
+                            <select class="form-select" id="capitalToProfile"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Vào tài sản / quỹ</label>
+                            <select class="form-select" id="capitalToAccount"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Số tiền</label>
+                            <div class="amount-input">
+                                <input type="number" id="capitalAmount" placeholder="0" min="0">
+                                <span class="currency">đ</span>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <label>Ngày góp</label>
+                            <input type="date" class="form-input" id="capitalDate">
+                        </div>
+                        <div class="form-row">
+                            <label>Ghi chú (không bắt buộc)</label>
+                            <input type="text" class="form-input" id="capitalNote" maxlength="200" placeholder="VD: Góp quỹ khuyến học tháng 11">
+                        </div>
+                        <small class="form-hint" id="capitalHint"></small>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn-cancel" id="cancelCapital">Hủy</button>
+                        <button class="btn-save" id="saveCapital"><i data-lucide="piggy-bank"></i> Góp vốn</button>
+                    </div>
+                </div>
+            </div>
+
             <div class="modal-overlay" id="addProfileModal">
                 <div class="modal-box profile-modal-box">
                     <div class="modal-header"><h3 id="profileModalTitle">Thêm kết nối Firefly</h3><button class="modal-close" id="closeAddProfile"><i data-lucide="x"></i></button></div>
                     <div class="modal-body">
                         <div class="profile-security-note"><i data-lucide="shield-check"></i><span>Token chỉ được lưu ở backend Finwealth và không được gửi trả lại trình duyệt.</span></div>
                         <div class="form-row"><label>Tên hồ sơ</label><input class="form-input" id="profileName" type="text" maxlength="60" placeholder="Ví dụ: Tài khoản gia đình"></div>
+                        <div class="form-row"><label>Tên người góp (hiện ở nhãn và nguồn Góp vốn)</label><input class="form-input" id="profileContributor" type="text" maxlength="30" placeholder="Ví dụ: Boss, Madam (để trống nếu là hồ sơ chung)"></div>
+                        <div class="form-row"><label class="check-row"><input type="checkbox" id="profileCommon"> Đây là hồ sơ chung của gia đình (nhận Góp vốn)</label></div>
                         <div class="form-row"><label>Personal Access Token</label><textarea class="form-input profile-token-input" id="profileToken" autocomplete="off" spellcheck="false" placeholder="Dán token mới từ Firefly"></textarea><small class="form-hint" id="profileTokenHint">Tạo token trong Firefly của người dùng cần kết nối.</small></div>
                     </div>
                     <div class="modal-footer"><button class="btn-cancel" id="cancelAddProfile">Hủy</button><button class="btn-save" id="saveProfile"><i data-lucide="link" id="saveProfileIcon"></i><span id="saveProfileLabel">Kết nối</span></button></div>
@@ -1298,6 +1505,13 @@
         </div><!-- end .main-wrapper -->
     </div><!-- end .app-shell -->
 
-    <script src="script.js"></script>
+    <!-- Thanh tab đáy (chỉ hiện trên điện thoại); data-page dùng chung bộ điều hướng của thanh bên -->
+    <nav class="mobile-tabbar" id="mobileTabbar" aria-label="Điều hướng chính">
+        <a class="mobile-tab" data-page="dashboard" href="#"><i data-lucide="layout-dashboard"></i><span>Trang chủ</span></a>
+        <a class="mobile-tab" data-page="wallet" href="#wallet"><i data-lucide="wallet"></i><span>Tài khoản</span></a>
+        <button class="mobile-tab mobile-tab-add" id="mobileAdd" type="button" aria-label="Thêm ghi chép"><span class="mobile-tab-plus"><i data-lucide="plus"></i></span></button>
+        <a class="mobile-tab" data-page="transactions" href="#transactions"><i data-lucide="file-text"></i><span>Ghi chép</span></a>
+        <a class="mobile-tab" data-page="reports" href="#reports"><i data-lucide="bar-chart-2"></i><span>Báo cáo</span></a>
+    </nav>
 </body>
 </html>

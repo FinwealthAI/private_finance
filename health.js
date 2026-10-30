@@ -47,13 +47,14 @@ function defaultCategoryGroup(name,config){
 // Thu/chi theo tháng, bỏ giao dịch vay/nợ kể cả khi chưa gắn thẻ (nhập từ Excel chỉ có hạng mục). Chi tiêu còn được cộng theo nhóm hạng mục;
 // tỷ lệ tiết kiệm không trừ phần chi thuộc nhóm đầu tư, khấu hao, bảo hiểm (SAVINGS_EXEMPT_GROUPS).
 function monthlyFlow(transactions,months,config,groupOfCategory=name=>defaultCategoryGroup(name,config)){
-  const debtCategories=new Set((config.debtCategories||[]).map(norm)),repayCategories=new Set((config.repayCategories||[]).map(norm));
+  // Hạng mục chuyển vốn (capitalCategories) loại khỏi thu/chi, trừ khi server đã gắn cờ capital=false cho giao dịch (tiền nhận từ quỹ riêng là thu nhập).
+  const debtCategories=new Set((config.debtCategories||[]).map(norm)),capitalCategories=new Set((config.capitalCategories||[]).map(norm)),repayCategories=new Set((config.repayCategories||[]).map(norm));
   const rows=new Map(months.map(month=>[month,{month,income:0,expense:0,livingExpense:0,exemptExpense:0,repay:0,groups:{}}]));
   for(const item of transactions){
     const row=rows.get(day(item.date).slice(0,7));if(!row||!['deposit','withdrawal'].includes(item.type))continue;
     const category=norm(item.category),amount=num(item.amount),isRepay=(item.tags||[]).includes('wallet-ui:repay')||repayCategories.has(category);
     if(item.type==='withdrawal'&&isRepay)row.repay+=amount;
-    if((item.tags||[]).some(tag=>DEBT_TAGS.has(String(tag)))||debtCategories.has(category))continue;
+    if((item.tags||[]).some(tag=>DEBT_TAGS.has(String(tag)))||debtCategories.has(category)||(item.capital===undefined?capitalCategories.has(category):item.capital))continue;
     if(item.type==='deposit')row.income+=amount;
     else{const group=groupOfCategory(item.category);row.expense+=amount;row.groups[group]=(row.groups[group]||0)+amount;if(group==='living')row.livingExpense+=amount;if(SAVINGS_EXEMPT_GROUPS.has(group))row.exemptExpense+=amount}
   }

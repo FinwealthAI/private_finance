@@ -55,7 +55,13 @@ const valueInput=input=>{
   if(!isDay(input.asOf))throw fail('Ngày sao kê không hợp lệ.');
   const amount=Number(input.value);if(!isFiniteNumber(input.value)||amount<0)throw fail('Giá trị tài khoản phải là số không âm.');
   const extra=(value,label)=>{if(!isFiniteNumber(value))return null;const number=Number(value);if(number<0)throw fail(`${label} không được âm.`);return Math.round(number)};
-  return {asOf:String(input.asOf),value:Math.round(amount),chargesYear:extra(input.chargesYear,'Khoản khấu trừ trong năm'),creditedYear:extra(input.creditedYear,'Lãi ghi có trong năm'),note:text(input.note,200)};
+  // Sao kê thường niên (không bắt buộc): kỳ sao kê và từng khoản phí/lãi để đối chiếu với điều khoản hợp đồng.
+  const periodStart=input.periodStart?String(input.periodStart):null;
+  if(periodStart&&(!isDay(periodStart)||periodStart>=String(input.asOf)))throw fail('Ngày bắt đầu kỳ sao kê phải trước ngày sao kê.');
+  const riskCost=extra(input.riskCost,'Phí bảo hiểm rủi ro'),adminCost=extra(input.adminCost,'Phí quản lý hợp đồng');
+  const chargesYear=extra(input.chargesYear,'Khoản khấu trừ trong năm')??(riskCost!==null&&adminCost!==null?riskCost+adminCost:null);
+  return {asOf:String(input.asOf),value:Math.round(amount),chargesYear,creditedYear:extra(input.creditedYear,'Lãi ghi có trong năm'),note:text(input.note,200),
+    periodStart,opening:extra(input.opening,'Số dư đầu kỳ'),premium:extra(input.premium,'Phí đã đóng trong kỳ'),initialFee:extra(input.initialFee,'Phí ban đầu'),allocated:extra(input.allocated,'Phí phân bổ vào tài khoản'),riskCost,adminCost,unpaid:extra(input.unpaid,'Khấu trừ chưa thanh toán')};
 };
 
 // ===== Bảng quyền lợi =====
@@ -178,6 +184,75 @@ function project(contract,statement,options={}){
   return {asOf:start,startValue:num(statement.value),topupYear:topup,scheduledCount:scheduled.length,calibration:{scale:round2(scale),source},scenarios:[scenario('low',guarantee.length?'Lãi cam kết tối thiểu':'Không sinh lãi (0%)'),scenario('assumed',`Lãi giả định ${assumed}%/năm`)],error:null};
 }
 
+// Đối chiếu sao kê thường niên của công ty bảo hiểm với điều khoản hợp đồng: sao kê có cân không, phí ban đầu, phí quản lý, phí rủi ro và lãi ghi có có đúng hợp đồng không.
+// Mỗi kiểm tra trả {level: ok|info|warn|danger, code, text}. Phí rủi ro so với bảng minh họa theo cả hai cách tính tuổi (đầu kỳ và theo sinh nhật) vì mỗi sản phẩm tính một kiểu.
+const dots=value=>String(Math.round(num(value))).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const pct=value=>String(round2(value)).replace('.',','),dayMs=86400000,periodMonths=(from,to)=>Math.max(1,Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/dayMs/30.4375));
+function auditStatement(contract,row,previous){
+  const checks=[],add=(level,code,message)=>checks.push({level,code,text:message}),has=field=>row[field]!==null&&row[field]!==undefined;
+  const months=periodMonths(row.periodStart,row.asOf),year=Math.floor(Math.max(0,monthsBetween(contract.startDate||row.periodStart,row.periodStart))/12)+1;
+  const opening=num(row.opening),value=num(row.value);
+  const costs=has('riskCost')&&has('adminCost')?num(row.riskCost)+num(row.adminCost):has('chargesYear')?num(row.chargesYear):null;
+  const allocated=has('allocated')?num(row.allocated):has('premium')&&has('initialFee')?num(row.premium)-num(row.initialFee):has('premium')&&num(row.premium)===0?0:null;
+  if(previous&&Math.abs(opening-num(previous.value))>1000)add('danger','continuity',`Số dư đầu kỳ ${dots(opening)} không khớp số dư cuối kỳ trước (${dots(previous.value)} ngày ${previous.asOf}).`);
+  else if(previous)add('ok','continuity',`Số dư đầu kỳ khớp số dư cuối kỳ trước (${previous.asOf}).`);
+  if(costs!==null&&allocated!==null){
+    if(has('creditedYear')){
+      const diff=opening+allocated-costs+num(row.creditedYear)-value;
+      if(Math.abs(diff)<=1000)add('ok','balance',`Sao kê cân: đầu kỳ ${dots(opening)} + phân bổ ${dots(allocated)} − chi phí ${dots(costs)} + lãi ${dots(row.creditedYear)} = cuối kỳ ${dots(value)}.`);
+      else add('danger','balance',`Sao kê không cân: các khoản cộng trừ ra ${dots(value+diff)} nhưng số cuối kỳ là ${dots(value)} (lệch ${dots(Math.abs(diff))}). Kiểm tra lại số đã nhập hoặc hỏi công ty bảo hiểm.`);
+    }else{
+      const result=value-opening-allocated+costs;
+      add('info','result',`Kết quả đầu tư trong kỳ ${result<0?'−':'+'}${dots(Math.abs(result))}${opening>0?` (${pct(result/opening*100)}% số dư đầu kỳ)`:''}. Quỹ liên kết đơn vị không có lãi cam kết: đối chiếu với giá đơn vị quỹ trên website công ty.`);
+    }
+  }
+  if(has('premium')&&num(row.premium)>0&&has('initialFee')){
+    const list=contract.initialFees||[],actual=num(row.initialFee)/num(row.premium)*100;
+    if(list.length){
+      const expected=list[clamp(year-1,0,list.length-1)];
+      if(Math.abs(actual-expected)<=0.5)add('ok','initialFee',`Phí ban đầu ${pct(actual)}% đúng hợp đồng (năm đóng phí ${year}: ${pct(expected)}%).`);
+      else add('danger','initialFee',`Phí ban đầu ${pct(actual)}% khác hợp đồng (năm đóng phí ${year}: ${pct(expected)}%), chênh ${dots(Math.abs(num(row.initialFee)-num(row.premium)*expected/100))}.`);
+    }else add('info','initialFee',`Phí ban đầu ${pct(actual)}%; hợp đồng chưa nhập bảng phí ban đầu nên chưa đối chiếu.`);
+    if(has('allocated')&&Math.abs(num(row.premium)-num(row.initialFee)-num(row.allocated))>1000)add('danger','allocated',`Phí phân bổ ${dots(row.allocated)} khác phí đóng trừ phí ban đầu (${dots(num(row.premium)-num(row.initialFee))}).`);
+  }
+  if(has('adminCost')&&num(contract.adminFeeMonth)>0){
+    const monthly=num(row.adminCost)/months,contractual=num(contract.adminFeeMonth);
+    if(Math.abs(monthly-contractual)<=contractual*0.01)add('ok','admin',`Phí quản lý ${dots(monthly)}/tháng đúng hợp đồng.`);
+    else if(monthly>contractual)add('warn','admin',`Phí quản lý ${dots(monthly)}/tháng cao hơn mức ghi trong hợp đồng (${dots(contractual)}). Hợp đồng cho điều chỉnh khi công ty thông báo trước (thường 3 tháng) và không vượt mức tối đa: kiểm tra bạn đã nhận thông báo.`);
+    else add('info','admin',`Phí quản lý ${dots(monthly)}/tháng thấp hơn mức ghi trong hợp đồng (${dots(contractual)}).`);
+  }
+  const table=contract.costSchedule||[];
+  if(has('riskCost')&&table.length&&contract.insuredBirth){
+    const flat=tableCost(table,ageAt(contract.insuredBirth,row.periodStart));let varying=0;
+    for(let step=0;step<months;step++)varying+=tableCost(table,ageAt(contract.insuredBirth,addMonths(row.periodStart,step)))/12;
+    const low=Math.min(flat,varying),high=Math.max(flat,varying),charged=num(row.riskCost),short=num(row.unpaid)>0||value<=0;
+    if(charged>high*1.03)add('danger','risk',`Phí bảo hiểm rủi ro ${dots(charged)} cao hơn bảng minh họa (tối đa ${dots(high)}, +${pct((charged/high-1)*100)}%). Hỏi công ty bảo hiểm lý do tăng.`);
+    else if(charged<low*0.97)add('info','risk',short?`Phí rủi ro đã trừ ${dots(charged)} thấp hơn bảng (${dots(low)}) vì tài khoản không đủ để trừ; phần thiếu nằm trong khoản khấu trừ chưa thanh toán.`:`Phí rủi ro ${dots(charged)} thấp hơn bảng minh họa (${dots(low)}), có lợi cho bạn.`);
+    else add('ok','risk',`Phí bảo hiểm rủi ro ${dots(charged)} khớp bảng minh họa (${dots(low)}–${dots(high)}).`);
+  }
+  const guarantee=contract.guarantee||[];
+  if(has('creditedYear')&&guarantee.length&&costs!==null){
+    if(opening>0&&value>0){
+      const floor=guarantee[clamp(year-1,0,guarantee.length-1)],monthly=costs/months,credited=num(row.creditedYear);let balance=opening,minimum=0;
+      for(let step=0;step<months;step++){const interest=balance*floor/100/12;minimum+=interest;balance+=interest-monthly}
+      if(credited+Math.max(1000,minimum*0.02)>=minimum)add('ok','interest',`Lãi ghi có ${dots(credited)} không thấp hơn mức tối thiểu theo cam kết ${pct(floor)}%/năm (≈ ${dots(minimum)}); lãi thực nhận khoảng ${pct(credited/minimum*floor)}%/năm.`);
+      else add('danger','interest',`Lãi ghi có ${dots(credited)} thấp hơn mức tối thiểu hợp đồng cam kết (${pct(floor)}%/năm ≈ ${dots(minimum)}). Yêu cầu công ty bảo hiểm giải trình.`);
+    }else add('info','interest','Chưa kiểm tra được lãi cam kết vì số dư đầu kỳ hoặc cuối kỳ bằng 0 nên lãi rất nhỏ.');
+  }
+  if(has('unpaid')&&num(row.unpaid)>0){
+    const end=mandatoryUntil(contract),after=end!==null&&row.asOf>=end;
+    add(after?'danger':'warn','unpaid',`Còn khoản khấu trừ chưa thanh toán ${dots(row.unpaid)}: tài khoản không đủ trừ phí hàng tháng. ${after?'Hợp đồng đã qua giai đoạn đóng phí bắt buộc nên có nguy cơ mất hiệu lực nếu không đóng thêm.':'Khoản này được trừ khi bạn đóng phí kỳ tới; trong giai đoạn bắt buộc hợp đồng vẫn còn hiệu lực.'}`);
+  }
+  return checks;
+}
+// Chỉ đối chiếu các sao kê có kỳ và số dư đầu kỳ; mới nhất trước.
+function audit(contract,statements){
+  return statements.filter(row=>row.periodStart&&row.opening!==null&&row.opening!==undefined).sort((a,b)=>b.asOf.localeCompare(a.asOf)).map(row=>{
+    const previous=statements.find(item=>item.id!==row.id&&item.asOf<row.asOf&&Math.abs(Date.parse(row.periodStart)-Date.parse(item.asOf))<=4*dayMs)||null;
+    return {asOf:row.asOf,periodStart:row.periodStart,checks:auditStatement(contract,row,previous)};
+  });
+}
+
 // payments: giao dịch đã gán, đã ghép với giao dịch Firefly {id,linkId,date,amount,kind,description,sourceId,destinationId,found}.
 function describe(contract,{today,payments=[],statements=[],benefits=[],settings:cfg=DEFAULTS}){
   const live=payments.filter(item=>item.found&&item.kind!=='mirror'),grace=num(contract.graceDays);
@@ -210,6 +285,12 @@ function describe(contract,{today,payments=[],statements=[],benefits=[],settings
   const years=latest&&contract.startDate?Math.max(0,monthsBetween(contract.startDate,latest.asOf))/12:null,fees=latest?Math.max(0,paidAtStatement-withdrawnAtStatement-num(latest.value)):null;
   const money={withdrawn,recordedFees,expensed,years,paidAtStatement,paidAfterStatement:paid-paidAtStatement,fees,feeShare:fees!==null&&paidAtStatement>0?fees/paidAtStatement:null,feePerYear:fees!==null&&years>=0.5?fees/years:null,bookGap:expensed+booked+withdrawn-paid};
   const attention=[],add=(level,code,message)=>attention.push({contractId:contract.id,level,code,text:message});
+  const audits=audit(contract,sorted);
+  // Bảng kỳ phí: mỗi kỳ đến hạn một dòng. Lần đóng đã ghép (matchDues) nằm ở kỳ của nó; lần đóng còn lại (đóng thêm, đóng kỳ linh hoạt ngoài khung ghép) vào kỳ chứa ngày đóng.
+  const periods=rows.map(row=>({date:row.date,enforced:row.enforced,graceEnd:addDays(row.date,grace),policyYear:Math.floor(Math.max(0,monthsBetween(contract.startDate||row.date,row.date))/12)+1,payments:row.payment?[row.payment]:[]}));
+  const placed=new Set(rows.filter(row=>row.payment).map(row=>row.payment.linkId));
+  for(const item of premiums)if(!placed.has(item.linkId)&&periods.length){let index=0;for(let i=0;i<periods.length;i++)if(periods[i].date<=item.date)index=i;periods[index].payments.push(item)}
+  for(const period of periods){period.payments.sort((x,y)=>y.date.localeCompare(x.date));period.paid=period.payments.reduce((total,item)=>total+num(item.amount),0)}
   if(due?.state==='grace')add('danger','grace',`Đã quá hạn đóng phí ${due.date}, còn ${due.lapseIn} ngày ân hạn trước khi hợp đồng mất hiệu lực.`);
   else if(due?.state==='soon')add(due.daysLeft<=cfg.reminderDays[1]?'danger':'warn','due',`Đến hạn ${phase==='renewal'?'tái tục':'đóng phí'} ${due.date} (còn ${due.daysLeft} ngày).`);
   if(missed.length&&active)add('info','missed',`${missed.length} kỳ phí bắt buộc chưa có giao dịch đóng phí được gán (gần nhất ${missed[missed.length-1]}).`);
@@ -219,11 +300,12 @@ function describe(contract,{today,payments=[],statements=[],benefits=[],settings
     if(cover.years<cfg.coverDangerYears)add('danger','cover',`Theo dự báo, giá trị tài khoản chỉ đủ khấu trừ khoảng ${Math.max(0,Math.round(cover.years*12))} tháng nữa (đến ${cover.lapseDate}). Cần đóng thêm hoặc xem lại hợp đồng.`);
     else if(cover.years<cfg.coverWarnYears)add('warn','cover',`Theo dự báo, hợp đồng còn bảo vệ khoảng ${(Math.round(cover.years*10)/10).toLocaleString('vi-VN')} năm (đến ${cover.lapseDate}).`);
   }
+  if(audits.length)for(const check of audits[0].checks)if(check.level==='danger'||check.level==='warn')add(check.level,`audit-${check.code}`,`Sao kê ${audits[0].asOf}: ${check.text}`);
   return {
     ...money,...contract,phase,projectionAssumesPremiums:scheduled.length>0,policyYear:contract.startDate?Math.max(1,Math.floor(monthsBetween(contract.startDate,today)/12)+1):null,mandatoryUntil:flexibleFrom,
-    paid,booked,last12,planned12:planned,payments:[...payments].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))),schedule:rows.filter(row=>row.date<=addMonths(today,13)).slice(-12),due,missed,
-    latestValue:latest,statements:sorted,valueGap:latest&&contract.asset?num(latest.value)-booked:null,projection,cover,stale,attention,
-    benefits:benefits.map(benefit=>describeBenefit(benefit,contract,today)),coInsured:[...new Set(benefits.map(benefit=>benefit.insured).filter(name=>name&&name!==contract.insured))]
+    paid,booked,last12,planned12:planned,payments:[...payments].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))),periods,due,missed,
+    latestValue:latest,statements:sorted,audit:audits,valueGap:latest&&contract.asset?num(latest.value)-booked:null,projection,cover,stale,attention,
+    benefitsText:contract.benefits,benefits:benefits.map(benefit=>describeBenefit(benefit,contract,today)),coInsured:[...new Set(benefits.map(benefit=>benefit.insured).filter(name=>name&&name!==contract.insured))]
   };
 }
 
@@ -284,4 +366,4 @@ function candidates(transactions,linked,{config,accounts}){
   return result.sort((a,b)=>b.date.localeCompare(a.date));
 }
 
-module.exports={report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};
+module.exports={audit,report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};
