@@ -1,0 +1,14 @@
+{
+  "appId": "vn.finwealth.app",
+  "appName": "Finwealth",
+  "webDir": "www",
+  "server": {
+    "url": "http://100.96.232.127:8081",
+    "allowNavigation": ["100.96.232.127"],
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#f0f2f5"
+  }
+}
