@@ -56,7 +56,20 @@ Khóa chung: `policyNo` (hoặc `contractId`), `asOf` (ngày cuối kỳ, YYYY-M
 
 **AIA InvestA** (liên kết đơn vị) – Bảng thông tin thường niên + Bảng chi tiết giao dịch quỹ: sao kê tách theo quỹ (Thận trọng, Cân bằng); **cộng hai quỹ** cho `opening`, `riskCost`, `adminCost`, `value`. Không có lãi cam kết nên bỏ `creditedYear`; app tính kết quả đầu tư = cuối − đầu − phân bổ + chi phí. Bảng kê giao dịch ngắn hạn (vd. 07–13/07) chỉ lưu `value` ở ngày phát hành kèm `note` (đơn vị × giá, phí phân bổ, khấu trừ gộp).
 
-**Shinhan** (11216739): chưa có mẫu sao kê thường niên trong máy. Khi có, ánh xạ cùng các trường trên (giá trị tài khoản cơ bản là `value`; phí bảo hiểm bổ sung/bán kèm không vào tài khoản nên không tính vào `premium`/`allocated`) và ghi cách ánh xạ vào mục này.
+**Shinhan** (11216739) – "Thông báo tình trạng hợp đồng bảo hiểm liên kết chung" (ảnh chụp 3 trang, năm hợp đồng tính từ ngày kỷ niệm 24/10). Sao kê đầu tiên (23/10/2026) đã nhập theo bảng sau:
+
+| Trên sao kê | Trường |
+|---|---|
+| Ngày thông báo/cuối năm hợp đồng; đầu năm hợp đồng | `asOf` / `periodStart` |
+| 9. Giá trị tài khoản hợp đồng cuối Năm hợp đồng | `value` |
+| 1. Giá trị tài khoản đầu Năm hợp đồng | `opening` |
+| 2.1 Phí bảo hiểm cơ bản (+ 2.2 phí đóng thêm) | `premium` |
+| 4.1 Phí ban đầu | `initialFee` |
+| 3. Tổng phí bảo hiểm đầu tư vào Quỹ liên kết chung | `allocated` |
+| 4.2 Phí rủi ro / 4.3 Phí quản lý hợp đồng | `riskCost` / `adminCost` |
+| 8. Tổng các khoản lãi đã cộng vào giá trị tài khoản | `creditedYear` |
+
+2.3 phí sản phẩm bán kèm (An Thịnh có thêm tai nạn và bệnh hiểm nghèo cho bé) **không vào tài khoản** và không nằm trong `premium`; ghi vào `note`. Hệ quả: `ledger` luôn báo lệch đúng bằng phí bán kèm (năm 1: 1.292.000) vì giao dịch Firefly là tổng phí 6.346.000; đối chiếu bằng tay phí đã đóng (mục 2) với sổ. 4.4 phí quản lý quỹ và lãi suất đầu tư công bố nằm ở báo cáo hoạt động quỹ/website (trang 3 của thông báo), không có trong bảng. Phí quản lý hợp đồng của Shinhan đổi theo năm dương lịch (2025 42.000, 2026 44.000…), nên năm hợp đồng vắt qua hai năm dương lịch cho mức trung bình giữa hai số (năm 1: 3×42.000 + 9×44.000 = 522.000 = 43.500/tháng) và app báo LƯU Ý thấp hơn 44.000; tự kiểm bằng bảng phí ở mục quyền lợi của hợp đồng. App chưa kiểm được lãi cam kết khi số dư đầu kỳ bằng 0 (phí phân bổ vào trong kỳ), nên tự mô phỏng: 3,5%/năm tối thiểu ≈ 69.555 so với 105.635 ghi có.
 
 ## Các kiểm tra và cách xử lý
 
