@@ -4,6 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#18181b">
+    <!-- Cài lên màn hình chính iPhone (Safari > Chia sẻ > Thêm vào MH chính): mở toàn màn hình như app -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Finwealth">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="format-detection" content="telephone=no">
     <title>Finwealth</title>
     <meta name="description" content="Finwealth - quản lý tài chính cá nhân, theo dõi thu chi, tài khoản và lập kế hoạch tài chính.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,7 +52,7 @@
                             <span class="label">Chuyển nội bộ</span>
                         </div>
                     </button>
-                    <button class="add-note-btn capital-btn" id="openBalance" title="Cân bằng tiểu khoản: chuyển nội bộ từ quỹ đen về tài khoản Boss đang âm">
+                    <button class="add-note-btn capital-btn" id="openBalance" title="Cân bằng tiểu khoản hai chiều: chuyển nội bộ giữa quỹ đen và tài khoản Boss khi một bên đang âm">
                         <div class="add-note-main">
                             <i data-lucide="scale"></i>
                             <span class="label">Cân bằng</span>
@@ -157,6 +165,8 @@
                             <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới dữ liệu"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
                         </div>
                     </div>
+
+                    <div class="budget-banner-list" id="budgetBanner" hidden></div>
 
                     <!-- Sức khỏe tài chính: các chỉ số chính; bấm một thẻ để mở báo cáo chi tiết -->
                     <section class="home-health">
@@ -664,6 +674,7 @@
                     </div>
 
                     <div class="txn-invest-note" id="txnInvestNote" hidden></div>
+                    <div class="txn-budget-bar" id="txnBudgetBar" hidden></div>
                     <div class="txn-search-banner" id="txnSearchBanner" hidden>
                         <i data-lucide="search"></i>
                         <span id="txnSearchBannerText">Đang tìm trong toàn bộ dữ liệu…</span>
@@ -797,15 +808,10 @@
                         <div class="report-section" data-report-panel="budget">
                             <div class="budget-toolbar">
                                 <label class="w-select budget-month-filter"><span>Tháng:</span><input type="month" id="budgetMonth"></label>
-                                <button class="primary-action-btn" id="openAddBudget"><i data-lucide="plus"></i> Tạo ngân sách</button>
+                                <label class="w-select" id="budgetGroupWrap"><span>Nhóm:</span><select id="budgetGroupSelect" aria-label="Chọn nhóm xem ngân sách"></select></label>
+                                <button class="primary-action-btn" id="budgetOpenSettings" hidden title="Đặt hạn mức, thành viên, từ khóa ở Cài đặt"><i data-lucide="settings-2"></i> Thiết lập ngân sách</button>
                             </div>
-                            <div class="report-metric-grid">
-                                <div class="report-metric"><span data-tip-for="budget.limit">Tổng hạn mức</span><strong id="budgetTotalLimit">—</strong><small>Đã đặt cho tháng này</small></div>
-                                <div class="report-metric expense"><span data-tip-for="budget.spent">Đã chi</span><strong id="budgetTotalSpent">—</strong><small>Thuộc các ngân sách</small></div>
-                                <div class="report-metric net"><span data-tip-for="budget.left">Còn lại</span><strong id="budgetTotalRemaining">—</strong><small>Hạn mức trừ đã chi</small></div>
-                                <div class="report-metric count"><span data-tip-for="budget.unbudgeted">Chưa gán ngân sách</span><strong id="budgetUnbudgeted">—</strong><small>Ghi chép chi trong tháng</small></div>
-                            </div>
-                            <div class="budget-list" id="budgetList" data-api-content><div class="api-empty">Đang tải dữ liệu...</div></div>
+                            <div class="group-budget" id="groupBudgetView"><div class="api-empty">Đang tải dữ liệu...</div></div>
                         </div>
 
                         <div class="report-section" data-report-panel="runway">
@@ -947,6 +953,7 @@
                         <button class="m-tab" data-mtype="collect">Thu nợ</button>
                         <button class="m-tab" data-mtype="repay">Trả nợ</button>
                     </div>
+                    <div class="budget-warn" id="txnBudgetWarn" role="status" aria-live="polite" hidden></div>
                     <div class="modal-body">
                         <div class="form-row" id="txnAmountRow">
                             <label>Số tiền</label>
@@ -986,6 +993,13 @@
                             <label id="txnDestinationLabel">Tài khoản đích</label>
                             <select class="form-select" id="txnDestinationAccount"></select>
                             <small class="form-hint" id="txnDestinationHint"></small>
+                            <!-- Chỉ hiện ở tab Cho vay / Đi vay; script.js chuyển hai phần tử này sang đúng dòng chứa ô chọn khoản nợ: nút nằm trên dòng nhãn, form thay chỗ ô chọn. -->
+                            <button type="button" class="new-debtor-open" id="txnNewDebtorOpen" hidden>+ <span id="txnNewDebtorLabel">Tạo người vay mới</span></button>
+                            <div class="new-debtor-form" id="txnNewDebtorForm" hidden>
+                                <input type="text" class="form-input" id="txnNewDebtorName" maxlength="100" autocomplete="off" aria-label="Tên khoản nợ mới">
+                                <button type="button" class="new-debtor-save" id="txnNewDebtorSave">Tạo</button>
+                                <button type="button" class="new-debtor-cancel" id="txnNewDebtorCancel">Hủy</button>
+                            </div>
                         </div>
                         <div class="form-row" id="txnDateRow">
                             <label>Thời gian</label>
@@ -993,6 +1007,10 @@
                                 <input type="text" class="form-input" id="txnDate" placeholder="dd/mm/yyyy HH:mm" autocomplete="off" aria-label="Thời gian theo định dạng ngày tháng năm giờ phút">
                                 <button type="button" class="date-picker-btn" id="txnDatePickerBtn" aria-label="Chọn ngày giờ trên lịch" title="Chọn ngày giờ trên lịch"><i data-lucide="calendar-days"></i></button>
                                 <input type="datetime-local" class="date-picker-native" id="txnDatePicker" tabindex="-1" aria-hidden="true">
+                            </div>
+                            <div class="big-flag" id="txnBigRow">
+                                <label class="check-row" for="txnBigFlag"><input type="checkbox" id="txnBigFlag"> Chi lớn / chỉ chi một lần trong năm</label>
+                                <small class="form-hint">Tính vào ngân sách <b>chi lớn theo năm</b>, không tính vào ngân sách tháng (lưu bằng thẻ “chi lớn năm”).</small>
                             </div>
                         </div>
                         <div class="form-row" id="txnNoteRow">
@@ -1155,6 +1173,7 @@
                         <div class="form-row"><label for="tradeQty" id="tradeQtyLabel">Số lượng</label><input type="number" class="form-input" id="tradeQty" min="0" step="any" placeholder="0"><small class="form-hint" id="tradeQtyHint"></small></div>
                         <div class="form-row"><label for="tradePrice" id="tradePriceLabel">Giá</label><div class="amount-input"><input type="number" id="tradePrice" min="0" step="any" placeholder="0"><span class="currency">đ</span></div><small class="form-hint" id="tradePriceHint"></small></div>
                         <div class="form-row"><label for="tradeDate">Ngày</label><input type="date" class="form-input" id="tradeDate"></div>
+                        <div class="form-row" id="tradeNoteRow" hidden><label for="tradeNote">Ghi chú</label><input type="text" class="form-input" id="tradeNote" placeholder="Ví dụ: Ông bà ngoại tặng Sonic thôi nôi" autocomplete="off" maxlength="150"></div>
                         <div class="form-row"><label for="tradeCounterpart" id="tradeCounterpartLabel">Tài khoản</label><select class="form-select" id="tradeCounterpart"></select></div>
                         <div class="invest-preview" id="tradePreview"></div>
                     </div>
@@ -1344,17 +1363,6 @@
                         <div class="form-row"><label for="billNotes">Ghi chú</label><textarea class="form-input" id="billNotes" placeholder="Ghi chú thêm"></textarea></div>
                     </div>
                     <div class="modal-footer"><button class="btn-cancel" id="cancelAddBill">Hủy</button><button class="btn-save" id="saveBill"><i data-lucide="save"></i> Lưu</button></div>
-                </div>
-            </div>
-
-            <div class="modal-overlay" id="addBudgetModal">
-                <div class="modal-box">
-                    <div class="modal-header"><h3 id="budgetModalTitle">Tạo ngân sách</h3><button class="modal-close" id="closeAddBudget"><i data-lucide="x"></i></button></div>
-                    <div class="modal-body">
-                        <div class="form-row"><label for="budgetName">Tên ngân sách</label><input type="text" class="form-input" id="budgetName" placeholder="Ăn uống, Đi lại..." list="budgetNameSuggestions" autocomplete="off"><datalist id="budgetNameSuggestions"></datalist><small class="form-hint">Gõ tự do — không cần trùng tên hạng mục. Sau khi tạo, đặt hạn mức cho từng tháng ngay trên danh sách.</small></div>
-                        <div class="form-row" id="budgetActiveRow" hidden><label for="budgetActive">Trạng thái</label><select class="form-select" id="budgetActive"><option value="true">Đang hoạt động</option><option value="false">Tạm dừng</option></select></div>
-                    </div>
-                    <div class="modal-footer"><button class="btn-cancel" id="cancelAddBudget">Hủy</button><button class="btn-save" id="saveBudget"><i data-lucide="save"></i> <span id="saveBudgetLabel">Tạo</span></button></div>
                 </div>
             </div>
 

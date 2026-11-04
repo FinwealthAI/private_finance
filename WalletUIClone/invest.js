@@ -58,10 +58,12 @@ function buildPosition(account,kind,transactions,prices,config,options={}){
   const meta=account.invest||parseInvestMeta(account.notes)||{},id=String(account.id),lots=new Map();
   const defaultKey=kind==='gold'?(meta.goldType||(config.goldTypes||['SJC'])[0]):String(meta.currency||'').toUpperCase();
   const lot=key=>{if(!lots.has(key))lots.set(key,{key,quantity:0,cost:0,realized:0});return lots.get(key)};
-  const opening=meta.opening&&num(meta.opening.quantity)>0&&(!asOf||!meta.opening.date||meta.opening.date<=asOf)?meta.opening:null;
-  if(opening){const entry=lot(kind==='gold'?(opening.goldType||defaultKey):defaultKey);entry.quantity+=num(opening.quantity);entry.cost+=num(opening.cost)}
+  // Vị thế đầu kỳ: một khoản, hoặc danh sách khoản (vàng có thể giữ nhiều loại cùng lúc, ví dụ SJC và nhẫn 9999).
+  const openings=[].concat(meta.opening||[]).filter(entry=>entry&&num(entry.quantity)>0&&(!asOf||!entry.date||entry.date<=asOf));
+  for(const opening of openings){const entry=lot(kind==='gold'?(opening.goldType||defaultKey):defaultKey);entry.quantity+=num(opening.quantity);entry.cost+=num(opening.cost)}
   const trades=[];
-  const sorted=transactions.filter(item=>item.type==='transfer'&&parseTrade(item.notes)&&(!asOf||day(item.date)<=asOf)).sort((a,b)=>day(a.date).localeCompare(day(b.date))||String(a.id).localeCompare(String(b.id),undefined,{numeric:true}));
+  // Mua/bán là chuyển khoản; vàng được tặng là khoản thu (deposit) có dấu mua: số lượng vào vị thế, giá vốn = giá trị lúc nhận.
+  const sorted=transactions.filter(item=>['transfer','deposit'].includes(item.type)&&parseTrade(item.notes)&&(!asOf||day(item.date)<=asOf)).sort((a,b)=>day(a.date).localeCompare(day(b.date))||String(a.id).localeCompare(String(b.id),undefined,{numeric:true}));
   for(const item of sorted){
     const trade=parseTrade(item.notes),buy=trade.side==='buy';
     if(buy?String(item.destinationId)!==id:String(item.sourceId)!==id)continue;
@@ -69,7 +71,7 @@ function buildPosition(account,kind,transactions,prices,config,options={}){
     let costOut=0,profit=0;
     if(buy){entry.quantity+=qty;entry.cost+=Math.round(qty*price)}
     else{const out=Math.min(qty,entry.quantity);costOut=entry.quantity>EPSILON?entry.cost*out/entry.quantity:0;profit=out*price-costOut;entry.quantity-=out;entry.cost-=costOut;entry.realized+=profit}
-    trades.push({id:item.id,date:day(item.date),side:trade.side,qty,price,type:entry.key,amount:Math.round(qty*price),profit:buy?null:Math.round(profit)});
+    trades.push({id:item.id,date:day(item.date),side:trade.side,gift:item.type==='deposit',qty,price,type:entry.key,amount:Math.round(qty*price),profit:buy?null:Math.round(profit)});
   }
   const priceInfo=kind==='gold'?prices.gold:prices.fx?.rates?.[defaultKey];
   const unitPrice=priceInfo?num(priceInfo.price??priceInfo.rate):null;
@@ -79,7 +81,7 @@ function buildPosition(account,kind,transactions,prices,config,options={}){
   });
   const quantity=sum(rows,row=>row.quantity),cost=sum(rows,row=>row.cost),marketValue=unitPrice?quantity*unitPrice:null,unrealized=marketValue===null?null:marketValue-cost;
   // Tiền nằm trong tài khoản nhưng chưa có số lượng đứng sau vẫn là tiền của mình: tính vào giá trị theo số dư sổ sách, không tính lãi/lỗ.
-  const configured=Boolean(options.assumeConfigured||opening||trades.length),unallocated=configured?Math.max(0,num(account.balance)-cost):0,value=marketValue===null?null:marketValue+unallocated;
+  const configured=Boolean(options.assumeConfigured||openings.length||trades.length),unallocated=configured?Math.max(0,num(account.balance)-cost):0,value=marketValue===null?null:marketValue+unallocated;
   return {
     id:account.id,name:account.name,kind,balance:num(account.balance),defaultKey,
     configured,lots:rows,quantity,cost,value,marketValue,unallocated,unrealized,

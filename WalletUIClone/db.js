@@ -29,6 +29,11 @@ function openDatabase(file){
       profile_id TEXT NOT NULL, category TEXT NOT NULL, group_key TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(profile_id,category)
     );
+    -- Ngân sách chung của nhóm (hồ sơ tổng hợp): hạn mức tháng cho "living" (tổng chi phí sinh hoạt) và "cat:<hạng mục cha>"; lặp lại mỗi tháng.
+    CREATE TABLE IF NOT EXISTS group_budgets(
+      group_id TEXT NOT NULL, scope TEXT NOT NULL, amount INTEGER NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY(group_id,scope)
+    );
     -- Nhóm thu hồi do người dùng chọn thay cho phân nhóm tự động theo tuổi nợ, có hiệu lực từ ngày since; không có dòng nghĩa là tự động.
     CREATE TABLE IF NOT EXISTS debt_overrides(
       profile_id TEXT NOT NULL, account_id TEXT NOT NULL, level INTEGER NOT NULL CHECK(level IN (1,2,3,5)), since TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -91,6 +96,10 @@ function openDatabase(file){
     WHERE health_snapshots.source='reconstructed' OR excluded.source='recorded'`);
   const selectSnapshots=db.prepare('SELECT * FROM health_snapshots WHERE profile_id=? AND day>=? ORDER BY day');
   const selectRecorded=db.prepare("SELECT 1 FROM health_snapshots WHERE profile_id=? AND day=? AND source='recorded'");
+  const selectGroupBudgets=db.prepare('SELECT scope,amount FROM group_budgets WHERE group_id=?');
+  const upsertGroupBudget=db.prepare('INSERT INTO group_budgets(group_id,scope,amount,updated_at) VALUES(?,?,?,?) ON CONFLICT(group_id,scope) DO UPDATE SET amount=excluded.amount,updated_at=excluded.updated_at');
+  const deleteGroupBudget=db.prepare('DELETE FROM group_budgets WHERE group_id=? AND scope=?');
+  const deleteGroupBudgets=db.prepare('DELETE FROM group_budgets WHERE group_id=?');
   const selectGroups=db.prepare('SELECT category,group_key FROM category_groups WHERE profile_id=?');
   const upsertGroup=db.prepare('INSERT INTO category_groups(profile_id,category,group_key,updated_at) VALUES(?,?,?,?) ON CONFLICT(profile_id,category) DO UPDATE SET group_key=excluded.group_key,updated_at=excluded.updated_at');
   const deleteGroup=db.prepare('DELETE FROM category_groups WHERE profile_id=? AND category=?');
@@ -133,6 +142,10 @@ function openDatabase(file){
     hasRecorded(profileId,day){return Boolean(selectRecorded.get(profileId,day))},
     // Nhóm dùng chung cho mọi hồ sơ (GLOBAL_SCOPE); dòng của riêng một hồ sơ, nếu có, được ưu tiên hơn.
     categoryGroups(profileId){const merged=new Map();for(const scope of [GLOBAL_SCOPE,profileId])for(const row of selectGroups.all(scope))merged.set(row.category,row.group_key);return merged},
+    groupBudgets(groupId){return new Map(selectGroupBudgets.all(groupId).map(row=>[row.scope,Number(row.amount)]))},
+    // amount <= 0 hoặc null = bỏ hạn mức đó.
+    setGroupBudget(groupId,scope,amount){if(amount>0)upsertGroupBudget.run(groupId,scope,Math.round(amount),new Date().toISOString());else deleteGroupBudget.run(groupId,scope)},
+    replaceGroupBudgets(groupId,entries){transaction(()=>{deleteGroupBudgets.run(groupId);const now=new Date().toISOString();for(const [scope,amount] of entries)if(amount>0)upsertGroupBudget.run(groupId,scope,Math.round(amount),now)})},
     globalCategoryGroups(){return new Map(selectGroups.all(GLOBAL_SCOPE).map(row=>[row.category,row.group_key]))},
     // Đặt nhóm dùng chung và xóa mọi ghi đè riêng của hồ sơ cho hạng mục đó, để chỉ còn một nguồn sự thật.
     setGlobalCategoryGroup(category,group){transaction(()=>{deleteOverrides.run(category,GLOBAL_SCOPE);if(group)upsertGroup.run(GLOBAL_SCOPE,category,group,new Date().toISOString());else deleteGroup.run(GLOBAL_SCOPE,category)})},

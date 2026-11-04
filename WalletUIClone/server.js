@@ -25,6 +25,7 @@ const provision=require('./provision');
 const insuranceLib=require('./insurance');
 const cardLib=require('./card');
 const subaccount=require('./subaccount');
+const budgetLib=require('./budget');
 const auth=require('./auth');
 const healthConfig=JSON.parse(fs.readFileSync(path.join(__dirname,'health-config.json'),'utf8'));
 const SUBCATEGORY_TAG_PREFIX='finwealth-subcategory:';
@@ -48,6 +49,8 @@ const profileKey=()=>requestContext.getStore()?.profileId||'primary';
 const groupMembers=()=>requestContext.getStore()?.members||null;
 const inMember=(member,work)=>requestContext.run({...requestContext.getStore(),profileId:member.id,token:member.token,members:null},work);
 const eachMember=work=>Promise.all(groupMembers().map(member=>inMember(member,()=>work(member))));
+// Nhóm thu hồi thủ công (vd. nợ xấu) lưu theo hồ sơ nơi người dùng chọn. Hồ sơ tổng hợp không có ghi đè riêng nên gộp của mọi thành viên (id tài khoản Firefly là duy nhất), nếu không báo cáo tổng sẽ bỏ qua lựa chọn đó và quay về phân nhóm tự động.
+const debtOverrides=()=>{const members=groupMembers();return members?new Map(members.flatMap(member=>[...store.debtOverrides(member.id)])):store.debtOverrides(profileKey())};
 // Mỗi lần xóa đệm tăng "thế hệ" của hồ sơ; lần tải bắt đầu trước đó không được ghi kết quả (đã cũ) trở lại đệm.
 const cacheGeneration=key=>cacheGenerations.get(key)||0;
 function clearProfileCaches(selectedKey=profileKey(),cascade=true){
@@ -123,6 +126,17 @@ const account = item => {const attributes=item.attributes,match=String(attribute
 function cookieValue(req,name){const match=String(req.headers.cookie||'').split(';').map(item=>item.trim()).find(item=>item.startsWith(`${name}=`));return match?decodeURIComponent(match.slice(name.length+1)):null}
 // Phiên đăng nhập không phải chủ (owner) Firefly chỉ thấy các hồ sơ của chính user Firefly đó; chủ thấy tất cả.
 function visibleProfiles(session){return session&&session.profileIds?profiles.filter(item=>session.profileIds.has(item.id)):profiles}
+// Nhóm ở chế độ "members" (openMembers): ai vào được ít nhất một hồ sơ thành viên của nhóm thì xem thêm được từng hồ sơ thành viên khác (chỉ đọc). Hồ sơ quỹ riêng (fund) không bao giờ được chia sẻ kiểu này.
+function sharedProfiles(session){
+  if(!session||!session.profileIds)return [];
+  const own=new Set(visibleProfiles(session).map(item=>item.id)),shared=new Map();
+  for(const group of groups){
+    if(!group.openMembers)continue;
+    if(!group.members.some(id=>own.has(id)&&!profiles.find(item=>item.id===id)?.fund))continue;
+    for(const id of group.members){const profile=profiles.find(item=>item.id===id);if(profile&&!profile.fund&&!own.has(id))shared.set(id,profile)}
+  }
+  return [...shared.values()];
+}
 // Chỉ thấy hồ sơ tổng hợp khi thấy được mọi thành viên của nó.
 // Hồ sơ tổng hợp có danh sách viewers (email) thì chỉ đúng những người đó xem được; có anyMember thì ai thấy ít nhất một thành viên cũng xem được (chỉ đọc); không có gì thì xem được khi thấy mọi thành viên của nó.
 function groupAllowed(group,session,visibleIds){
@@ -134,7 +148,7 @@ function visibleGroups(session){
   const ids=new Set(visibleProfiles(session).map(item=>item.id));
   return groups.filter(group=>groupAllowed(group,session,ids)).map(group=>({id:group.id,name:group.name,group:true,members:group.members.map(id=>profiles.find(item=>item.id===id))}));
 }
-function selectedProfile(req,session){const list=[...visibleProfiles(session),...visibleGroups(session)],id=cookieValue(req,'finwealth_profile');return list.find(item=>item.id===id)||list[0]||null}
+function selectedProfile(req,session){const list=[...visibleProfiles(session),...sharedProfiles(session),...visibleGroups(session)],id=cookieValue(req,'finwealth_profile');return list.find(item=>item.id===id)||list[0]||null}
 function currentSession(req){
   const token=cookieValue(req,auth.SESSION_COOKIE);if(!/^[0-9a-f]{64}$/.test(token||''))return null;
   const row=store.authSession(auth.hash(token));if(!row)return null;
@@ -247,6 +261,73 @@ async function getBudgets(month){
     const totalLimit=rows.reduce((sum,item)=>sum+item.limit,0),totalSpent=rows.reduce((sum,item)=>sum+item.spent,0);
     return {month,start,end,rows,totals:{limit:totalLimit,spent:totalSpent,remaining:totalLimit-totalSpent,percent:totalLimit>0?totalSpent/totalLimit*100:0,unbudgetedCount:unbudgeted}};
   });
+}
+// ---- Ngân sách chung của nhóm (budget.js): hạn mức tháng cho tổng chi sinh hoạt và từng hạng mục, tính tự động từ chi thật của mọi hồ sơ thành viên.
+const categoryParent=new Map();for(const parent of categoryTaxonomy.categories||[])for(const child of parent.children||[])categoryParent.set(child.name,parent.name);
+const parentCategoryOf=name=>{const value=String(name||'').trim();return value?(categoryParent.get(value)||value):''};
+const groupOfCategoryFor=profileId=>{
+  const saved=new Map([...store.categoryGroups(profileId)].map(([name,group])=>[invest.norm(name),group]));
+  return name=>{const group=saved.get(invest.norm(name));return health.CATEGORY_GROUPS.some(item=>item.key===group)?group:health.defaultCategoryGroup(name,healthConfig)};
+};
+const inGroup=(group,work)=>requestContext.run({...requestContext.getStore(),profileId:group.id,token:null,members:group.members},work);
+// Nhóm có ngân sách mà hồ sơ đang chọn thuộc về (hoặc chính nhóm đang xem) và người dùng được thấy.
+const budgetGroupsFor=session=>{
+  const id=profileKey(),viewing=Boolean(groupMembers());
+  return visibleGroups(session).filter(group=>viewing?group.id===id:group.members.some(member=>member.id===id)).filter(group=>store.groupBudgets(group.id).size>0);
+};
+// Các nhóm dùng được cho ngân sách: chủ thấy mọi nhóm (để thiết lập), người khác chỉ nhóm được phép xem. Mỗi phần tử có sẵn hồ sơ thành viên.
+function budgetGroupPool(session){
+  if(!session?.owner)return visibleGroups(session);
+  return groups.map(group=>({id:group.id,name:group.name,group:true,members:group.members.map(id=>profiles.find(item=>item.id===id))})).filter(group=>group.members.length&&group.members.every(Boolean));
+}
+// Nhóm đang thao tác: ?group=<id> (Cài đặt, Báo cáo chọn nhóm) hoặc nhóm đang xem; run() chạy việc trong ngữ cảnh của nhóm đó.
+function budgetTarget(session,url){
+  const wanted=url.searchParams.get('group');
+  if(!wanted){if(!groupMembers())return null;return {id:profileKey(),memberIds:groupMembers().map(member=>member.id),run:work=>work()}}
+  const group=budgetGroupPool(session).find(item=>item.id===wanted);if(!group)throw Object.assign(new Error('Không tìm thấy nhóm.'),{status:404});
+  return {id:group.id,memberIds:group.members.map(member=>member.id),run:work=>inGroup(group,work)};
+}
+// Báo cáo ngân sách của nhóm đang xem cho một tháng (cần ngữ cảnh nhóm). Hạn mức lấy từ SQLite; chưa có hạn mức thì kèm gợi ý theo chi bình quân 12 tháng.
+async function groupBudgetReport(month){
+  const members=groupMembers();if(!members)throw badRequest('Ngân sách chung chỉ có ở hồ sơ tổng hợp (ví dụ Cả nhà).');
+  const groupId=profileKey(),today=todayLocal(),currentMonth=today.slice(0,7),monthKey=validMonth(month)?month:currentMonth;
+  return cached(`groupbudget:${monthKey}:${today}`,30_000,async()=>{
+    const yearMonths=monthWindow(shiftMonth(currentMonth,-1),12).months,year=monthKey.slice(0,4),saved=store.groupBudgets(groupId),threshold=saved.get(budgetLib.THRESHOLD)||budgetLib.BIG_DEFAULT;
+    const from=[`${yearMonths[0]}-01`,`${monthKey}-01`,`${year}-01-01`].sort()[0],to=[monthEnd(yearMonths.at(-1)),monthEnd(monthKey),`${year}-12-31`].sort().at(-1);
+    const regular=new Set([...saved.keys()].filter(scope=>scope.startsWith('regular:')).map(scope=>scope.slice('regular:'.length))),annualKeywords=[...saved.keys()].filter(scope=>scope.startsWith('annual:')).map(scope=>scope.slice('annual:'.length)).sort((a,b)=>a.localeCompare(b,'vi'));
+    const {months:buckets,big}=budgetLib.bucket({transactions:await getTransactions(from,to),counted:item=>!isDebtMovement(item),groupOf:groupOfCategoryFor(groupId),parentOf:parentCategoryOf,threshold,regular,annual:budgetLib.annualMatcher(annualKeywords)});
+    const average=budgetLib.averages(buckets,yearMonths),suggested=budgetLib.suggestions(average),memberAverage=budgetLib.memberAverages(buckets,yearMonths);
+    const context={current:monthKey===currentMonth,day:Number(today.slice(8,10)),days:Number(monthEnd(monthKey).slice(8,10))},row=buckets.get(monthKey)||{total:0,categories:new Map(),members:{},ids:[]};
+    const line=(scope,limit,spent,extra={})=>({scope,name:budgetLib.scopeName(scope),...budgetLib.status({...context,limit,spent}),suggested:scope===budgetLib.LIVING?suggested.living:(suggested.categories.get(scope)||0),average:scope===budgetLib.LIVING?average.livingAverage:(average.categories.get(budgetLib.scopeName(scope))||0),rawAverage:scope===budgetLib.LIVING?average.livingRaw:(average.raw.get(budgetLib.scopeName(scope))||0),spike:scope===budgetLib.LIVING?average.livingSpike:(average.spikes.get(budgetLib.scopeName(scope))||null),...extra});
+    const scopes=new Set([...saved.keys()].filter(scope=>scope.startsWith(budgetLib.CAT)));for(const name of row.categories.keys())scopes.add(budgetLib.catScope(name));for(const scope of suggested.categories.keys())scopes.add(scope);
+    const categories=[...scopes].map(scope=>line(scope,saved.get(scope)||0,row.categories.get(budgetLib.scopeName(scope))?.amount||0,{members:row.categories.get(budgetLib.scopeName(scope))?.members||{},ids:row.categories.get(budgetLib.scopeName(scope))?.ids||[],regular:regular.has(budgetLib.scopeName(scope))}))
+      .sort((a,b)=>(b.limit>0)-(a.limit>0)||b.percent-a.percent||b.spent-a.spent||a.name.localeCompare(b.name,'vi'));
+    // Chi lớn một lần theo NĂM dương lịch của tháng đang xem; hạn mức gợi ý = tổng chi lớn của 12 tháng gần nhất đã kết thúc.
+    const inYear=big.filter(item=>item.date.startsWith(year)).sort((a,b)=>b.amount-a.amount),lastYear=big.filter(item=>item.date.slice(0,7)>=yearMonths[0]&&item.date.slice(0,7)<=yearMonths.at(-1)).reduce((sum,item)=>sum+item.amount,0);
+    const bigLine={scope:budgetLib.BIG,name:`Chi lớn một lần · năm ${year}`,...budgetLib.status({limit:saved.get(budgetLib.BIG)||0,spent:inYear.reduce((sum,item)=>sum+item.amount,0),current:false,day:1,days:1}),suggested:budgetLib.roundUp(lastYear),average:lastYear,year,threshold,count:inYear.length,ids:inYear.map(item=>item.key),items:inYear.slice(0,60),monthItems:big.filter(item=>item.date.startsWith(monthKey)).sort((a,b)=>b.amount-a.amount)};
+    // Hạn mức từng thành viên (hồ sơ con): phần của mỗi người trong quỹ chung; quỹ chung vẫn là giới hạn thật.
+    const memberLines=members.map(profile=>{
+      const label=contributorOf(profile),found=memberAverage.get(label),limit=saved.get(`member:${profile.id}`)||0;
+      return {scope:`member:${profile.id}`,id:profile.id,label,profileName:profile.name,name:`Phần của ${label}`,...budgetLib.status({...context,limit,spent:row.members[label]||0}),suggested:budgetLib.roundUp(found?.average||0),average:found?.average||0,rawAverage:found?.raw||0,spike:found?.spike?{month:yearMonths[found.spike.index],amount:found.spike.amount}:null,ids:row.memberIds?.[label]||[]};
+    });
+    return {groupId,groupName:groups.find(item=>item.id===groupId)?.name||'',big:bigLine,members:memberLines,allocated:memberLines.reduce((sum,item)=>sum+item.limit,0),threshold,regular:[...regular],annualKeywords,month:monthKey,today,current:context.current,day:context.day,days:context.days,hasBudget:saved.size>0,memberLabels:members.map(contributorOf),
+      living:line(budgetLib.LIVING,saved.get(budgetLib.LIVING)||0,row.total,{members:row.members,ids:row.ids}),categories,byMember:row.members,averageMonths:yearMonths.length,spikes:[...average.spikes].map(([name,spike])=>({name,...spike})).sort((a,b)=>b.amount-a.amount),suggested:{living:suggested.living,categories:Object.fromEntries(suggested.categories),members:Object.fromEntries(memberLines.map(item=>[item.scope,item.suggested]))}};
+  });
+}
+// Tóm tắt dạng ngân sách Firefly để tổng quan sức khỏe (ô "Ngân sách tháng này") dùng chung.
+function budgetSummaryForHealth(report){
+  const rows=[report.living,...report.categories].filter(item=>item.limit>0);
+  return {month:report.month,rows:rows.map(item=>({name:item.name,limit:item.limit,spent:item.spent,percent:item.percent})),scopeName:report.groupName,totals:{limit:report.living.limit,spent:report.living.spent,remaining:report.living.remaining,percent:report.living.percent,unbudgetedCount:0}};
+}
+// Ô ngân sách của tổng quan: ở hồ sơ tổng hợp dùng ngân sách chung của nhóm; ở hồ sơ thành viên, nếu chưa đặt ngân sách Firefly thì dùng ngân sách của nhóm mở cho mọi thành viên (anyMember) mà hồ sơ thuộc về.
+async function healthBudgets(month){
+  const viewing=groupMembers(),id=profileKey();
+  const open=viewing?groups.filter(group=>group.id===id):groups.filter(group=>group.anyMember&&!(group.viewers||[]).length&&group.members.includes(id));
+  const group=open.find(item=>store.groupBudgets(item.id).size>0&&store.groupBudgets(item.id).has(budgetLib.LIVING));
+  if(!viewing){const own=await getBudgets(month).catch(()=>null);if(own&&own.totals.limit>0)return own;if(!group)return own}
+  if(!group)return null;
+  const target={id:group.id,name:group.name,members:group.members.map(memberId=>profiles.find(item=>item.id===memberId)).filter(Boolean)};
+  return budgetSummaryForHealth(await (viewing?groupBudgetReport(month):inGroup(target,()=>groupBudgetReport(month))));
 }
 async function getBills(month){
   const start=`${month}-01`,end=monthEnd(month);
@@ -373,7 +454,7 @@ const getPrices=async()=>{const [gold,fx]=await Promise.all([getGoldPrice(),getF
 async function getHealth(){
   const today=todayLocal(),month=today.slice(0,7),profileId=profileKey();
   return cached(`health:${today}`,60_000,async()=>{
-    const [assets,liabilities,transactions,budgets,prices]=await Promise.all([getAccounts('asset'),getAccounts('liabilities'),getTransactions('2000-01-01',today),getBudgets(month).catch(()=>null),getPrices()]);
+    const [assets,liabilities,transactions,budgets,prices]=await Promise.all([getAccounts('asset'),getAccounts('liabilities'),getTransactions('2000-01-01',today),healthBudgets(month).catch(()=>null),getPrices()]);
     const currencies=[...new Set(assets.filter(item=>item.invest?.kind==='forex').map(item=>item.invest.currency))];
     const priced={gold:prices.gold?{...prices.gold,history:store.priceHistory('gold','SJC')}:null,fx:prices.fx?{...prices.fx,history:Object.fromEntries(currencies.map(code=>[code,store.priceHistory('fx',code)]))}:null};
     const categoryGroups=new Map([...store.categoryGroups(profileId)].map(([name,group])=>[invest.norm(name),group]));
@@ -425,7 +506,7 @@ function scheduleSponsorTopUp(){
 // Chỉ ghi khi bật debtProvision.enabled trong health-config.json; luôn có thể xem trước kế hoạch qua /api/debt-provisions.
 const provisionRunning=new Set();
 async function provisionPlan(){
-  const today=todayLocal(),cfg=provision.settings(healthConfig),[liabilities,transactions]=await Promise.all([getAccounts('liabilities'),getTransactions('2000-01-01',today)]),overrides=store.debtOverrides(profileKey());
+  const today=todayLocal(),cfg=provision.settings(healthConfig),[liabilities,transactions]=await Promise.all([getAccounts('liabilities'),getTransactions('2000-01-01',today)]),overrides=debtOverrides();
   const debtors=liabilities.map(item=>({id:String(item.id),name:item.name,active:item.active,balance:Number(item.balance)||0,events:provision.timeline(item,transactions),override:overrides.get(String(item.id))||null}));
   const existing=provision.existingEntries(transactions);
   return {today,cfg,debtors,existing,steps:provision.planProvisions({debtors,existing,today,cfg})};
@@ -570,9 +651,11 @@ const inProfile=(profileId,work)=>{const profile=profiles.find(item=>item.id===p
 const notFound=message=>Object.assign(new Error(message),{status:404});
 // Mỗi hợp đồng thuộc một hồ sơ quản lý: chỉ hiện hợp đồng của hồ sơ đang xem (all=true để xem tất cả).
 async function getInsurance({all=false}={}){
+  // Người không phải chủ chỉ thấy tên các hồ sơ của chính họ trong danh sách hồ sơ gửi kèm (không lộ hồ sơ khác như Quỹ đen).
+  const session=requestContext.getStore().session,shown=session&&!session.owner?new Set(visibleProfiles(session).map(item=>item.id)):null,listed=profiles.filter(item=>!shown||shown.has(item.id));
   const today=todayLocal(),cfg=insuranceLib.settings(healthConfig),allContracts=store.insuranceContracts(),members=groupMembers(),memberIds=members?new Set(members.map(member=>member.id)):null,contracts=allContracts.filter(item=>all||(memberIds?memberIds.has(item.profileId):item.profileId===profileKey())),contractIds=new Set(contracts.map(item=>item.id));
   const links=store.insuranceLinks().filter(link=>contractIds.has(link.contractId)),values=store.insuranceValues().filter(value=>contractIds.has(value.contractId)),benefits=store.insuranceBenefits().filter(benefit=>contractIds.has(benefit.contractId)),warnings=[];
-  const otherProfiles=profiles.filter(item=>item.id!==profileKey()).map(item=>({id:item.id,name:item.name,count:allContracts.filter(contract=>contract.profileId===item.id).length})).filter(item=>item.count&&!all&&!memberIds);
+  const otherProfiles=listed.filter(item=>item.id!==profileKey()).map(item=>({id:item.id,name:item.name,count:allContracts.filter(contract=>contract.profileId===item.id).length})).filter(item=>item.count&&!all&&!memberIds);
   const profileIds=[...new Set([...contracts.map(item=>item.profileId),...links.map(item=>item.profileId)])];
   const loaded=new Map(await Promise.all(profileIds.map(async id=>{
     try{return [id,await inProfile(id,async()=>({transactions:new Map((await getTransactions('2000-01-01',today)).map(item=>[String(item.id),item])),accounts:await getAccounts('asset')}))]}
@@ -586,7 +669,7 @@ async function getInsurance({all=false}={}){
     return insuranceLib.describe(contract,{today,payments,statements:values.filter(value=>value.contractId===contract.id),benefits:benefits.filter(benefit=>benefit.contractId===contract.id),settings:cfg});
   });
   return {asOf:today,contracts:items,summary:insuranceLib.summarize(items),coverage:insuranceLib.coverage(items),report:insuranceLib.report(items),reconciliation:insuranceLib.reconcile(items,profileId=>loaded.get(profileId)?.accounts||[]),settings:cfg,warnings,
-    profiles:profiles.map(item=>({id:item.id,name:item.name})),currentProfileId:profileKey(),group:memberIds?{name:groups.find(group=>group.id===profileKey())?.name||'',members:members.map(member=>member.name)}:null,otherProfiles,people:[...new Set(contracts.map(item=>item.insured))]};
+    profiles:listed.map(item=>({id:item.id,name:item.name})),currentProfileId:profileKey(),group:memberIds?{name:groups.find(group=>group.id===profileKey())?.name||'',members:members.map(member=>member.name)}:null,otherProfiles,people:[...new Set(contracts.map(item=>item.insured))]};
 }
 async function insuranceCandidates(){
   const today=todayLocal(),[transactions,accounts]=await Promise.all([getTransactions('2000-01-01',today),getAccounts('asset')]);
@@ -656,10 +739,15 @@ function investMetaInput(input,previous){
   if(kind==='gold'){meta.goldType=healthConfig.goldTypes.includes(input.goldType)?input.goldType:healthConfig.goldTypes[0]}
   if(kind==='forex'){meta.currency=String(input.currency||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(meta.currency))throw badRequest('Mã ngoại tệ gồm 3 chữ cái, ví dụ USD.')}
   if(!['securities','realEstate'].includes(kind)&&input.opening){
-    const quantity=round(Number(input.opening.quantity),6),cost=Math.round(Number(input.opening.cost));
-    if(!(quantity>0)||!Number.isFinite(cost)||cost<0||!validDate(input.opening.date))throw badRequest('Vị thế ban đầu không hợp lệ (số lượng phải lớn hơn 0, giá vốn không âm).');
-    meta.opening={date:input.opening.date,quantity,cost};
-    if(kind==='gold')meta.opening.goldType=healthConfig.goldTypes.includes(input.opening.goldType)?input.opening.goldType:meta.goldType;
+    // Một khoản hoặc danh sách khoản (vàng nhiều loại); một khoản vẫn lưu dạng đối tượng như trước.
+    const list=[].concat(input.opening).slice(0,10).map(entry=>{
+      const quantity=round(Number(entry?.quantity),6),cost=Math.round(Number(entry?.cost));
+      if(!(quantity>0)||!Number.isFinite(cost)||cost<0||!validDate(entry?.date))throw badRequest('Vị thế ban đầu không hợp lệ (số lượng phải lớn hơn 0, giá vốn không âm).');
+      const opening={date:entry.date,quantity,cost};
+      if(kind==='gold')opening.goldType=healthConfig.goldTypes.includes(entry.goldType)?entry.goldType:meta.goldType;
+      return opening;
+    });
+    meta.opening=list.length===1?list[0]:list;
   }else if(previous?.opening&&input.opening!==null)meta.opening=previous.opening;
   return meta;
 }
@@ -682,6 +770,14 @@ async function getDashboard(month,historyStart,historyEnd){
     };
   });
 }
+// Số dư ban đầu của tài khoản là bút toán đặc biệt của Firefly (nguồn là tài khoản "Số dư ban đầu cho ..."). Gửi lại như một khoản chuyển khoản thì Firefly báo không có tài khoản nguồn hợp lệ,
+// nên chỉ gửi các trường được phép sửa (ngày, số tiền, diễn giải, ghi chú); Firefly giữ nguyên loại và hai tài khoản.
+function openingBalanceInput(input,journal){
+  if(!Number.isFinite(Number(input.amount))||Number(input.amount)<=0)throw badRequest('Dữ liệu giao dịch không hợp lệ.');
+  const txn={transaction_journal_id:String(journal.transaction_journal_id),amount:String(input.amount),description:String(input.description||journal.description).slice(0,255)};
+  if(input.date)txn.date=input.date;if(typeof input.notes==='string')txn.notes=input.notes.slice(0,1000);
+  return txn;
+}
 function transactionInput(input){
   const allowed=['expense','income','transfer','lend','borrow','collect','repay'];
   if(!allowed.includes(input.uiType)||!Number.isFinite(Number(input.amount))||Number(input.amount)<=0)throw Object.assign(new Error('Dữ liệu giao dịch không hợp lệ.'),{status:400});
@@ -701,8 +797,8 @@ function transactionInput(input){
 function profileFlags(input){const contributor=String(input.contributor||'').trim().slice(0,30);return {contributor:contributor||undefined,common:input.common?true:undefined}}
 // ---- Cấu hình nhóm (hồ sơ tổng hợp) và vai trò hồ sơ: chỉ chủ (admin) chỉnh, lưu vào profiles.json.
 // Chế độ xem của nhóm: all = ai thấy đủ mọi thành viên; any = ai thấy ít nhất một thành viên (chỉ đọc); viewers = chỉ các email chỉ định.
-const GROUP_MODES=['all','any','viewers'];
-const groupMode=group=>Array.isArray(group.viewers)&&group.viewers.length?'viewers':group.anyMember?'any':'all';
+const GROUP_MODES=['all','any','members','viewers'];
+const groupMode=group=>Array.isArray(group.viewers)&&group.viewers.length?'viewers':group.openMembers?'members':group.anyMember?'any':'all';
 async function profileGroupSettings(){
   const owners=new Map((await profileOwners()).map(item=>[item.id,item]));
   return {
@@ -720,7 +816,7 @@ function groupFromInput(input,existing){
   const viewers=[...new Set((Array.isArray(input.viewers)?input.viewers:[]).map(item=>String(item).trim().toLowerCase()).filter(Boolean))];
   if(viewers.some(email=>email.length>200||!/^[^\s@]+@[^\s@]+$/.test(email)))throw badRequest('Email người xem không hợp lệ.');
   if(mode==='viewers'&&!viewers.length)throw badRequest('Chọn ít nhất một người xem hoặc đổi chế độ xem.');
-  return {id:existing?.id||`group-${crypto.randomUUID()}`,name,members,...(mode==='any'?{anyMember:true}:{}),...(mode==='viewers'?{viewers}:{})};
+  return {id:existing?.id||`group-${crypto.randomUUID()}`,name,members,...(mode==='any'||mode==='members'?{anyMember:true}:{}),...(mode==='members'?{openMembers:true}:{}),...(mode==='viewers'?{viewers}:{})};
 }
 function clearAllProfileCaches(){for(const item of [...profiles,...groups])clearProfileCaches(item.id,false)}
 function roleFromInput(profile,input){
@@ -864,7 +960,9 @@ async function fundOptions(session){
   const targets=await Promise.all(partners.map(async profile=>({profileId:profile.id,profileName:profile.name,accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(capitalLib.canMoveFund).map(accountOption)})));
   return {profileName:current.name,fundSide:Boolean(current.fund),from,targets};
 }
-// ---- Cân bằng quỹ đen: tiểu khoản bên quỹ đen đang dương mà tài khoản cha bên chủ quỹ đang âm thì chuyển nội bộ về cho tài khoản cha.
+// ---- Cân bằng quỹ đen, hai chiều:
+// • toParent: tài khoản cha bên chủ quỹ đang âm mà tiểu khoản bên quỹ đen đang dương thì chuyển nội bộ từ quỹ đen về cho tài khoản cha (đích = mức đệm bên cha).
+// • toSub: tiểu khoản bên quỹ đen đang âm mà tài khoản cha đang dương thì chuyển nội bộ từ tài khoản cha sang tiểu khoản (đích = mức mong muốn bên quỹ đen, mặc định 0).
 // Đích không phải 0 mà một mức đệm: nửa tháng chi của tài khoản cha (chi trực tiếp + trả thẻ tín dụng, bình quân 3 tháng gần nhất), làm tròn lên 1 triệu.
 // Một tháng chi thường vượt cả số dư quỹ đen và rút cạn nó, nửa tháng thì đủ dùng mà quỹ vẫn giữ phần còn lại.
 const BALANCE_BUFFER_MONTHS=3,BALANCE_BUFFER_SHARE=0.5,BALANCE_BUFFER_STEP=1_000_000;
@@ -885,25 +983,29 @@ async function fundBalancePlan(session){
   for(const sub of mine.filter(item=>item.subOf&&item.active)){
     const parent=byId.get(String(sub.subOf));if(!parent||!parent.active)continue;
     const average=await inProfile(owner.id,()=>monthlyOutflow(parent.id,cardIds));
-    items.push({subId:sub.id,subName:sub.name,subBalance:sub.balance,parentId:parent.id,parentName:parent.name,parentBalance:parent.balance,monthlyOutflow:Math.round(average),suggestedTarget:Math.max(BALANCE_BUFFER_STEP,Math.ceil(average*BALANCE_BUFFER_SHARE/BALANCE_BUFFER_STEP)*BALANCE_BUFFER_STEP)});
+    items.push({subId:sub.id,subName:sub.name,subBalance:sub.balance,parentId:parent.id,parentName:parent.name,parentBalance:parent.balance,direction:balanceDirection(parent.balance,sub.balance),suggestedSubTarget:0,monthlyOutflow:Math.round(average),suggestedTarget:Math.max(BALANCE_BUFFER_STEP,Math.ceil(average*BALANCE_BUFFER_SHARE/BALANCE_BUFFER_STEP)*BALANCE_BUFFER_STEP)});
   }
   return {enabled:true,ownerId:owner.id,ownerName:owner.name,months:BALANCE_BUFFER_MONTHS,items};
 }
-// Chỉ chuyển khi tài khoản cha âm và tiểu khoản dương; không chuyển quá số dư tiểu khoản.
-const balanceAmount=(item,target)=>item.parentBalance<0&&item.subBalance>0?Math.max(0,Math.min(Math.floor(item.subBalance),Math.floor(target-item.parentBalance))):0;
+// Chiều chuyển suy ra từ số dư thật: bên nào âm thì nhận tiền từ bên dương; cả hai cùng dương hoặc cùng âm thì không chuyển.
+// Không chuyển quá số dư của bên cho (bên cho không bị kéo xuống âm). target = số dư mong muốn của bên nhận (toParent: tài khoản cha, toSub: tiểu khoản).
+const balanceDirection=(parentBalance,subBalance)=>parentBalance<0&&subBalance>0?'toParent':subBalance<0&&parentBalance>0?'toSub':null;
+const balanceAmount=(item,target)=>item.direction==='toParent'?Math.max(0,Math.min(Math.floor(item.subBalance),Math.floor(target-item.parentBalance))):item.direction==='toSub'?Math.max(0,Math.min(Math.floor(item.parentBalance),Math.ceil(target-item.subBalance))):0;
 async function postFundBalance(session,input){
   const plan=await fundBalancePlan(session);
   if(!plan.enabled)throw badRequest('Chỉ hồ sơ quỹ mới cân bằng được với hồ sơ chủ quỹ.');
   const requested=Array.isArray(input.items)?input.items:[];
   if(!requested.length)throw badRequest('Chưa chọn tiểu khoản nào để cân bằng.');
-  const byId=new Map(plan.items.map(item=>[String(item.subId),item])),date=validDate(input.date)?input.date:todayLocal(),results=[];
+  const fundId=profileKey(),byId=new Map(plan.items.map(item=>[String(item.subId),item])),date=validDate(input.date)?input.date:todayLocal(),results=[];
   for(const entry of requested){
     const item=byId.get(String(entry.subId));if(!item)throw badRequest('Tiểu khoản không hợp lệ.');
     const target=Number(entry.target);if(!Number.isFinite(target)||target<0||target>1e13)throw badRequest(`Mức cân bằng của ${item.parentName} không hợp lệ.`);
     const amount=balanceAmount(item,target);
     if(amount<=0){results.push({subName:item.subName,parentName:item.parentName,amount:0});continue}
-    await postFundTransfer(session,{fromAccountId:item.subId,toProfileId:plan.ownerId,toAccountId:item.parentId,amount,date,description:`Cân bằng ${item.subName} → ${item.parentName}`});
-    results.push({subName:item.subName,parentName:item.parentName,amount});
+    if(item.direction==='toParent')await postFundTransfer(session,{fromAccountId:item.subId,toProfileId:plan.ownerId,toAccountId:item.parentId,amount,date,description:`Cân bằng ${item.subName} → ${item.parentName}`});
+    // Chiều Boss → quỹ đen: chân đi ghi ở hồ sơ chủ quỹ, nên chạy trong hồ sơ đó (cặp chủ quỹ ↔ quỹ đen vẫn là cặp duy nhất được chuyển cho nhau).
+    else await inProfile(plan.ownerId,()=>postFundTransfer(session,{fromAccountId:item.parentId,toProfileId:fundId,toAccountId:item.subId,amount,date,description:`Cân bằng ${item.parentName} → ${item.subName}`}));
+    results.push({subName:item.subName,parentName:item.parentName,amount,direction:item.direction});
   }
   return {results,total:results.reduce((sum,item)=>sum+item.amount,0)};
 }
@@ -969,17 +1071,23 @@ async function categoryList(){
   ]);
   const usage={expense:new Map(),income:new Map()};
   for(const item of transactions){if(isDebtMovement(item))continue;const type=item.type==='withdrawal'?'expense':item.type==='deposit'?'income':null,name=item.category;if(type&&name)usage[type].set(name,(usage[type].get(name)||0)+1)}
+  // Hạng mục chưa từng có giao dịch (hồ sơ gia đình mới dọn) không biết là thu hay chi: theo danh sách chung trong health-config.json, còn lại coi là chi.
+  const typeDefaults=healthConfig.categoryTypeDefaults||{},namesOf=list=>new Set((list||[]).map(invest.norm)),incomeNames=namesOf(typeDefaults.income),bothNames=namesOf(typeDefaults.both);
+  const unknownTypes=name=>incomeNames.has(invest.norm(name))?['income']:bothNames.has(invest.norm(name))?['expense','income']:['expense'];
   const data=categoryItems.map(item=>{
     const attributes=item.attributes||{},known=longTermTypes.get(String(item.id))||[],hasExpense=known.includes('expense')||usage.expense.has(attributes.name),hasIncome=known.includes('income')||usage.income.has(attributes.name);
     return {
       id:item.id,
       name:attributes.name||'',
       notes:attributes.notes||null,
-      types:hasExpense||hasIncome?[...(hasExpense?['expense']:[]),...(hasIncome?['income']:[])]:['expense','income'],
+      types:hasExpense||hasIncome?[...(hasExpense?['expense']:[]),...(hasIncome?['income']:[])]:unknownTypes(attributes.name),
       capital:isCapitalCategory(attributes.name),
       usage:{expense:usage.expense.get(attributes.name)||0,income:usage.income.get(attributes.name)||0}
     };
   }).filter(item=>item.name);
+  // Hạng mục thu chung (ví dụ "Được cho/tặng") luôn có để chọn dù hồ sơ này chưa tạo: Firefly tự tạo hạng mục theo tên khi lưu giao dịch đầu tiên.
+  const present=new Set(data.map(item=>invest.norm(item.name)));
+  for(const name of typeDefaults.income||[])if(!present.has(invest.norm(name)))data.push({id:null,name,notes:null,types:['income'],capital:isCapitalCategory(name),usage:{expense:0,income:0}});
   categoryCaches.set(cacheKey,{data,expires:Date.now()+5*60*1000});
   return data;
 }
@@ -996,12 +1104,68 @@ async function groupCategoryList(){
 }
 async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
-  // Mục dùng chung cả hộ (bảo hiểm, nhóm hạng mục chung, quản lý kết nối Firefly) chỉ dành cho chủ.
-  if(!session.owner&&(/^\/api\/(insurance|category-groups|profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
+  // Mục dùng chung cả hộ (nhóm hạng mục chung, quản lý kết nối Firefly) chỉ dành cho chủ. Bảo hiểm: thành viên chỉ được xem (danh sách và dự báo) hợp đồng của hồ sơ/nhóm đang xem; mọi thao tác ghi và ?all=1 chỉ dành cho chủ.
+  const insuranceRead=req.method==='GET'&&((url.pathname==='/api/insurance'&&url.searchParams.get('all')!=='1')||/^\/api\/insurance\/contracts\/\d+\/projection$/.test(url.pathname));
+  if(!session.owner&&((!insuranceRead&&/^\/api\/insurance(\/|$)/.test(url.pathname))||/^\/api\/(category-groups|profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
+  // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
+  if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   if(req.method==='POST'&&url.pathname==='/api/refresh'){clearProfileCaches();return json(res,200,{data:{refreshed:true}})}
+  // Ngân sách chung của nhóm: thiết lập ở Cài đặt (chủ), xem ở Báo cáo. Nhóm chọn bằng ?group=<id>; không có thì dùng nhóm đang xem.
+  if(url.pathname==='/api/group-budgets'&&req.method==='GET'){
+    const all=url.searchParams.get('all')==='1';if(all&&!session.owner)throw Object.assign(new Error(OWNER_ONLY),{status:403});
+    const current=profileKey(),viewing=Boolean(groupMembers()),pool=all?budgetGroupPool(session):budgetGroupPool(session).filter(group=>viewing?group.id===current:group.members.some(member=>member.id===current));
+    const rows=pool.filter(group=>all||viewing||store.groupBudgets(group.id).size>0||group.id===current).map(group=>({id:group.id,name:group.name,members:group.members.map(member=>contributorOf(member)),hasBudget:store.groupBudgets(group.id).size>0}));
+    return json(res,200,{data:{groups:rows,canEdit:Boolean(session.owner),currentId:viewing?current:''}});
+  }
+  if(['/api/group-budget','/api/group-budget/reset','/api/group-budget/clear'].includes(url.pathname)){
+    const target=budgetTarget(session,url);if(!target)throw badRequest('Chọn một nhóm (ví dụ Cả nhà) để xem hoặc thiết lập ngân sách.');
+    if(req.method==='GET'&&url.pathname==='/api/group-budget')return json(res,200,{data:{...await target.run(()=>groupBudgetReport(url.searchParams.get('month'))),canEdit:Boolean(session.owner)}});
+    if(!session.owner)throw Object.assign(new Error(OWNER_ONLY),{status:403});
+    const groupId=target.id,done=()=>{clearProfileCaches(groupId,false);return json(res,200,{data:{ok:true}})};
+    if(req.method==='PUT'&&url.pathname==='/api/group-budget'){
+      const input=await readJsonBody(req),scope=String(input.scope||''),amount=Number(input.amount);
+      const parsed=budgetLib.parseScope(scope);if(!parsed)throw badRequest('Mục ngân sách không hợp lệ.');
+      if(parsed.kind==='annual'&&!budgetLib.plain(parsed.key))throw badRequest('Từ khóa không hợp lệ.');
+      if(parsed.kind==='member'&&!target.memberIds.includes(parsed.key))throw badRequest('Thành viên không thuộc nhóm này.');
+      if(scope===budgetLib.THRESHOLD&&amount>0&&amount<1_000_000)throw badRequest('Ngưỡng chi lớn tối thiểu là 1 triệu.');
+      if(!Number.isFinite(amount)||amount<0||amount>1e11)throw badRequest('Hạn mức không hợp lệ.');
+      store.setGroupBudget(groupId,scope,amount);return done();
+    }
+    if(req.method==='DELETE'&&url.pathname==='/api/group-budget'){store.setGroupBudget(groupId,String(url.searchParams.get('scope')||''),0);return done()}
+    if(req.method==='POST'&&url.pathname==='/api/group-budget/clear'){store.replaceGroupBudgets(groupId,[]);return done()}
+    if(req.method==='POST'&&url.pathname==='/api/group-budget/reset'){
+      const report=await target.run(()=>groupBudgetReport(url.searchParams.get('month'))),kept=[...store.groupBudgets(groupId)].filter(([scope])=>budgetLib.isSetting(scope));
+      const entries=[[budgetLib.LIVING,report.suggested.living],...Object.entries(report.suggested.categories),[budgetLib.BIG,report.big.suggested],...Object.entries(report.suggested.members),...kept];
+      if(!(report.suggested.living>0))throw badRequest('Chưa có đủ dữ liệu chi 12 tháng để gợi ý hạn mức.');
+      store.replaceGroupBudgets(groupId,entries);return done();
+    }
+  }
+  // Cảnh báo ngân sách cho hồ sơ đang xem: các nhóm chứa nó (hoặc chính nhóm đang xem) đang ở mức chú ý trở lên trong tháng này.
+  if(req.method==='GET'&&url.pathname==='/api/budget/alerts'){
+    const month=todayLocal().slice(0,7),reports=await Promise.all(budgetGroupsFor(session).map(group=>(groupMembers()?groupBudgetReport(month):inGroup(group,()=>groupBudgetReport(month)))));
+    return json(res,200,{data:reports.map(report=>{
+      const lines=[report.living,...report.categories,report.big,...report.members].filter(item=>item.limit>0&&['over','warn','pace'].includes(item.level));
+      return {groupId:report.groupId,groupName:report.groupName,month:report.month,level:budgetLib.worst(lines.map(item=>item.level)),living:report.living,lines:lines.map(item=>({name:item.name,level:item.level,limit:item.limit,spent:item.spent,percent:item.percent,projected:item.projected}))};
+    }).filter(item=>item.lines.length)});
+  }
+  // Kiểm tra khi nhập một khoản chi mới: nó làm các ngân sách chung liên quan thay đổi thế nào.
+  if(req.method==='GET'&&url.pathname==='/api/budget/check'){
+    const amount=Number(url.searchParams.get('amount')),category=String(url.searchParams.get('category')||''),description=String(url.searchParams.get('description')||'').slice(0,255),tags=String(url.searchParams.get('tags')||'').slice(0,255).split(',').map(item=>item.trim()).filter(Boolean),date=String(url.searchParams.get('date')||todayLocal()).slice(0,10);
+    if(!(amount>0)||!validDate(date))return json(res,200,{data:[]});
+    const month=date.slice(0,7),out=[];
+    for(const group of budgetGroupsFor(session)){
+      const categoryGroup=groupOfCategoryFor(group.id)(category),always=budgetLib.BIG_GROUPS.has(categoryGroup);
+      if(isCapitalCategory(category)||(categoryGroup!==budgetLib.LIVING&&!always))continue;
+      const report=await (groupMembers()?groupBudgetReport(month):inGroup(group,()=>groupBudgetReport(month))),context={current:report.current,day:report.day,days:report.days};
+      const isBig=always||Boolean(budgetLib.annualMatcher(report.annualKeywords)({description,category,tags}))||(amount>=report.threshold&&!report.regular.includes(parentCategoryOf(category))),mine=!groupMembers()&&!isBig?report.members.find(item=>item.id===profileKey()):null;
+      const scopes=(isBig?[report.big]:[report.living,report.categories.find(item=>item.scope===budgetLib.catScope(parentCategoryOf(category))),mine]).filter(item=>item&&item.limit>0);
+      if(scopes.length)out.push({groupId:group.id,groupName:group.name,month,items:scopes.map(item=>{const next=budgetLib.after(item,amount,isBig?{current:false,day:1,days:1}:context);return {name:item.name,limit:item.limit,spentBefore:item.spent,spentAfter:next.spent,percentAfter:next.percent,remainingAfter:next.remaining,levelBefore:item.level,levelAfter:next.level}})});
+    }
+    return json(res,200,{data:out});
+  }
   if(req.method==='GET'&&url.pathname==='/api/profile-groups')return json(res,200,{data:await profileGroupSettings()});
   if(req.method==='POST'&&url.pathname==='/api/profile-groups'){const group=groupFromInput(await readJsonBody(req),null);groups.push(group);saveProfiles();clearAllProfileCaches();return json(res,201,{data:{id:group.id}})}
   const groupMatch=url.pathname.match(/^\/api\/profile-groups\/([^/]+)$/);
@@ -1015,9 +1179,9 @@ async function handleApi(req, res, url) {
     const profile=profiles.find(item=>item.id===decodeURIComponent(roleMatch[1]));if(!profile)throw Object.assign(new Error('Không tìm thấy hồ sơ.'),{status:404});
     Object.assign(profile,roleFromInput(profile,await readJsonBody(req)));saveProfiles();clearAllProfileCaches();return json(res,200,{data:{id:profile.id}});
   }
-  if(req.method==='GET'&&url.pathname==='/api/profiles'){const current=selectedProfile(req,session);return json(res,200,{data:{currentId:current?.id||null,profiles:[...visibleProfiles(session).map(item=>({id:item.id,name:item.name,common:Boolean(item.common),fund:Boolean(item.fund),fundOwner:item.fundOwner||'',contributor:item.contributor||''})),...visibleGroups(session).map(item=>({id:item.id,name:item.name,group:true,hasCommon:item.members.some(member=>member.common),members:item.members.map(member=>member.name)}))]}})}
+  if(req.method==='GET'&&url.pathname==='/api/profiles'){const current=selectedProfile(req,session);return json(res,200,{data:{currentId:current?.id||null,profiles:[...visibleProfiles(session).map(item=>({id:item.id,name:item.name,common:Boolean(item.common),fund:Boolean(item.fund),fundOwner:item.fundOwner||'',contributor:item.contributor||''})),...sharedProfiles(session).map(item=>({id:item.id,name:item.name,shared:true,common:Boolean(item.common),fund:false,fundOwner:'',contributor:item.contributor||''})),...visibleGroups(session).map(item=>({id:item.id,name:item.name,group:true,hasCommon:item.members.some(member=>member.common),members:item.members.map(member=>member.name)}))]}})}
   if(req.method==='POST'&&url.pathname==='/api/profiles'){const input=await readJsonBody(req),name=String(input.name||'').trim().slice(0,60),newToken=String(input.token||'').trim().replace(/^Bearer\s+/i,'');if(!name||newToken.length<100)throw Object.assign(new Error('Tên kết nối hoặc token Firefly không hợp lệ.'),{status:400});await fireflyWithToken('/accounts?type=asset&limit=1',newToken);const profile={id:crypto.randomUUID(),name,token:newToken,...profileFlags(input)};profiles.push(profile);saveProfiles();selectProfileCookie(res,profile.id);return json(res,201,{data:{id:profile.id,name:profile.name}})}
-  if(req.method==='POST'&&url.pathname==='/api/profiles/select'){const input=await readJsonBody(req),profile=[...visibleProfiles(session),...visibleGroups(session)].find(item=>item.id===String(input.id||''));if(!profile)throw Object.assign(new Error('Không tìm thấy kết nối Firefly.'),{status:404});selectProfileCookie(res,profile.id);return json(res,200,{data:{id:profile.id,name:profile.name}})}
+  if(req.method==='POST'&&url.pathname==='/api/profiles/select'){const input=await readJsonBody(req),profile=[...visibleProfiles(session),...sharedProfiles(session),...visibleGroups(session)].find(item=>item.id===String(input.id||''));if(!profile)throw Object.assign(new Error('Không tìm thấy kết nối Firefly.'),{status:404});selectProfileCookie(res,profile.id);return json(res,200,{data:{id:profile.id,name:profile.name}})}
   const profileMatch=url.pathname.match(/^\/api\/profiles\/([^/]+)$/);
   if(profileMatch&&req.method==='PUT'){
     const id=decodeURIComponent(profileMatch[1]),profile=profiles.find(item=>item.id===id),input=await readJsonBody(req),name=String(input.name||'').trim().slice(0,60),newToken=String(input.token||'').trim().replace(/^Bearer\s+/i,'');
@@ -1121,6 +1285,8 @@ async function handleApi(req, res, url) {
   const insuranceProjection=url.pathname.match(/^\/api\/insurance\/contracts\/(\d+)\/projection$/);
   if(insuranceProjection&&req.method==='GET'){
     const id=Number(insuranceProjection[1]),contract=store.insuranceContract(id);if(!contract)throw notFound('Không tìm thấy hợp đồng bảo hiểm.');
+    // Người không phải chủ chỉ dự báo được hợp đồng nằm trong hồ sơ/nhóm họ đang xem (giống danh sách ở getInsurance).
+    if(!session.owner&&!(groupMembers()?groupMembers().some(member=>member.id===contract.profileId):contract.profileId===profileKey()))throw notFound('Không tìm thấy hợp đồng bảo hiểm.');
     const latest=store.insuranceValues().find(item=>item.contractId===id);if(!latest)throw badRequest('Chưa có sao kê giá trị tài khoản để dự báo.');
     const rate=url.searchParams.get('rate'),topupYear=url.searchParams.get('topup');
     return json(res,200,{data:insuranceLib.project(contract,latest,{rate:rate===null||rate===''?undefined:Number(rate),topupYear:Number(topupYear)||0,settings:insuranceLib.settings(healthConfig)})});
@@ -1229,11 +1395,17 @@ async function handleApi(req, res, url) {
     }
     // trade: mua/bán vàng hoặc ngoại tệ
     if(!meta||!['gold','forex'].includes(meta.kind))throw badRequest('Chỉ mua/bán cho tài khoản vàng hoặc ngoại tệ đã thiết lập.');
-    const side=input.side==='sell'?'sell':'buy',quantity=round(Number(input.quantity),6),price=round(Number(input.price),2);
+    // side gift = nhận tặng: khoản thu (không trả tiền) vào tài khoản, giá vốn = số lượng x giá trị lúc nhận; trong sổ vị thế vẫn là một lần mua.
+    const side=['sell','gift'].includes(input.side)?input.side:'buy',quantity=round(Number(input.quantity),6),price=round(Number(input.price),2);
     if(!(quantity>0)||!(price>0))throw badRequest('Số lượng và giá phải lớn hơn 0.');
-    await counterpartAccount(input.counterpartId,id);
+    if(side!=='gift')await counterpartAccount(input.counterpartId,id);
     const goldType=meta.kind==='gold'?(healthConfig.goldTypes.includes(input.goldType)?input.goldType:meta.goldType):null,noun=amount=>meta.kind==='gold'?`${round(amount,4)} lượng vàng ${goldType}`:`${round(amount,4)} ${meta.currency}`;
-    const trade={side,qty:quantity,price,...(goldType?{goldType}:{currency:meta.currency})},notes=invest.withMarker('',invest.TRADE_TAG,trade),proceeds=Math.round(quantity*price);
+    const trade={side:side==='gift'?'buy':side,qty:quantity,price,...(goldType?{goldType}:{currency:meta.currency})},notes=invest.withMarker('',invest.TRADE_TAG,trade),proceeds=Math.round(quantity*price);
+    if(side==='gift'){
+      const note=String(input.note||'').trim().slice(0,150),description=(note?`${note} (${noun(quantity)})`:`Nhận tặng ${noun(quantity)}`).slice(0,255);
+      const [created]=await postTransactions([{type:'deposit',date,amount:String(proceeds),description,source_name:'Thu nhập khác',destination_id:id,category_name:healthConfig.giftCategory||'Được cho/tặng',notes}]);
+      clearProfileCaches();return json(res,201,{data:{id:created,side,amount:proceeds}});
+    }
     if(side==='buy'){
       const [created]=await postTransactions([{type:'transfer',date,amount:String(proceeds),description:`Mua ${noun(quantity)}`.slice(0,255),source_id:String(input.counterpartId),destination_id:id,notes}]);
       clearProfileCaches();return json(res,201,{data:{id:created,side,amount:proceeds}});
@@ -1298,6 +1470,16 @@ async function handleApi(req, res, url) {
     const payload={name:String(input.name).trim(),type:'asset',account_role:'savingAsset',currency_code:'VND',active:true,include_net_worth:true,...(sourceId?{}:{opening_balance:String(amount),opening_balance_date:input.startDate}),interest:String(interest),interest_period:'yearly',notes:`[FINWEALTH_SAVING]${JSON.stringify(meta)}`};
     const result=await firefly('/accounts',{method:'POST',body:JSON.stringify(payload)});
     if(sourceId&&amount>0){try{await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[{type:'transfer',date:input.startDate,amount:String(amount),description:`Gửi tiết kiệm ${payload.name}`,source_id:sourceId,destination_id:String(result.data.id)}]})})}catch(error){await firefly(`/accounts/${result.data.id}`,{method:'DELETE'}).catch(()=>{});clearProfileCaches();throw error}}
+    clearProfileCaches();return json(res,201,{data:account(result.data)});
+  }
+  // Tạo người vay / người cho vay ngay trong tab Cho vay / Đi vay. Giống các khoản nợ đang có: loại Debt, lãi 0, không có số dư đầu kỳ
+  // (khoản vay đầu tiên ghi bằng giao dịch Cho vay / Đi vay để có ngày và nguồn tiền rõ ràng). direction: credit = người khác nợ mình, debit = mình nợ người khác.
+  if(req.method==='POST'&&url.pathname==='/api/debt-accounts'){
+    const input=await readJsonBody(req),name=String(input.name||'').replace(/\s+/g,' ').trim().slice(0,100),direction=input.direction;
+    if(!name)throw badRequest('Vui lòng nhập tên.');
+    if(!['credit','debit'].includes(direction))throw badRequest('Chiều khoản nợ không hợp lệ.');
+    if((await getAccounts('liabilities')).some(item=>item.name.trim().toLowerCase()===name.toLowerCase()))throw badRequest(`Đã có khoản nợ tên “${name}”. Hãy chọn tài khoản đó trong danh sách.`);
+    const result=await firefly('/accounts',{method:'POST',body:JSON.stringify({name,type:'liability',liability_type:'debt',liability_direction:direction,interest:'0',interest_period:'monthly',currency_code:'VND',active:true,include_net_worth:true})});
     clearProfileCaches();return json(res,201,{data:account(result.data)});
   }
   if (req.method === 'GET' && url.pathname === '/api/accounts') {
@@ -1387,7 +1569,7 @@ async function handleApi(req, res, url) {
       if(destination){const item=stats.get(String(destination.id));if(side(destination)==='credit')item.issued+=amount;else item.settled+=amount}
     }
     // Tuổi nợ tính trên toàn bộ lịch sử (không theo bộ lọc kỳ): từng lần cho vay còn nợ được xếp nhóm 1/2/3, thu nợ trừ vào lần cho vay cũ nhất trước.
-    const cfg=provision.settings(healthConfig),overrides=store.debtOverrides(profileKey()),history=await getTransactions('2000-01-01',end),booked=new Map();
+    const cfg=provision.settings(healthConfig),overrides=debtOverrides(),history=await getTransactions('2000-01-01',end),booked=new Map();
     for(const entry of provision.existingEntries(history))booked.set(entry.debtor,(booked.get(entry.debtor)||0)+entry.amount);
     const aging=new Map(accounts.map(item=>[String(item.id),provision.analyze(provision.timeline(item,history),end,provision.cfgFor(item.name,cfg),overrides.get(String(item.id))||null)]));
     // Diễn biến cuối 12 tháng gần nhất + hôm nay: phải thu theo nhóm tuổi nợ tại từng ngày (gồm cả khách nợ đã tất toán) và dự phòng đã ghi sổ đến ngày đó.
@@ -1451,7 +1633,7 @@ async function handleApi(req, res, url) {
   if(req.method==='GET'&&url.pathname==='/api/capital/options')return json(res,200,{data:await capitalOptions(session)});
   if(req.method==='POST'&&url.pathname==='/api/capital')return json(res,201,{data:await postCapital(session,await readJsonBody(req))});
   const transactionMatch=url.pathname.match(/^\/api\/transactions\/(\d+)$/);
-  if(transactionMatch&&req.method==='PUT'){const leg=await capitalLeg(transactionMatch[1]);if(leg)throw Object.assign(new Error(leg.parsed.kind==='fund'?'Chuyển nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi chuyển lại.':'Khoản Góp vốn gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi góp lại.'),{status:409});let raw='';for await(const chunk of req)raw+=chunk;const input=JSON.parse(raw||'{}'),txn=transactionInput(input),result=await firefly(`/transactions/${transactionMatch[1]}`,{method:'PUT',body:JSON.stringify({apply_rules:true,fire_webhooks:true,transactions:[txn]})});clearProfileCaches();scheduleSponsorTopUp();return json(res,200,{data:{id:result.data?.id}})}
+  if(transactionMatch&&req.method==='PUT'){const leg=await capitalLeg(transactionMatch[1]);if(leg)throw Object.assign(new Error(leg.parsed.kind==='fund'?'Chuyển nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi chuyển lại.':'Khoản Góp vốn gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi góp lại.'),{status:409});let raw='';for await(const chunk of req)raw+=chunk;const input=JSON.parse(raw||'{}'),journal=(await firefly(`/transactions/${transactionMatch[1]}`)).data?.attributes?.transactions?.[0],txn=journal?.type==='opening balance'?openingBalanceInput(input,journal):transactionInput(input),result=await firefly(`/transactions/${transactionMatch[1]}`,{method:'PUT',body:JSON.stringify({apply_rules:true,fire_webhooks:true,transactions:[txn]})});clearProfileCaches();scheduleSponsorTopUp();return json(res,200,{data:{id:result.data?.id}})}
   if(transactionMatch&&req.method==='DELETE'){const leg=await capitalLeg(transactionMatch[1]).catch(()=>null);await firefly(`/transactions/${transactionMatch[1]}`,{method:'DELETE'});if(leg)await deleteCapitalPartner(leg).catch(error=>console.error(`Không xóa được chân còn lại của khoản hai chân (Góp vốn / Chuyển nội bộ): ${error.message}`));clearProfileCaches();scheduleSponsorTopUp();res.writeHead(204);return res.end()}
   json(res,404,{message:'API không tồn tại.'});
 }
@@ -1467,7 +1649,9 @@ function foreignRequestReason(req){
 }
 // Chỉ phục vụ các file giao diện; mã nguồn server và file cấu hình trong cùng thư mục không bao giờ được tải về.
 // Giao diện: có ETag (trình duyệt hỏi lại và nhận 304 nếu không đổi) và nén gzip; thư viện bên thứ ba đã ghim phiên bản nên cache vĩnh viễn.
-const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable']]);
+const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
+// Bản cài lên màn hình chính iPhone: Safari lấy manifest và icon không kèm cookie nên phải tải được cả khi chưa đăng nhập (chỉ là logo, không có dữ liệu).
+const PUBLIC_FILES=new Set(['manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png']);
 const staticCache=new Map();
 function staticEntry(file){
   const modified=fs.statSync(file).mtimeMs,hit=staticCache.get(file);if(hit&&hit.modified===modified)return hit;
@@ -1479,7 +1663,7 @@ function serve(req, res, pathname) {
   const relative=pathname==='/'?'index.html':decodeURIComponent(pathname).replace(/^\/+/, '');
   const file=path.resolve(root,relative);
   if(!STATIC_FILES.has(relative)||!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()) return json(res,404,{message:'Không tìm thấy.'});
-  const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'},entry=staticEntry(file);
+  const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'},entry=staticEntry(file);
   const headers={'Content-Type':types[path.extname(file)]||'application/octet-stream','ETag':entry.etag,'Vary':'Accept-Encoding','Cache-Control':STATIC_FILES.get(relative)==='immutable'?'public, max-age=31536000, immutable':'no-cache'};
   if(req.headers['if-none-match']===entry.etag){res.writeHead(304,headers);return res.end()}
   const gzip=acceptsGzip(req),body=gzip?entry.gzip:entry.raw;
@@ -1488,6 +1672,7 @@ function serve(req, res, pathname) {
 const loginLimiters={address:auth.createFailureLimiter({max:5,windowMs:15*60_000}),everyone:auth.createFailureLimiter({max:30,windowMs:15*60_000}),email:auth.createFailureLimiter({max:2,windowMs:65_000})};
 // Chưa đăng nhập: chỉ thấy trang đăng nhập; mọi thứ khác (API, mã giao diện) bị từ chối.
 function denyAnonymous(req,res,url){
+  if(['GET','HEAD'].includes(req.method)&&PUBLIC_FILES.has(url.pathname.replace(/^\/+/,'')))return serve(req,res,url.pathname);
   if(['GET','HEAD'].includes(req.method)&&(url.pathname==='/'||url.pathname==='/index.html'))return serveLogin(res);
   return json(res,401,{message:'Cần đăng nhập.',code:'unauthenticated'});
 }

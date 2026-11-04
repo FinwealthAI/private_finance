@@ -54,6 +54,12 @@
     "Góp vốn",
     "Chuyển nội bộ"
   ],
+  "giftCategory": "Được cho/tặng",
+  "categoryTypeDefaults": {
+    "_note": "Hạng mục chưa từng có giao dịch trong hồ sơ thì chưa biết là thu hay chi: tên trong income chỉ hiện ở tab Thu tiền (và luôn được đề xuất dù hồ sơ chưa tạo, Firefly tự tạo khi lưu lần đầu), tên trong both hiện ở cả hai, còn lại chỉ hiện ở tab Chi tiền.",
+    "income": ["Lương", "Thưởng", "Được cho/tặng", "Hoàn tiền phí", "Hoàn tiền thẻ", "Lãi tiết kiệm", "Thu nợ"],
+    "both": ["Khác"]
+  },
   "repayCategories": [
     "Trả nợ"
   ],

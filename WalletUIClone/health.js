@@ -151,7 +151,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
     flow:{rows:flow.slice(-12),target:config.savingsRateTarget,
       currentMonth:flow.find(row=>row.month===month),
       averageRate:ratio(incomeTotal-expenseTotal+exemptTotal,incomeTotal),exemptTotal,exemptLabels:CATEGORY_GROUPS.filter(group=>SAVINGS_EXEMPT_GROUPS.has(group.key)).map(group=>group.label),window},
-    budget:budgets?{limit:budgets.totals.limit,spent:budgets.totals.spent,percent:budgets.totals.percent,unbudgetedCount:budgets.totals.unbudgetedCount,withLimit:budgets.rows.filter(row=>row.limit>0).length,top:budgets.rows.filter(row=>row.limit>0).slice(0,5)}:null,
+    budget:budgets?{scopeName:budgets.scopeName||null,limit:budgets.totals.limit,spent:budgets.totals.spent,percent:budgets.totals.percent,unbudgetedCount:budgets.totals.unbudgetedCount,withLimit:budgets.rows.filter(row=>row.limit>0).length,top:budgets.rows.filter(row=>row.limit>0).slice(0,5)}:null,
     netWorth:{series:netWorthSeries,current:netWorthSeries.at(-1).value,
       composition:[['cash','Tiền mặt & ngân hàng'],['savings','Tiết kiệm'],['securities','Chứng khoán'],['gold','Vàng'],['forex','Ngoại tệ'],['realEstate','Bất động sản'],['fixed','Tài sản khác'],['earmarked','Quỹ có mục đích riêng'],['receivables','Cho vay (phải thu)']].map(([key,label])=>({key,label,value:totals[key]||0})).filter(item=>item.value>0),
       assets:assetTotal,debt:debtTotal,overdrawn},
