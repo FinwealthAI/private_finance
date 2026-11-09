@@ -38,7 +38,7 @@ Mã thoát 2 khi có mức GẤP, 1 khi lỗi đầu vào (thông báo lỗi nó
 ## Quy trình mỗi lần người dùng gửi thông báo
 
 1. **Đọc thông báo.** PDF/ảnh/thư gửi kèm trong chat. Cần lấy: người được bảo hiểm; số hồ sơ; ngày khám hoặc nhập viện và ngày ra viện; cơ sở y tế; chẩn đoán; số tiền yêu cầu; số tiền được duyệt; từng khoản được/không được duyệt và lý do; ngày duyệt. Một thư có thể gồm nhiều hồ sơ: mỗi hồ sơ một phần tử JSON. PDF có mật khẩu: xin bản đã mở, không đoán mật khẩu.
-2. **Chọn hợp đồng** bằng `contracts`: mỗi người một hợp đồng (Phan Huy Tín, Phan Tấn Vinh (ba), Lê Thị Lệ Ảnh (mẹ), Phan Hà Thiện Khôi (Sonic)); năm hợp đồng 01/10–30/09. Ngày khám ngoài hiệu lực thì không thuộc hợp đồng đó (hồ sơ vẫn ghi được nhưng không trừ hạn mức; script báo GẤP): hỏi người dùng hoặc nhập hợp đồng của năm tương ứng.
+2. **Chọn hợp đồng** bằng `contracts`: mỗi người một hợp đồng (Phan Huy Tín, Phan Tấn Vinh (ba), Lê Thị Lệ Ảnh (mẹ), Phan Hà Thiện Khôi (Sonic)); năm hợp đồng 01/10–30/09, riêng ba (Phan Tấn Vinh, hợp đồng #6, PJICO) là 01/12–30/11 và đã gia hạn cùng điều khoản đến 30/11/2027 ngay trong hợp đồng đó. Ngày khám ngoài hiệu lực thì không thuộc hợp đồng đó (hồ sơ vẫn ghi được nhưng không trừ hạn mức; script báo GẤP): hỏi người dùng hoặc nhập hợp đồng của năm tương ứng.
 3. **Phân bổ số được duyệt vào quyền lợi** (`lines`, tổng không vượt số được duyệt). Dùng tên quyền lợi hoặc `#id` từ `contracts`:
 
    | Khoản trên thông báo | Quyền lợi | `days` |
@@ -86,7 +86,7 @@ Mã thoát 2 khi có mức GẤP, 1 khi lỗi đầu vào (thông báo lỗi nó
    | Tiền phòng | Tối đa mỗi ngày: nhân viên 1.800.000, người thân 1.300.000 (Nhóm 4) |
    | Khám ngoại trú | Cần có chẩn đoán và hướng điều trị; chỉ theo dõi/tái khám không thuốc thì không bồi thường (trừ ngoại lệ trẻ em, thai phụ, lần khám đầu) |
    | Loại trừ chính | Khám sức khỏe tổng quát/tầm soát, thẩm mỹ, tiêm chủng, tật khúc xạ mắt, bệnh có sẵn khi chưa qua thời gian chờ, vitamin/thực phẩm chức năng quá hạn mức, điều trị theo yêu cầu ở bệnh viện nhà nước (khám nhanh, chọn bác sĩ), thai sản/vô sinh ngoài điều khoản |
-   | Thời gian chờ | Chỉ với người mới tham gia hoặc chưa đủ 365 ngày liên tục: bệnh đặc biệt/có sẵn 180 ngày (người thân), tử vong/thương tật do bệnh đặc biệt 365 ngày |
+   | Thời gian chờ | Chỉ với người mới tham gia hoặc chưa đủ 365 ngày liên tục: bệnh đặc biệt/có sẵn 180 ngày (người thân), tử vong/thương tật do bệnh đặc biệt 365 ngày. Đọc ghi chú hợp đồng: nếu người dùng đã xác nhận thời gian chờ đã qua (ba, 09/11/2026: đã đủ 365 ngày) thì không áp dụng nữa, và hồ sơ bị từ chối/giảm vì thời gian chờ là lệch điều khoản, báo để khiếu nại |
    | Hạn nộp | Thông báo trong 180 ngày, nộp hồ sơ trong 365 ngày từ ngày điều trị cuối |
    | Thời hạn giải quyết | Hồ sơ đủ: dưới 1 triệu 3 ngày làm việc, dưới 5 triệu 5 ngày, dưới 20 triệu 7 ngày, 20–100 triệu 10–15 ngày, trên 100 triệu 15–20 ngày; chuyển khoản trong 5 ngày làm việc sau thông báo |
 
@@ -103,9 +103,13 @@ Mã thoát 2 khi có mức GẤP, 1 khi lỗi đầu vào (thông báo lỗi nó
 | `visit` | Mỗi lần khám (3 triệu nhân viên, 2 triệu người thân) | Không có "còn lại"; chỉ kiểm duyệt có vượt giới hạn mỗi lần không |
 | `event` | Mỗi ca/lần (phẫu thuật theo yêu cầu 5 triệu/ca, mai táng 4,2 triệu) | Như `visit`; các quyền lợi này vẫn trừ vào hạn mức chung nội trú |
 
-Hạn mức tính theo **năm hợp đồng**: chỉ hồ sơ có ngày khám trong khoảng hiệu lực của hợp đồng mới trừ.
+Hạn mức tính theo **năm hợp đồng** (mốc là ngày hiệu lực, hàm `policyYear` trong `insurance.js`): chỉ hồ sơ có ngày khám nằm trong năm hợp đồng chứa ngày đó mới trừ; hợp đồng gia hạn nhiều năm cùng điều khoản tự làm mới hạn mức mỗi năm.
 
-## Năm hợp đồng mới (từ 01/10/2027)
+## Gia hạn và năm hợp đồng mới
+
+Gia hạn với điều khoản y nguyên: chỉ kéo dài ngày hết hạn của hợp đồng hiện có (và `endDate` của các quyền lợi), không tạo hợp đồng mới; hạn mức tự làm mới theo `policyYear`. Điều khoản đổi: nhập hợp đồng mới như dưới đây.
+
+### Từ 01/10/2027 (chương trình HSC mới)
 
 Nhập hợp đồng và quyền lợi của năm mới theo tài liệu mới (không tự sao chép số cũ vì mức quyền lợi và nhóm Band có thể đổi), rồi chạy `setup-limits` để gắn loại hạn mức và hạn mức chung theo tên quyền lợi; quyền lợi nào script báo "không có trong hợp đồng này" thì bỏ qua nếu đúng là không có, còn nếu tên khác thì gắn tay bằng cách sửa tên cho khớp mẫu. Hồ sơ của năm cũ giữ nguyên ở hợp đồng cũ.
 

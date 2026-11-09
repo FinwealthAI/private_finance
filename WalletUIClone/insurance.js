@@ -101,8 +101,21 @@ function claimInput(input,benefits){
   return {contractId:Number(input.contractId),claimNo:text(input.claimNo,60),treatmentDate,endDate,approvedDate,facility:text(input.facility,120),diagnosis:text(input.diagnosis,200),claimed,approved,status,note:text(input.note,800),source:text(input.source,200),lines};
 }
 // Hạn mức còn lại của từng quyền lợi trong năm hợp đồng, từ các hồ sơ đã duyệt (approved, partial) có ngày khám nằm trong hiệu lực hợp đồng.
-function limits(contract,benefits,claims,lines){
-  const counted=claims.filter(claim=>claim.contractId===contract.id&&['approved','partial'].includes(claim.status)&&(!contract.startDate||claim.treatmentDate>=contract.startDate)&&(!contract.endDate||claim.treatmentDate<=contract.endDate));
+// Năm hợp đồng chứa ngày `asOf`, tính từ ngày hiệu lực: hợp đồng gia hạn nhiều năm (cùng điều khoản) vẫn làm mới hạn mức mỗi năm.
+// `asOf` ngoài kỳ hợp đồng thì lấy năm gần nhất trong kỳ; hợp đồng không có ngày hiệu lực thì tính cả kỳ.
+function policyYear(contract,asOf){
+  const start=contract.startDate,end=contract.endDate||null;
+  if(!start)return {from:null,to:end};
+  let ref=asOf||start;if(ref<start)ref=start;if(end&&ref>end)ref=end;
+  let years=0;while(addMonths(start,12*(years+1))<=ref)years++;
+  const to=addDays(addMonths(start,12*(years+1)),-1);
+  return {from:addMonths(start,12*years),to:end&&end<to?end:to};
+}
+const todayVN=()=>new Date(Date.now()+7*3600e3).toISOString().slice(0,10);
+// Hạn mức còn lại của từng quyền lợi trong năm hợp đồng chứa `asOf` (mặc định hôm nay): chỉ hồ sơ được duyệt có ngày khám trong năm đó mới trừ.
+function limits(contract,benefits,claims,lines,asOf=todayVN()){
+  const year=policyYear(contract,asOf);
+  const counted=claims.filter(claim=>claim.contractId===contract.id&&['approved','partial'].includes(claim.status)&&(!year.from||claim.treatmentDate>=year.from)&&(!year.to||claim.treatmentDate<=year.to));
   const claimIds=new Set(counted.map(claim=>claim.id)),own=new Map();
   for(const line of lines){
     if(!claimIds.has(line.claimId))continue;
@@ -138,7 +151,7 @@ function attachClaims(item,claims,lines){
 }
 // Đối chiếu một hồ sơ sắp ghi với hạn mức còn lại TRƯỚC hồ sơ này và với giới hạn mỗi lần/ngày/ca của quyền lợi: lệch nghĩa là công ty bảo hiểm duyệt vượt điều khoản hoặc số theo dõi chưa đủ.
 function claimChecks(contract,benefits,data,claims,lines,selfId=null){
-  const others=claims.filter(claim=>claim.id!==selfId),otherIds=new Set(others.map(claim=>claim.id)),before=limits(contract,benefits,others,lines.filter(line=>otherIds.has(line.claimId))),byId=new Map(benefits.map(benefit=>[benefit.id,benefit])),checks=[];
+  const others=claims.filter(claim=>claim.id!==selfId),otherIds=new Set(others.map(claim=>claim.id)),before=limits(contract,benefits,others,lines.filter(line=>otherIds.has(line.claimId)),data.treatmentDate),byId=new Map(benefits.map(benefit=>[benefit.id,benefit])),checks=[];
   const add=(level,textValue)=>checks.push({level,text:textValue}),fmt=value=>Math.round(value).toLocaleString('vi-VN');
   if((contract.startDate&&data.treatmentDate<contract.startDate)||(contract.endDate&&data.treatmentDate>contract.endDate))add('danger',`Ngày khám ${data.treatmentDate} nằm ngoài hiệu lực hợp đồng (${contract.startDate||'?'} đến ${contract.endDate||'?'}): hồ sơ không tính vào hạn mức của hợp đồng này.`);
   if(data.approved<data.claimed&&!data.note)add('info','Số được duyệt thấp hơn số yêu cầu: ghi lý do giảm hoặc từ chối vào ghi chú.');
@@ -440,4 +453,4 @@ function candidates(transactions,linked,{config,accounts}){
   return result.sort((a,b)=>b.date.localeCompare(a.date));
 }
 
-module.exports={claimInput,limits,attachClaims,claimChecks,LIMIT_TYPES,CLAIM_STATUSES,audit,report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};
+module.exports={claimInput,limits,policyYear,attachClaims,claimChecks,LIMIT_TYPES,CLAIM_STATUSES,audit,report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};

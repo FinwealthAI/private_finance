@@ -1740,7 +1740,7 @@ function recordInsuranceClaim(entry,{dryRun}){
   if(!dryRun)id=store.saveInsuranceClaim(id,data);
   const simClaims=claims.filter(item=>item.id!==existing?.id).concat([{id:id||-1,...data}]),simLines=claimLines.filter(line=>line.claimId!==existing?.id).concat(data.lines.map(line=>({claimId:id||-1,...line})));
   const touched=new Set(data.lines.flatMap(line=>{const benefit=benefits.find(item=>item.id===line.benefitId);return [benefit.id,benefit.poolId].filter(Boolean)}));
-  const map=insuranceLib.limits(contract,benefits,simClaims.filter(item=>item.contractId===contract.id),simLines);
+  const map=insuranceLib.limits(contract,benefits,simClaims.filter(item=>item.contractId===contract.id),simLines,data.treatmentDate);
   const after=benefits.filter(item=>item.limitType&&touched.has(item.id)).map(item=>({id:item.id,name:item.name,type:item.limitType,amount:item.amount,maxCount:item.maxCount,...map.get(item.id)}));
   return {contract:{id:contract.id,insured:contract.insured,name:contract.name,startDate:contract.startDate,endDate:contract.endDate},saved:!dryRun,id,updated:Boolean(existing),claim:{...data,lines:data.lines.map(line=>({...line,benefit:benefits.find(item=>item.id===line.benefitId)?.name}))},checks,after};
 }
