@@ -746,10 +746,22 @@
                         <h1>Cố vấn tài chính</h1>
                         <div class="page-actions">
                             <span class="advisor-scope" id="advisorScope" title="Phạm vi dữ liệu cố vấn đang đọc"></span>
+                            <button type="button" class="icon-action-btn" id="advisorHistoryBtn" title="Lịch sử trò chuyện" aria-label="Lịch sử trò chuyện" aria-expanded="false" aria-controls="advisorHistory" hidden><i data-lucide="history"></i></button>
                             <button type="button" class="icon-action-btn" id="advisorReset" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới"><i data-lucide="square-pen"></i></button>
                         </div>
                     </div>
                     <div class="wallet-panel advisor-panel">
+                        <aside class="advisor-history" id="advisorHistory" aria-label="Lịch sử trò chuyện" hidden>
+                            <div class="advisor-history-head">
+                                <div><strong>Lịch sử trò chuyện</strong><small id="advisorHistoryScope"></small></div>
+                                <button type="button" class="advisor-history-close" id="advisorHistoryClose" aria-label="Đóng lịch sử"><i data-lucide="x"></i></button>
+                            </div>
+                            <div class="advisor-history-list" id="advisorHistoryList" role="list"></div>
+                            <div class="advisor-history-foot">
+                                <small id="advisorHistoryNote"></small>
+                                <button type="button" class="advisor-history-clear" id="advisorHistoryClear"><i data-lucide="trash-2"></i>Xóa toàn bộ lịch sử</button>
+                            </div>
+                        </aside>
                         <div class="advisor-setup" id="advisorSetup" hidden></div>
                         <div class="advisor-thread" id="advisorThread" role="log" aria-live="polite" aria-label="Cuộc trò chuyện với cố vấn"></div>
                         <div class="advisor-suggest" id="advisorSuggest"></div>
@@ -763,7 +775,7 @@
                         <form class="advisor-form" id="advisorForm" autocomplete="off">
                             <input type="file" id="advisorFile" accept="application/pdf,image/png,image/jpeg,image/webp,text/plain,text/csv,.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv" hidden>
                             <button type="button" class="advisor-attach" id="advisorAttach" title="Đính kèm sao kê, hóa đơn (PDF, ảnh, CSV)" aria-label="Đính kèm tài liệu"><i data-lucide="paperclip"></i></button>
-                            <textarea id="advisorInput" rows="1" maxlength="2000" placeholder="Hỏi hoặc đính kèm sao kê..." aria-label="Câu hỏi cho cố vấn" enterkeyhint="send"></textarea>
+                            <textarea id="advisorInput" rows="1" maxlength="2000" placeholder="Hỏi hoặc đính kèm..." aria-label="Câu hỏi cho cố vấn" enterkeyhint="send"></textarea>
                             <button type="button" class="advisor-stop" id="advisorStop" hidden aria-label="Dừng"><i data-lucide="square"></i></button>
                             <button type="submit" class="advisor-send" id="advisorSend" aria-label="Gửi"><i data-lucide="arrow-up"></i></button>
                         </form>

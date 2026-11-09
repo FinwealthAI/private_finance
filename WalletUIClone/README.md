@@ -35,7 +35,17 @@ Trang **Cố vấn tài chính** (menu bên trái) cho hỏi đáp và tư vấn
 - Cố vấn **không có** token Firefly, không mở SQLite, không gọi hàm nội bộ. Mọi số liệu đi qua chính API của app (chỉ `GET`, đường dẫn trong danh sách cho phép) bằng **phiên đăng nhập của người đang hỏi**. Quy tắc chủ/không chủ, hồ sơ, nhóm, hồ sơ quỹ riêng (Quỹ đen)... vẫn do `server.js` quyết ở một chỗ; thêm quy tắc mới ở đó là cố vấn tự tuân theo.
 - Phạm vi xem được = danh sách ở `/api/profiles` của phiên. Xin phạm vi ngoài danh sách bị từ chối trước khi gọi API; server trả 403 thì cố vấn nói không xem được, không đoán.
 - Cố vấn không có công cụ ghi; kết quả công cụ được bọc là dữ liệu và thoát ký tự `<` (chống lời nhắc độc hại nằm trong diễn giải giao dịch).
-- Số tài khoản/thẻ dài bị che (giữ 4 số cuối) trước khi gửi cho model. Server không lưu nội dung câu hỏi/trả lời; bảng `advisor_turns` chỉ ghi ai hỏi, hồ sơ nào, token, agent và công cụ đã chạy.
+- Số tài khoản/thẻ dài bị che (giữ 4 số cuối) trước khi gửi cho model. Bảng `advisor_turns` (nhật ký dùng) chỉ ghi ai hỏi, hồ sơ nào, token, agent và công cụ đã chạy, không có nội dung. Nội dung hội thoại chỉ nằm trong **lịch sử trò chuyện** (mục dưới), do người dùng chọn lưu trên server.
+
+### Lịch sử trò chuyện (lưu trên server)
+
+Nút đồng hồ ở trang Cố vấn mở danh sách các cuộc trò chuyện đã lưu; bấm một cuộc để mở lại và hỏi tiếp, ở bất kỳ thiết bị nào. Đây là chỗ DUY NHẤT server giữ nội dung hội thoại (bảng `advisor_conversations` + `advisor_messages` trong `wallet-ui.db`), nên các ràng buộc sau là một phần của mô hình phân quyền:
+
+- **Theo email + hồ sơ/nhóm**: mỗi cuộc gắn với đúng một tài khoản và một hồ sơ (vd. Boss, Cả nhà, Quỹ đen). Danh sách và `GET /api/advisor/conversations/:id` chỉ trả cuộc của chính phiên đó VÀ của hồ sơ đang chọn (đã được `selectedProfile` kiểm quyền xem); đổi hồ sơ, hay mất quyền xem hồ sơ, thì cuộc cũ không lộ ra. Id của người khác hoặc hồ sơ khác trả 404; gửi nhầm id vào `/chat` thì mở cuộc mới thay vì ghi vào cuộc kia.
+- **Chỉ lưu câu hỏi và câu trả lời cuối** (kèm nhãn "Dựa trên số liệu: ..." và tên tệp đính kèm). Không lưu kết quả công cụ, số liệu cố vấn đã đọc, nội dung tài liệu/mật khẩu hay bảng đề xuất ghi sổ; việc đã ghi sổ được lưu thành một dòng "✅ Đã ghi vào sổ ...". Câu trả lời đã được che số tài khoản/thẻ dài. Lưu ý: câu hỏi do chính người dùng gõ được lưu nguyên văn.
+- **Xóa**: xóa từng cuộc (`DELETE /api/advisor/conversations/:id`) hoặc toàn bộ của tài khoản ở mọi hồ sơ (`DELETE /api/advisor/conversations`); xóa luôn được phép, kể cả khi tính năng lưu đã tắt. Tự dọn theo `ADVISOR_HISTORY_DAYS` (khi khởi động và 6 giờ một lần). Mỗi cuộc tối đa 400 tin (đầy thì tự mở cuộc mới), mỗi người tối đa 200 cuộc (cuộc cũ nhất bị xóa).
+- Dữ liệu nằm trong SQLite không mã hóa như phần còn lại của `wallet-ui.db`: ai đọc được tệp DB (hoặc backup của nó) đọc được lịch sử. Không có thời hạn nào cho bản sao ngoài ý muốn, nên nếu sao lưu DB hãy coi nó nhạy cảm như dữ liệu Firefly.
+- Trình duyệt vẫn giữ cuộc đang mở trong `sessionStorage` để tải lại trang không mất; xóa khi đăng xuất.
 
 ### Bật cố vấn
 
@@ -55,6 +65,7 @@ Khi chưa có khóa, trang hiện hướng dẫn và các phần khác của app
 | `ADVISOR_MAX_USD_PER_QUESTION` | `1` | Trần chi phí ước tính cho một câu hỏi (vượt thì ép trả lời bằng dữ liệu đã có) |
 | `ADVISOR_MAX_SECONDS` / `ADVISOR_MAX_TOOL_CALLS` | `180` / `30` | Trần thời gian và số lượt tra cứu mỗi câu hỏi |
 | `ADVISOR_MAX_QUESTIONS_PER_HOUR` / `ADVISOR_MAX_TOKENS_PER_DAY` | `30` / `3000000` | Giới hạn theo từng tài khoản |
+| `ADVISOR_HISTORY_DAYS` | `180` | Lịch sử trò chuyện giữ bao nhiêu ngày kể từ lần hoạt động cuối rồi tự xóa. `0` = tắt hẳn: không lưu nữa và xóa sạch lịch sử cũ khi khởi động |
 | `ANTHROPIC_BASE_URL` | (mặc định của SDK) | Chỉ dùng khi thử nghiệm với máy chủ giả |
 
 **Thử với model khác qua OpenRouter** (vd. Nemotron free): đặt `ADVISOR_COMPAT=openrouter`, `OPENROUTER_API_KEY=...` và tùy chọn `ADVISOR_MODEL=...` (mặc định `nvidia/nemotron-3.5-super-vl:free`; đã chạy thử cả bộ agent với model này và với `nvidia/nemotron-3-ultra-550b-a55b:free`). Chế độ này dùng đầu Messages tương thích Anthropic của OpenRouter và bỏ các tham số riêng của Claude (effort, fallback, cache). Chạy thử cả bộ agent trên dữ liệu giả: `OPENROUTER_API_KEY=... node test/live-openrouter.js`. Model free có thể bị nhà cung cấp ghi log hoặc dùng huấn luyện, nên đừng bật chế độ này trên dữ liệu thật.
@@ -80,7 +91,7 @@ Chỉ câu hỏi, các **bản tóm tắt số liệu** do công cụ trả về
 
 ```bash
 cd WalletUIClone && npm install
-node --test test/advisor.test.js test/advisor-write.test.js   # Anthropic/decisions giả + API ví giả: phân quyền, định tuyến, đề xuất ghi sổ, đọc PDF (có mật khẩu)
+node --test test/advisor.test.js test/advisor-write.test.js test/advisor-history.test.js   # Anthropic/decisions giả + API ví giả: phân quyền, định tuyến, đề xuất ghi sổ, đọc PDF (có mật khẩu), lịch sử trò chuyện theo email/hồ sơ
 ```
 Kiểm thử đầu-cuối trên dữ liệu thật trong container (Anthropic vẫn là máy chủ giả): xem hướng dẫn đầu `test/e2e-container.js`.
 

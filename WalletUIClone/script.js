@@ -2610,12 +2610,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   // --- Cố vấn tài chính ---
   // Giao diện chỉ gửi chữ lên /api/advisor/chat; việc đọc dữ liệu và phân quyền do server làm bằng phiên đăng nhập của người dùng.
-  // Cuộc trò chuyện giữ trong sessionStorage của tab (theo tài khoản + hồ sơ đang xem), xóa khi đăng xuất; server không lưu nội dung.
+  // Cuộc trò chuyện đang mở giữ trong sessionStorage của tab (theo tài khoản + hồ sơ đang xem) để tải lại trang không mất; xóa khi đăng xuất.
+  // Bản lưu lâu dài nằm trên server theo tài khoản (nút Lịch sử): chỉ câu hỏi + câu trả lời cuối, mở lại được ở mọi thiết bị, xóa được từng cuộc hoặc toàn bộ.
   const ADVISOR_SUGGESTIONS=['Tình hình tài chính của mình hiện giờ ra sao?','Tháng này mình chi tiêu có đang quá tay không?','Quỹ khẩn cấp của mình đủ mấy tháng?','Nên ưu tiên trả nợ hay tiết kiệm trước?','30 ngày tới có khoản nào đến hạn, tiền có đủ không?','Bảo hiểm của mình có hợp lý không?'];
-  const advisor={status:null,thread:[],busy:false,controller:null,titles:{},files:[],pendingFile:null};
+  const advisor={status:null,thread:[],busy:false,controller:null,titles:{},files:[],pendingFile:null,conversationId:null,history:[]};
   const advisorKey=()=>`advisor:${state.session?.email||''}:${state.currentProfileId||''}`;
-  const advisorSave=()=>{try{sessionStorage.setItem(advisorKey(),JSON.stringify({thread:advisor.thread.slice(-20),files:advisor.files}))}catch{}};
-  function advisorRestore(){try{const raw=JSON.parse(sessionStorage.getItem(advisorKey())||'{}'),list=Array.isArray(raw)?raw:raw.thread;advisor.thread=Array.isArray(list)?list.filter(item=>item&&(item.role==='user'||item.role==='assistant')&&typeof item.content==='string'):[];advisor.files=Array.isArray(raw.files)?raw.files.filter(file=>file&&/^[0-9a-f]{16}$/.test(file.id)):[]}catch{advisor.thread=[];advisor.files=[]}}
+  const advisorSave=()=>{try{sessionStorage.setItem(advisorKey(),JSON.stringify({thread:advisor.thread.slice(-20),files:advisor.files,conversationId:advisor.conversationId}))}catch{}};
+  function advisorRestore(){try{const raw=JSON.parse(sessionStorage.getItem(advisorKey())||'{}'),list=Array.isArray(raw)?raw:raw.thread;advisor.thread=Array.isArray(list)?list.filter(item=>item&&(item.role==='user'||item.role==='assistant')&&typeof item.content==='string'):[];advisor.files=Array.isArray(raw.files)?raw.files.filter(file=>file&&/^[0-9a-f]{16}$/.test(file.id)):[];advisor.conversationId=/^[0-9a-f]{16}$/.test(String(raw.conversationId||''))?raw.conversationId:null}catch{advisor.thread=[];advisor.files=[];advisor.conversationId=null}}
   function advisorForget(){try{Object.keys(sessionStorage).filter(key=>key.startsWith('advisor:')).forEach(key=>sessionStorage.removeItem(key))}catch{}}
   const advisorInline=text=>esc(text).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?![*\w])/g,'$1<em>$2</em>');
   // Markdown rút gọn (đoạn, tiêu đề, danh sách, bảng, đậm, mã): luôn thoát HTML trước nên nội dung từ model không chèn được thẻ.
@@ -2641,40 +2642,45 @@ document.addEventListener('DOMContentLoaded', () => {
     flush();return out.join('');
   }
   function advisorScrollEnd(){const box=$('#advisorThread');box.scrollTop=box.scrollHeight}
+  // Chip phạm vi: trên điện thoại chỉ hiện tên hồ sơ (bỏ chữ "Đang đọc:") để hàng tiêu đề đủ chỗ cho 2 nút mà không xuống dòng.
+  const advisorScopeLabel=name=>{$('#advisorScope').innerHTML=name?`<span class="advisor-scope-pre">Đang đọc:&nbsp;</span><span class="advisor-scope-name">${esc(name)}</span>`:''};
+  const advisorMetaNode=scope=>{const meta=document.createElement('div');meta.className='advisor-meta';meta.textContent=`Dựa trên số liệu: ${scope}`;return meta};
+  const advisorAttachedNode=names=>{const line=document.createElement('div');line.className='advisor-attached';line.textContent=`📎 ${names.join(', ')}`;return line};
   function advisorNode(role){const node=document.createElement('div');node.className=`advisor-msg ${role}`;node.innerHTML=role==='assistant'?'<div class="advisor-steps"></div><div class="advisor-body"></div>':'<div class="advisor-body"></div>';$('#advisorThread').appendChild(node);return node}
   function advisorStep(node,label,kind=''){const item=document.createElement('div');item.className=`advisor-step running ${kind}`;item.innerHTML=`<span class="advisor-dot"></span><span>${esc(label)}</span>`;$('.advisor-steps',node).appendChild(item);return item}
   const advisorSettle=(node,only)=>$$('.advisor-step.running',node).filter(item=>!only||item.classList.contains(only)).forEach(item=>item.classList.replace('running','done'));
   function renderAdvisorThread(){
     const box=$('#advisorThread');box.innerHTML='';
     if(!advisor.thread.length&&advisor.status?.enabled)box.innerHTML='<div class="advisor-intro"><i data-lucide="sparkles"></i><strong>Hỏi mình về tiền của bạn</strong><span>Thu chi, tài sản, nợ và thẻ, bảo hiểm, kế hoạch tiết kiệm. Mình chỉ đọc số liệu của hồ sơ bạn đang xem và luôn nói rõ số liệu lấy từ đâu.</span></div>';
-    for(const message of advisor.thread){const node=advisorNode(message.role),body=$('.advisor-body',node);if(message.role==='assistant'){body.innerHTML=advisorMarkdown(message.content);for(const proposal of message.proposals||[])node.appendChild(advisorProposalNode(proposal,message))}else body.textContent=message.content}
+    for(const message of advisor.thread){const node=advisorNode(message.role),body=$('.advisor-body',node);if(message.role==='assistant'){body.innerHTML=advisorMarkdown(message.content);for(const proposal of message.proposals||[])node.appendChild(advisorProposalNode(proposal,message));if(message.scope)node.appendChild(advisorMetaNode(message.scope))}else{body.textContent=message.content;if(message.files?.length)node.appendChild(advisorAttachedNode(message.files))}}
     $('#advisorSuggest').innerHTML=advisor.thread.length||!advisor.status?.enabled?'':ADVISOR_SUGGESTIONS.map(text=>`<button type="button" class="advisor-chip" data-advisor-q="${esc(text)}">${esc(text)}</button>`).join('');
     if(!advisor.thread.length)lucide.createIcons();
     advisorScrollEnd();
   }
-  function advisorBusy(busy){advisor.busy=busy;$('#advisorSend').disabled=busy;$('#advisorSend').hidden=busy;$('#advisorStop').hidden=!busy;$('#advisorInput').disabled=busy;$('#advisorReset').disabled=busy;if(!busy&&matchMedia('(pointer:fine)').matches)$('#advisorInput').focus({preventScroll:true})}
+  function advisorBusy(busy){advisor.busy=busy;$('#advisorSend').disabled=busy;$('#advisorSend').hidden=busy;$('#advisorStop').hidden=!busy;$('#advisorInput').disabled=busy;$('#advisorReset').disabled=busy;$('#advisorHistoryBtn').disabled=busy;if(!busy&&matchMedia('(pointer:fine)').matches)$('#advisorInput').focus({preventScroll:true})}
   async function advisorAsk(question){
     question=String(question||'').trim();
     if(advisor.busy||!question||!advisor.status?.enabled)return;
-    advisor.thread.push({role:'user',content:question});advisorSave();
-    $('#advisorSuggest').innerHTML='';advisorNode('user').querySelector('.advisor-body').textContent=question;
+    const fileNames=advisor.files.map(file=>file.name);
+    advisor.thread.push({role:'user',content:question,...(fileNames.length?{files:fileNames}:{})});advisorSave();
+    $('#advisorSuggest').innerHTML='';const userNode=advisorNode('user');userNode.querySelector('.advisor-body').textContent=question;if(fileNames.length)userNode.appendChild(advisorAttachedNode(fileNames));
     const node=advisorNode('assistant'),body=$('.advisor-body',node);
     body.innerHTML='<span class="advisor-typing"><i></i><i></i><i></i></span>';advisorScrollEnd();
     advisorBusy(true);advisor.controller=new AbortController();
     let live='',finalText=null,failure='',scope='',aborted=false,frame=0,proposals=[];
     const paint=()=>{frame=0;body.innerHTML=advisorMarkdown(live);advisorScrollEnd()};
     const handle=event=>{
-      if(event.type==='start'){scope=event.scope||'';$('#advisorScope').textContent=scope?`Đang đọc: ${scope}`:''}
+      if(event.type==='start'){scope=event.scope||'';advisorScopeLabel(scope)}
       else if(event.type==='route'&&event.ran?.length){const step=advisorStep(node,`Đã chọn chuyên gia: ${event.ran.map(key=>advisor.status.specialists?.find(item=>item.key===key)?.title||key).join(' + ')}`,'route');step.classList.replace('running','done')}
       else if(event.type==='agent_start'){advisor.titles[event.agent]=event.title;advisorStep(node,`Chuyên gia ${event.title}`,`agent a-${event.agent}`);advisorScrollEnd()}
       else if(event.type==='agent_done'){$$(`.a-${event.agent}`,node).forEach(item=>item.classList.replace('running','done'));$$(`.t-${event.agent}`,node).forEach(item=>item.classList.replace('running','done'))}
       else if(event.type==='tools'){advisorSettle(node,`t-${event.agent}`);if(event.agent==='orchestrator'){live='';body.innerHTML='<span class="advisor-typing"><i></i><i></i><i></i></span>'}for(const call of event.calls)advisorStep(node,call.label,`tool t-${event.agent}`);advisorScrollEnd()}
       else if(event.type==='delta'){live+=event.text;if(!frame)frame=requestAnimationFrame(paint)}
-      else if(event.type==='done'){finalText=event.text||'';scope=event.scope||scope;proposals=event.proposals||[]}
+      else if(event.type==='done'){finalText=event.text||'';scope=event.scope||scope;proposals=event.proposals||[];if(event.conversation?.id)advisor.conversationId=event.conversation.id}
       else if(event.type==='error')failure=event.message||'Cố vấn gặp lỗi.';
     };
     try{
-      const response=await fetch('/api/advisor/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:advisor.thread.slice(-19).map(item=>({role:item.role,content:item.content})),attachments:advisor.files.map(file=>file.id)}),signal:advisor.controller.signal});
+      const response=await fetch('/api/advisor/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:advisor.thread.slice(-19).map(item=>({role:item.role,content:item.content})),attachments:advisor.files.map(file=>file.id),conversationId:advisor.conversationId}),signal:advisor.controller.signal});
       if(!response.ok){const data=await response.json().catch(()=>({}));if(response.status===401&&data.code==='unauthenticated'){location.reload();return}throw new Error(data.message||`Lỗi ${response.status}`)}
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
       for(;;){
@@ -2685,8 +2691,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(error){if(error.name==='AbortError')aborted=true;else failure=error.message||'Không kết nối được tới cố vấn.'}
     cancelAnimationFrame(frame);advisorSettle(node);
     if(finalText!==null&&!failure){
-      body.innerHTML=advisorMarkdown(finalText);const saved={role:'assistant',content:finalText,proposals,resolved:[]};advisor.thread.push(saved);advisorSave();for(const proposal of proposals)node.appendChild(advisorProposalNode(proposal,saved));
-      if(scope){const meta=document.createElement('div');meta.className='advisor-meta';meta.textContent=`Dựa trên số liệu: ${scope}`;node.appendChild(meta)}
+      body.innerHTML=advisorMarkdown(finalText);const saved={role:'assistant',content:finalText,proposals,resolved:[],...(scope?{scope}:{})};advisor.thread.push(saved);advisorSave();for(const proposal of proposals)node.appendChild(advisorProposalNode(proposal,saved));
+      if(scope)node.appendChild(advisorMetaNode(scope));
     }else if(aborted)body.innerHTML='<p class="advisor-note">Đã dừng.</p>';
     else body.innerHTML=`<p class="advisor-error">${esc(failure||'Cố vấn không trả lời được. Hãy thử lại.')}</p>`;
     advisorBusy(false);advisorScrollEnd();
@@ -2744,7 +2750,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{
       if(action==='discard'){await api(`/advisor/proposals/${proposal.id}/discard`,{method:'POST',body:'{}'});return finish('Đã bỏ qua, không ghi gì.')}
       const include=$$('input[data-proposal-index]:checked',node).map(input=>Number(input.dataset.proposalIndex));
-      const response=await fetch(`/api/advisor/proposals/${proposal.id}/confirm`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({include})}),body=await response.json().catch(()=>({}));
+      const response=await fetch(`/api/advisor/proposals/${proposal.id}/confirm`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({include,conversationId:advisor.conversationId})}),body=await response.json().catch(()=>({}));
       if(response.status===401&&body.code==='unauthenticated'){location.reload();return}
       if(!response.ok&&response.status!==207)throw new Error(body.message||`Lỗi ${response.status}`);
       const out=body.data,count=out.done.length;
@@ -2761,12 +2767,72 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(error){result.hidden=false;result.className='advisor-proposal-result err';result.textContent=error.message;buttons.forEach(button=>button.disabled=false);const first=$('[data-proposal-confirm]',node);if(first)first.disabled=false}
   }
   $('#advisorThread').addEventListener('click',event=>{const node=event.target.closest('.advisor-proposal');if(!node)return;if(event.target.closest('[data-proposal-confirm]'))advisorProposalAction(node,'confirm');else if(event.target.closest('[data-proposal-discard]'))advisorProposalAction(node,'discard')});
+  // --- Lịch sử trò chuyện: danh sách các cuộc đã lưu trên server cho tài khoản này + hồ sơ đang xem ---
+  const advisorDayStart=date=>new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime();
+  const advisorDaysAgo=iso=>Math.max(0,Math.round((advisorDayStart(new Date())-advisorDayStart(new Date(iso)))/86400000));
+  const advisorGroup=iso=>{const days=advisorDaysAgo(iso);return days===0?'Hôm nay':days===1?'Hôm qua':days<=7?'7 ngày qua':days<=30?'30 ngày qua':'Cũ hơn'};
+  function advisorWhen(iso){const date=new Date(iso),time=date.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}),days=advisorDaysAgo(iso);return days===0?`Hôm nay ${time}`:days===1?`Hôm qua ${time}`:`${date.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit',...(date.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'})})} ${time}`}
+  function renderAdvisorHistory(){
+    const list=$('#advisorHistoryList');
+    if(!advisor.history.length){list.innerHTML='<div class="advisor-history-empty">Chưa có cuộc trò chuyện nào được lưu ở hồ sơ này.<br>Mỗi cuộc mới tự được lưu sau câu trả lời đầu tiên.</div>';return}
+    let group='';
+    list.innerHTML=advisor.history.map(item=>{
+      const label=advisorGroup(item.updatedAt),head=label===group?'':`<div class="advisor-history-group">${esc(label)}</div>`;group=label;
+      return `${head}<div class="advisor-history-item${item.id===advisor.conversationId?' active':''}" role="listitem"><button type="button" class="advisor-history-open" data-conversation-open="${esc(item.id)}"><b>${esc(item.title)}</b><small>${esc(advisorWhen(item.updatedAt))} · ${item.messages} tin nhắn</small></button><button type="button" class="advisor-history-del" data-conversation-delete="${esc(item.id)}" aria-label="Xóa cuộc trò chuyện" title="Xóa"><i data-lucide="trash-2"></i></button></div>`;
+    }).join('');
+    lucide.createIcons();
+  }
+  async function loadAdvisorHistory(){
+    const list=$('#advisorHistoryList');
+    list.innerHTML='<div class="advisor-history-empty">Đang tải...</div>';
+    try{advisor.history=(await api('/advisor/conversations')).data||[]}catch(error){list.innerHTML=`<div class="advisor-history-empty">${esc(error.message)}</div>`;return}
+    renderAdvisorHistory();
+  }
+  function advisorHistoryToggle(open){
+    const panel=$('#advisorHistory');panel.hidden=!open;$('#advisorHistoryBtn').setAttribute('aria-expanded',String(open));
+    if(!open)return;
+    const current=state.profiles.find(item=>item.id===state.currentProfileId),days=advisor.status?.history?.days;
+    $('#advisorHistoryScope').textContent=current?`Hồ sơ: ${current.name}${current.group?' (nhóm)':''}`:'';
+    $('#advisorHistoryNote').textContent=`Chỉ tài khoản của bạn xem được. Lưu câu hỏi và câu trả lời${days?`, tự xóa sau ${days} ngày không hoạt động`:''}; không lưu số liệu cố vấn đã đọc hay nội dung tệp đính kèm.`;
+    loadAdvisorHistory();
+  }
+  // Cuộc trò chuyện mới: bỏ tài liệu đang đính kèm (chỉ nằm trong bộ nhớ server) và không gắn vào cuộc cũ nữa; cuộc cũ vẫn nằm trong lịch sử.
+  function advisorNewChat(){
+    advisor.files.forEach(file=>api(`/advisor/attachments/${file.id}`,{method:'DELETE'}).catch(()=>{}));
+    advisor.thread=[];advisor.files=[];advisor.conversationId=null;advisorSave();renderAdvisorFiles();renderAdvisorThread();
+  }
+  async function advisorOpenConversation(id){
+    if(advisor.busy)return;
+    try{
+      const found=(await api(`/advisor/conversations/${id}`)).data;
+      advisor.files.forEach(file=>api(`/advisor/attachments/${file.id}`,{method:'DELETE'}).catch(()=>{}));
+      advisor.files=[];advisor.conversationId=found.id;
+      advisor.thread=found.messages.map(item=>({role:item.role,content:item.content,...(item.extra?.scope?{scope:item.extra.scope}:{}),...(item.extra?.files?.length?{files:item.extra.files}:{})}));
+      advisorSave();renderAdvisorFiles();renderAdvisorThread();advisorHistoryToggle(false);
+    }catch(error){toast(error.message,true);loadAdvisorHistory()}
+  }
+  $('#advisorHistoryBtn').addEventListener('click',()=>advisorHistoryToggle($('#advisorHistory').hidden));
+  $('#advisorHistoryClose').addEventListener('click',()=>advisorHistoryToggle(false));
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#advisorHistory').hidden)advisorHistoryToggle(false)});
+  $('#advisorHistoryList').addEventListener('click',async event=>{
+    const open=event.target.closest('[data-conversation-open]'),del=event.target.closest('[data-conversation-delete]');
+    if(open)return advisorOpenConversation(open.dataset.conversationOpen);
+    if(!del)return;
+    const id=del.dataset.conversationDelete,item=advisor.history.find(entry=>entry.id===id);
+    if(!confirm(`Xóa cuộc trò chuyện “${item?.title||''}”? Không khôi phục được.`))return;
+    try{await api(`/advisor/conversations/${id}`,{method:'DELETE'});advisor.history=advisor.history.filter(entry=>entry.id!==id);if(advisor.conversationId===id)advisorNewChat();renderAdvisorHistory();toast('Đã xóa cuộc trò chuyện.')}catch(error){toast(error.message,true)}
+  });
+  $('#advisorHistoryClear').addEventListener('click',async()=>{
+    if(!confirm('Xóa TOÀN BỘ lịch sử trò chuyện với cố vấn của tài khoản này (mọi hồ sơ)? Không khôi phục được.'))return;
+    try{const removed=(await api('/advisor/conversations',{method:'DELETE'})).data.removed;advisor.history=[];advisorNewChat();renderAdvisorHistory();toast(removed?`Đã xóa ${removed} cuộc trò chuyện.`:'Không có lịch sử nào để xóa.')}catch(error){toast(error.message,true)}
+  });
   async function showAdvisor(){
     if(!state.session)await loadProfiles();
     if(!advisor.status){try{advisor.status=(await api('/advisor/status')).data}catch(error){advisor.status={enabled:false,error:error.message}}}
-    advisorRestore();
+    advisorRestore();advisorHistoryToggle(false);
+    $('#advisorHistoryBtn').hidden=!advisor.status.history?.enabled;
     const current=state.profiles.find(item=>item.id===state.currentProfileId),enabled=Boolean(advisor.status.enabled);
-    $('#advisorScope').textContent=current?`Đang đọc: ${current.name}${current.group?' (nhóm)':''}`:'';
+    advisorScopeLabel(current?`${current.name}${current.group?' (nhóm)':''}`:'');
     const setup=$('#advisorSetup');
     setup.hidden=enabled;
     setup.innerHTML=enabled?'':`<strong>Cố vấn chưa được bật.</strong> ${advisor.status.error?esc(advisor.status.error):state.session?.owner?'Cần khóa API: tạo tệp <code>firefly-iii/import/anthropic.env</code> với dòng <code>ANTHROPIC_API_KEY=...</code> (hoặc dùng OpenRouter: <code>ADVISOR_COMPAT=openrouter</code> và <code>OPENROUTER_API_KEY=...</code>) rồi chạy <code>docker compose up -d wallet-ui</code>.':'Hãy nhờ chủ tài khoản bật tính năng này.'}`;
@@ -2780,7 +2846,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#advisorInput').addEventListener('input',event=>{const input=event.target;input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,140)}px`});
   $('#advisorSuggest').addEventListener('click',event=>{const chip=event.target.closest('[data-advisor-q]');if(chip)advisorAsk(chip.dataset.advisorQ)});
   $('#advisorStop').addEventListener('click',()=>advisor.controller?.abort());
-  $('#advisorReset').addEventListener('click',()=>{advisor.files.forEach(file=>api(`/advisor/attachments/${file.id}`,{method:'DELETE'}).catch(()=>{}));advisor.thread=[];advisor.files=[];advisorSave();renderAdvisorFiles();renderAdvisorThread();$('#advisorInput').focus()});
+  $('#advisorReset').addEventListener('click',()=>{advisorNewChat();$('#advisorInput').focus()});
 
   const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+|-social-[\w-]+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports','advisor'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
   if(initialPage==='add-transaction'){$('#nav-transactions')?.click();selectType('expense');$('#addTxnModal').classList.add('open');ensureCategories()}

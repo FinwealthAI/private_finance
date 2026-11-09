@@ -1750,9 +1750,41 @@ function recordInsuranceClaim(entry,{dryRun}){
 const advisorConfig=advisorLib.loadConfig(),proposalStore=advisorActions.createProposalStore(),attachmentStore=advisorFiles.createAttachmentStore();
 const advisor=advisorLib.createAdvisor({config:advisorConfig,port,hostHeader:'localhost',proposalStore});
 const advisorRunning=new Map(),ADVISOR_MAX_PARALLEL=4;
+// Lưu lượt hỏi–đáp vào lịch sử của chính người hỏi. Lỗi lưu không bao giờ làm hỏng câu trả lời: chỉ ghi log và trả null.
+const historyTitle=text=>{const line=String(text||'').replace(/\s+/g,' ').trim();return line.length>60?`${line.slice(0,59).trimEnd()}…`:line||'Cuộc trò chuyện'};
+function saveAdvisorTurn({email,scope,conversationId,question,answer,attachments}){
+  if(!advisorConfig.history.enabled||!scope||!answer?.text||!question)return null;
+  try{
+    const conversation=store.advisorConversationFor({id:conversationId,email,scopeId:scope.id,scopeName:scope.name,title:historyTitle(question)});
+    store.appendAdvisorMessages(conversation.id,email,[
+      {role:'user',content:question,extra:attachments?.length?{files:attachments.map(item=>item.name)}:{}},
+      {role:'assistant',content:answer.text,extra:answer.scope?{scope:answer.scope}:{}}
+    ]);
+    return {id:conversation.id,created:conversation.created};
+  }catch(error){console.error(`Không lưu được lịch sử cố vấn: ${error.message}`);return null}
+}
+// Giữ lịch sử đúng thời hạn: dọn khi khởi động rồi 6 giờ một lần; ADVISOR_HISTORY_DAYS=0 thì xóa sạch (tính năng đã tắt, không để dữ liệu cũ nằm lại).
+function purgeAdvisorHistory(){
+  try{
+    const cutoff=advisorConfig.history.enabled?new Date(Date.now()-advisorConfig.history.days*86_400_000):new Date(Date.now()+60_000),removed=store.purgeAdvisorConversations(cutoff.toISOString());
+    if(removed)console.log(`Đã dọn ${removed} cuộc trò chuyện cố vấn ${advisorConfig.history.enabled?`quá ${advisorConfig.history.days} ngày không hoạt động`:'(lịch sử đã tắt)'}.`);
+  }catch(error){console.error(`Không dọn được lịch sử cố vấn: ${error.message}`)}
+}
 async function readBodyLimited(req,limit){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>limit)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
 async function handleAdvisor(req,res,url,session){
-  if(req.method==='GET'&&url.pathname==='/api/advisor/status')return json(res,200,{data:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null,decision:advisorConfig.decision.enabled?advisorConfig.decision.model:null,specialists:Object.entries(advisorLib.SPECIALISTS).map(([key,item])=>({key,title:item.title})),limits:advisorConfig.limits}});
+  if(req.method==='GET'&&url.pathname==='/api/advisor/status')return json(res,200,{data:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null,decision:advisorConfig.decision.enabled?advisorConfig.decision.model:null,specialists:Object.entries(advisorLib.SPECIALISTS).map(([key,item])=>({key,title:item.title})),limits:advisorConfig.limits,history:advisorConfig.history}});
+  // Lịch sử trò chuyện (lưu trên server theo email): chỉ trả cuộc của CHÍNH phiên này và của hồ sơ/nhóm đang chọn (đã được selectedProfile kiểm tra theo quyền xem),
+  // nên đổi sang hồ sơ khác hay mất quyền xem hồ sơ thì cuộc cũ không lộ ra. Xóa luôn được phép, kể cả khi tính năng lưu đã tắt.
+  if(url.pathname==='/api/advisor/conversations'||/^\/api\/advisor\/conversations\/[0-9a-f]{16}$/.test(url.pathname)){
+    const scope=selectedProfile(req,session),conversationId=url.pathname.split('/')[4]||null;
+    if(req.method==='GET'&&!conversationId)return json(res,200,{data:advisorConfig.history.enabled&&scope?store.advisorConversations(session.email,scope.id):[]});
+    if(req.method==='GET'){
+      const found=advisorConfig.history.enabled&&scope?store.advisorConversation(session.email,scope.id,conversationId):null;
+      return found?json(res,200,{data:found}):json(res,404,{message:'Không tìm thấy cuộc trò chuyện (đã xóa hoặc thuộc hồ sơ khác).',code:'gone'});
+    }
+    if(req.method==='DELETE')return json(res,200,{data:{removed:conversationId?store.deleteAdvisorConversation(session.email,conversationId):store.deleteAdvisorConversationsOf(session.email)}});
+    return json(res,405,{message:'Phương thức không được hỗ trợ.'});
+  }
   // Tài liệu đính kèm (PDF/ảnh/văn bản, kể cả PDF có mật khẩu): đọc chữ ngay, giữ trong bộ nhớ vài giờ theo từng người dùng; mật khẩu không được lưu.
   if(req.method==='POST'&&url.pathname==='/api/advisor/attachments'){
     if(!advisorConfig.enabled)return json(res,503,{message:'Cố vấn chưa được cấu hình khóa API.',code:'not_configured'});
@@ -1784,6 +1816,10 @@ async function handleAdvisor(req,res,url,session){
     proposal.items=proposal.items.filter((_,index)=>!written.has(index));
     if(!proposal.items.length||(!outcome.failed&&!proposal.items.some(item=>item.checked!==false)))proposalStore.drop(proposal.id);
     try{store.recordAdvisorTurn({email:session.email,scopeId:proposal.scopeId,startedAt,durationMs:Date.now()-started,status:outcome.failed?'write_partial':'write_ok',model:null,agents:['confirm'],tools:[{agent:'confirm',name:`write:${proposal.kind}`,scope:proposal.scopeName,ok:!outcome.failed,count:outcome.done.length}]})}catch(error){console.error(`Không ghi được nhật ký cố vấn: ${error.message}`)}
+    // Ghi sổ xong thì thêm dòng xác nhận vào đúng cuộc trò chuyện đang mở (giống dòng giao diện tự thêm) để mở lại lịch sử vẫn thấy việc đã ghi.
+    if(!outcome.failed&&advisorConfig.history.enabled&&/^[0-9a-f]{16}$/.test(String(input.conversationId||''))){
+      try{store.appendAdvisorMessages(input.conversationId,session.email,[{role:'assistant',content:`✅ Đã ghi vào sổ ${outcome.done.length} mục của "${proposal.title}".`}])}catch(error){console.error(`Không lưu được lịch sử cố vấn: ${error.message}`)}
+    }
     const remaining=proposalStore.get(proposal.id,session.email);
     return json(res,outcome.failed?207:200,{data:{...outcome,remaining:remaining?advisorActions.publicView(remaining):null}});
   }
@@ -1809,7 +1845,8 @@ async function handleAdvisor(req,res,url,session){
     const seenIds=new Set([...visibleProfiles(session),...sharedProfiles(session)].map(item=>item.id)),restrictedNames=profiles.filter(item=>!seenIds.has(item.id)).map(item=>item.name);
     const result=await advisor.ask({messages,today:todayLocal(),cookieHeader:req.headers.cookie,emit,signal:controller.signal,email,attachments,restrictedNames});
     usage=result.usage;trace=result.trace;
-    emit({type:'done',text:result.text,scope:result.scope,notice:result.notice||null,proposals:result.proposals||[],notices:result.notices||[],route:result.route||null,truncated:Boolean(result.truncated),usage:{input:usage.input,output:usage.output,cacheRead:usage.cacheRead},usd:Math.round(result.usd*10000)/10000});
+    const saved=saveAdvisorTurn({email,scope:profile,conversationId:typeof input.conversationId==='string'?input.conversationId:null,question:messages[messages.length-1].content,answer:result,attachments});
+    emit({type:'done',conversation:saved?{id:saved.id,title:saved.created?historyTitle(messages[messages.length-1].content):null}:null,text:result.text,scope:result.scope,notice:result.notice||null,proposals:result.proposals||[],notices:result.notices||[],route:result.route||null,truncated:Boolean(result.truncated),usage:{input:usage.input,output:usage.output,cacheRead:usage.cacheRead},usd:Math.round(result.usd*10000)/10000});
   }catch(error){
     status=error.code||'error';usage=error.usage||usage;trace=error.trace||trace;
     if(status!=='aborted')console.error(`advisor (${email}): ${status}: ${error.message}`);
@@ -1859,6 +1896,7 @@ function denyAnonymous(req,res,url){
 }
 http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/advisor/'))await handleAdvisor(req,res,url,session);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
   console.log(`Wallet UI listening on :${port}`);
+  purgeAdvisorHistory();setInterval(purgeAdvisorHistory,6*3600_000).unref();
   setTimeout(snapshotProfiles,30_000);setInterval(snapshotProfiles,3*3600_000);
   // Giữ sẵn đệm nặng (tài khoản, toàn bộ lịch sử giao dịch qua báo cáo sức khỏe, thẻ) để lần mở trang đầu tiên sau khi khởi động hoặc để máy rảnh không phải chờ Firefly đọc lại.
   setTimeout(warmProfileCaches,1500);setInterval(warmProfileCaches,4*60_000);

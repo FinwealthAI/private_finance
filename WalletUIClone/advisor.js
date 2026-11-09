@@ -44,7 +44,9 @@ function buildConfig(env){
     // Model này tra cứu web dựa trên nội dung gửi lên nên tuyệt đối không gửi số liệu tài chính. Lỗi/hết hạn thì bỏ qua và để agent điều phối tự quyết như cũ.
     decision:{model:String(env.ADVISOR_DECISION_MODEL||'').trim(),key:String(env.ADVISOR_DECISION_KEY||env.OPENROUTER_API_KEY||'').trim(),url:String(env.ADVISOR_DECISION_URL||'https://openrouter.ai/api/alpha/decisions').trim(),timeoutMs:number('ADVISOR_DECISION_TIMEOUT_MS',25000),minConfidence:0.45,secondMin:0.6},
     budget:{maxUsd:number('ADVISOR_MAX_USD_PER_QUESTION',1),maxWallMs:number('ADVISOR_MAX_SECONDS',180)*1000,maxToolCalls:number('ADVISOR_MAX_TOOL_CALLS',30)},
-    limits:{perHour:number('ADVISOR_MAX_QUESTIONS_PER_HOUR',30),tokensPerDay:number('ADVISOR_MAX_TOKENS_PER_DAY',3_000_000)}
+    limits:{perHour:number('ADVISOR_MAX_QUESTIONS_PER_HOUR',30),tokensPerDay:number('ADVISOR_MAX_TOKENS_PER_DAY',3_000_000)},
+    // Lịch sử trò chuyện lưu trên server theo từng tài khoản: giữ bao nhiêu ngày kể từ lần hoạt động cuối; ADVISOR_HISTORY_DAYS=0 để tắt hẳn (không lưu gì).
+    history:(()=>{const raw=env.ADVISOR_HISTORY_DAYS===undefined||env.ADVISOR_HISTORY_DAYS===''?180:Number(env.ADVISOR_HISTORY_DAYS),days=Number.isFinite(raw)&&raw>=0?Math.min(3650,Math.floor(raw)):180;return {enabled:days>0,days}})()
   };
 }
 

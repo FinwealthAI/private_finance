@@ -1,5 +1,6 @@
 // Cơ sở dữ liệu riêng của Wallet UI (SQLite có sẵn trong Node): lưu giá thị trường theo ngày và ảnh chụp chỉ số sức khỏe tài chính
 // theo ngày cho từng hồ sơ, để biểu đồ diễn biến đọc dữ liệu đã lưu thay vì dựng lại từ giao dịch mỗi lần.
+const crypto=require('crypto');
 const fs=require('fs');
 const path=require('path');
 const {DatabaseSync}=require('node:sqlite');
@@ -96,6 +97,19 @@ function openDatabase(file){
       agents TEXT NOT NULL DEFAULT '[]', tools TEXT NOT NULL DEFAULT '[]'
     );
     CREATE INDEX IF NOT EXISTS advisor_turns_email_time ON advisor_turns(email,started_at);
+    -- Lịch sử trò chuyện với cố vấn (người dùng chọn lưu trên server, 2026-11-09): MỖI cuộc thuộc đúng một email + một hồ sơ/nhóm (scope_id).
+    -- Chỉ lưu câu hỏi và câu trả lời cuối; KHÔNG lưu kết quả công cụ, nội dung tài liệu đính kèm (chỉ tên tệp) hay đề xuất ghi sổ.
+    -- Chỉ chủ email đọc được, và chỉ khi hồ sơ đó đang nằm trong tầm nhìn của phiên; tự xóa sau ADVISOR_HISTORY_DAYS ngày không hoạt động.
+    CREATE TABLE IF NOT EXISTS advisor_conversations(
+      id TEXT PRIMARY KEY, email TEXT NOT NULL, scope_id TEXT NOT NULL, scope_name TEXT NOT NULL, title TEXT NOT NULL,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, message_count INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS advisor_conversations_owner ON advisor_conversations(email,scope_id,updated_at);
+    CREATE TABLE IF NOT EXISTS advisor_messages(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+      content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS advisor_messages_conversation ON advisor_messages(conversation_id,id);
   `);
   // Bảng debt_overrides cũ chỉ cho nhóm 1/2/3: dựng lại để cho phép nhóm 5 (không thể thu hồi), giữ nguyên dữ liệu.
   const overridesSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='debt_overrides'").get()?.sql||'';
@@ -169,6 +183,40 @@ function openDatabase(file){
     // Số lượt và tổng token (vào + ra) của một người từ mốc sinceIso; dùng cho giới hạn theo giờ/ngày.
     advisorUsageSince(email,sinceIso){const row=db.prepare('SELECT COUNT(*) AS turns, COALESCE(SUM(input_tokens+output_tokens),0) AS tokens FROM advisor_turns WHERE email=? AND started_at>=?').get(email,sinceIso);return {turns:Number(row.turns),tokens:Number(row.tokens)}},
     recentAdvisorTurns(limit=50){return db.prepare('SELECT email,scope_id,started_at,duration_ms,status,model,input_tokens,output_tokens,cache_read_tokens,agents,tools FROM advisor_turns ORDER BY id DESC LIMIT ?').all(Math.min(500,Math.max(1,Number(limit)||50))).map(row=>({...row,agents:JSON.parse(row.agents),tools:JSON.parse(row.tools)}))},
+    // ---- Lịch sử trò chuyện với cố vấn: mọi hàm đều nhận email và chỉ chạm vào cuộc của chính email đó ----
+    // Trả cuộc đã có (đúng chủ + đúng hồ sơ + chưa quá đầy) hoặc tạo cuộc mới; luôn giữ tối đa maxConversations cuộc mỗi người (xóa cuộc cũ nhất).
+    advisorConversationFor({id,email,scopeId,scopeName,title,maxMessages=400,maxConversations=200}){
+      const now=new Date().toISOString();
+      if(id){const row=db.prepare('SELECT id,message_count FROM advisor_conversations WHERE id=? AND email=? AND scope_id=?').get(String(id),email,scopeId);if(row&&Number(row.message_count)<maxMessages)return {id:row.id,created:false}}
+      const fresh=crypto.randomBytes(8).toString('hex');
+      transaction(()=>{
+        db.prepare('INSERT INTO advisor_conversations(id,email,scope_id,scope_name,title,created_at,updated_at,message_count) VALUES(?,?,?,?,?,?,?,0)').run(fresh,email,scopeId,String(scopeName||'').slice(0,80),String(title||'Cuộc trò chuyện').slice(0,80),now,now);
+        const extra=db.prepare('SELECT id FROM advisor_conversations WHERE email=? ORDER BY updated_at DESC,created_at DESC LIMIT -1 OFFSET ?').all(email,maxConversations);
+        for(const row of extra){db.prepare('DELETE FROM advisor_messages WHERE conversation_id=?').run(row.id);db.prepare('DELETE FROM advisor_conversations WHERE id=?').run(row.id)}
+      });
+      return {id:fresh,created:true};
+    },
+    appendAdvisorMessages(id,email,messages){
+      const now=new Date().toISOString();let added=0;
+      transaction(()=>{
+        const row=db.prepare('SELECT id FROM advisor_conversations WHERE id=? AND email=?').get(String(id),email);
+        if(!row)return;
+        for(const item of messages){db.prepare('INSERT INTO advisor_messages(conversation_id,role,content,extra,created_at) VALUES(?,?,?,?,?)').run(row.id,item.role,String(item.content).slice(0,60_000),JSON.stringify(item.extra||{}),now);added++}
+        db.prepare('UPDATE advisor_conversations SET updated_at=?,message_count=message_count+? WHERE id=?').run(now,added,row.id);
+      });
+      return added;
+    },
+    advisorConversations(email,scopeId,limit=100){return db.prepare('SELECT id,scope_id,scope_name,title,created_at,updated_at,message_count FROM advisor_conversations WHERE email=? AND scope_id=? AND message_count>0 ORDER BY updated_at DESC LIMIT ?').all(email,scopeId,Math.min(200,Math.max(1,Number(limit)||100))).map(row=>({id:row.id,scopeId:row.scope_id,scopeName:row.scope_name,title:row.title,createdAt:row.created_at,updatedAt:row.updated_at,messages:Number(row.message_count)}))},
+    advisorConversation(email,scopeId,id){
+      const row=db.prepare('SELECT id,scope_id,scope_name,title,created_at,updated_at FROM advisor_conversations WHERE id=? AND email=? AND scope_id=?').get(String(id),email,scopeId);
+      if(!row)return null;
+      return {id:row.id,scopeId:row.scope_id,scopeName:row.scope_name,title:row.title,createdAt:row.created_at,updatedAt:row.updated_at,messages:db.prepare('SELECT role,content,extra,created_at FROM advisor_messages WHERE conversation_id=? ORDER BY id').all(row.id).map(item=>({role:item.role,content:item.content,extra:JSON.parse(item.extra||'{}'),createdAt:item.created_at}))};
+    },
+    deleteAdvisorConversation(email,id){let removed=0;transaction(()=>{const row=db.prepare('SELECT id FROM advisor_conversations WHERE id=? AND email=?').get(String(id),email);if(!row)return;db.prepare('DELETE FROM advisor_messages WHERE conversation_id=?').run(row.id);removed=Number(db.prepare('DELETE FROM advisor_conversations WHERE id=?').run(row.id).changes)});return removed},
+    // Xóa toàn bộ lịch sử của một email (mọi hồ sơ, kể cả cuộc đang bị ẩn vì hồ sơ không còn trong tầm nhìn).
+    deleteAdvisorConversationsOf(email){let removed=0;transaction(()=>{db.prepare('DELETE FROM advisor_messages WHERE conversation_id IN (SELECT id FROM advisor_conversations WHERE email=?)').run(email);removed=Number(db.prepare('DELETE FROM advisor_conversations WHERE email=?').run(email).changes)});return removed},
+    // Dọn cuộc không hoạt động từ cutoffIso trở về trước (giữ thời hạn lưu); trả số cuộc đã xóa.
+    purgeAdvisorConversations(cutoffIso){let removed=0;transaction(()=>{db.prepare('DELETE FROM advisor_messages WHERE conversation_id IN (SELECT id FROM advisor_conversations WHERE updated_at<?)').run(cutoffIso);removed=Number(db.prepare('DELETE FROM advisor_conversations WHERE updated_at<?').run(cutoffIso).changes);db.prepare('DELETE FROM advisor_messages WHERE conversation_id NOT IN (SELECT id FROM advisor_conversations)').run()});return removed},
     recordPrices(rows){transaction(()=>{for(const row of rows)if(row.day&&Number.isFinite(row.value))upsertPrice.run(row.day,row.kind,row.code,row.value,row.source||null)})},
     priceHistory(kind,code){return selectPrices.all(kind,code).map(row=>[row.day,row.value])},
     saveSnapshots(profileId,rows){

@@ -2381,10 +2381,37 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .ins-group-body .report-metric-grid { margin-bottom:0; }
 
 /* ===== Cố vấn tài chính ===== */
-.advisor-panel { display:flex; flex-direction:column; height:calc(100vh - 150px); min-height:420px; padding:0; overflow:hidden; }
+.advisor-panel { position:relative; display:flex; flex-direction:column; height:calc(100vh - 150px); min-height:420px; padding:0; overflow:hidden; }
 .advisor-panel [hidden] { display:none!important; }
+/* Lịch sử trò chuyện: ngăn trượt phủ lên khung chat (bên phải trên máy tính, toàn khung trên điện thoại) */
+.advisor-history { position:absolute; z-index:6; top:0; right:0; bottom:0; width:min(380px,100%); display:flex; flex-direction:column; background:var(--surface); border-left:1px solid var(--border); box-shadow:var(--shadow-lg); }
+.advisor-history-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 16px; border-bottom:1px solid var(--border); }
+.advisor-history-head > div { min-width:0; display:flex; flex-direction:column; gap:2px; }
+.advisor-history-head strong { font-size:15px; color:var(--text-h); }
+.advisor-history-head small { color:var(--text-muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.advisor-history-close { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:40px; height:40px; border:0; border-radius:10px; background:transparent; color:var(--text-muted); cursor:pointer; }
+.advisor-history-close:hover { background:var(--surface-hover); color:var(--text-h); }
+.advisor-history-close svg { width:20px; height:20px; }
+.advisor-history-list { flex:1 1 auto; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:6px 8px 10px; }
+.advisor-history-group { margin:12px 8px 4px; color:var(--text-faint); font-size:11.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.advisor-history-item { display:flex; align-items:stretch; gap:2px; border-radius:10px; }
+.advisor-history-item:hover, .advisor-history-item.active { background:var(--primary-light); }
+.advisor-history-open { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:3px; padding:10px 10px; border:0; background:transparent; text-align:left; cursor:pointer; color:var(--text-p); font:inherit; }
+.advisor-history-open b { font-size:14px; font-weight:600; color:var(--text-h); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.advisor-history-open small { color:var(--text-muted); font-size:12px; }
+.advisor-history-del { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:44px; border:0; border-radius:10px; background:transparent; color:var(--text-faint); cursor:pointer; }
+.advisor-history-del:hover { color:var(--danger); }
+.advisor-history-del svg { width:17px; height:17px; }
+.advisor-history-empty { padding:28px 18px; text-align:center; color:var(--text-muted); font-size:13.5px; line-height:1.6; }
+.advisor-history-foot { display:flex; flex-direction:column; gap:8px; padding:10px 16px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--border); }
+.advisor-history-foot small { color:var(--text-faint); font-size:11.5px; line-height:1.5; }
+.advisor-history-clear { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--danger); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.advisor-history-clear:hover { border-color:var(--danger); background:#fef2f2; }
+.advisor-history-clear svg { width:16px; height:16px; }
+.advisor-attached { margin-top:6px; font-size:12px; opacity:.85; }
 .advisor-scope { display:inline-flex; align-items:center; max-width:46vw; padding:0 12px; height:36px; border:1px solid var(--border); border-radius:18px; background:var(--surface); color:var(--text-muted); font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .advisor-scope:empty { display:none; }
+.advisor-scope-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .advisor-setup { margin:16px; padding:14px 16px; border:1px solid #fde68a; border-radius:var(--radius); background:#fffbeb; color:#92400e; font-size:13.5px; line-height:1.6; }
 .advisor-setup code { padding:1px 6px; border-radius:4px; background:rgba(0,0,0,.06); font-size:12.5px; word-break:break-all; }
 .advisor-thread { flex:1 1 auto; min-height:0; padding:18px 18px 8px; overflow-y:auto; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:14px; }
@@ -2446,7 +2473,12 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   .advisor-suggest { padding:0 10px 8px; flex-wrap:nowrap; overflow-x:auto; }
   .advisor-chip { flex:0 0 auto; white-space:nowrap; }
   .advisor-form { padding:8px 10px; }
-  .advisor-scope { max-width:52vw; }
+  .advisor-scope { max-width:34vw; padding:0 10px; }
+  .advisor-scope-pre { display:none; }
+  .advisor-scope-name { overflow:hidden; text-overflow:ellipsis; }
+  /* iPhone: ô nhập chữ dưới 16px làm Safari/WKWebView tự phóng to cả trang khi chạm vào; nút chạm cho ngón tay tối thiểu 44px */
+  .advisor-form textarea, .advisor-panel .advisor-password input { font-size:16px; }
+  .advisor-form .advisor-send, .advisor-form .advisor-stop, .advisor-form .advisor-attach { width:44px; height:44px; }
 }
 
 /* Nút nổi Cố vấn tài chính */
