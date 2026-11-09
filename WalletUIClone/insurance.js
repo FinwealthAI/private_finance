@@ -5,9 +5,10 @@
 const {norm,num,day,addDays,dayDiff}=require('./invest');
 const {addMonths}=require('./provision');
 
-const KINDS=['life','health','other'],STATUSES=['active','lapsed','ended'],LINK_KINDS=['premium','topup','withdraw','fee','mirror'];
+const LIMIT_TYPES=['year','visit','day','event','pool'],CLAIM_STATUSES=['approved','partial','rejected','pending'];
+const KINDS=['life','health','vehicle','other'],STATUSES=['active','lapsed','ended'],LINK_KINDS=['premium','topup','withdraw','fee','mirror'];
 const PERIOD_MONTHS={year:12,half:6,quarter:3,month:1},PERIODS=[...Object.keys(PERIOD_MONTHS),'single','none'];
-const DEFAULTS={reminderDays:[30,7,1],earlyPayDays:45,staleMonths:13,coverWarnYears:3,coverDangerYears:1,projectionMonths:720,costGrowth:0.08,maxAge:100};
+const DEFAULTS={storageOnlyKinds:[],reminderDays:[30,7,1],earlyPayDays:45,staleMonths:13,coverWarnYears:3,coverDangerYears:1,projectionMonths:720,costGrowth:0.08,maxAge:100};
 const settings=config=>({...DEFAULTS,...(config.insurance||{})});
 const fail=message=>Object.assign(new Error(message),{status:400});
 const isDay=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`));
@@ -76,7 +77,80 @@ function benefitInput(input){
   const maxCount=count(input.maxCount,'Số lần tối đa'),usedCount=count(input.usedCount,'Số lần đã dùng')??0;
   if(maxCount!==null&&usedCount>maxCount)throw fail('Số lần đã dùng không được vượt số lần tối đa.');
   const flag=value=>value===true||value===1||value==='1'||value==='true';
-  return {product:text(input.product,120),insured:text(input.insured,80),insuredBirth:date(input.insuredBirth,'Ngày sinh'),category:BENEFIT_CATEGORIES.includes(input.category)?input.category:'other',name,amount,basis:text(input.basis,400),conditions:text(input.conditions,1200),waitingDays:count(input.waitingDays,'Thời gian chờ'),endDate:date(input.endDate,'Ngày hết hiệu lực quyền lợi'),maxCount,usedCount,childAdjust:flag(input.childAdjust),headline:flag(input.headline),sort:Number.isFinite(Number(input.sort))?Number(input.sort):0,notes:text(input.notes,1200)};
+  return {product:text(input.product,120),insured:text(input.insured,80),insuredBirth:date(input.insuredBirth,'Ngày sinh'),category:BENEFIT_CATEGORIES.includes(input.category)?input.category:'other',name,amount,basis:text(input.basis,400),conditions:text(input.conditions,1200),waitingDays:count(input.waitingDays,'Thời gian chờ'),endDate:date(input.endDate,'Ngày hết hiệu lực quyền lợi'),maxCount,usedCount,childAdjust:flag(input.childAdjust),headline:flag(input.headline),sort:Number.isFinite(Number(input.sort))?Number(input.sort):0,notes:text(input.notes,1200),limitType:LIMIT_TYPES.includes(input.limitType)?input.limitType:null,poolId:Number.isInteger(Number(input.poolId))&&Number(input.poolId)>0?Number(input.poolId):null};
+}
+// ===== Hồ sơ bồi thường và hạn mức còn lại =====
+// Loại hạn mức của quyền lợi: year (tổng cả năm hợp đồng), pool (hạn mức chung chứa các quyền lợi khác qua poolId), day (số tiền mỗi ngày, kèm số ngày tối đa ở maxCount),
+// visit (mỗi lần khám) và event (mỗi ca/lần). Chỉ year và pool có "còn lại" bằng tiền; số ngày tối đa (maxCount) còn lại tính từ số ngày ghi trên dòng hồ sơ.
+function claimInput(input,benefits){
+  const date=(value,label,required)=>{const raw=text(value,10);if(!raw){if(required)throw fail(`${label} là bắt buộc.`);return null}if(!isDay(raw))throw fail(`${label} không hợp lệ.`);return raw};
+  const money=(value,label)=>{if(!isFiniteNumber(value))return 0;const amount=Number(value);if(amount<0)throw fail(`${label} không được âm.`);return Math.round(amount)};
+  const treatmentDate=date(input.treatmentDate,'Ngày khám hoặc nhập viện',true),endDate=date(input.endDate,'Ngày kết thúc điều trị'),approvedDate=date(input.approvedDate,'Ngày duyệt bồi thường');
+  if(endDate&&endDate<treatmentDate)throw fail('Ngày kết thúc điều trị không được trước ngày khám.');
+  const claimed=money(input.claimed,'Số tiền yêu cầu'),approved=money(input.approved,'Số tiền được duyệt');
+  const status=CLAIM_STATUSES.includes(input.status)?input.status:(approved<=0?'rejected':approved<claimed?'partial':'approved');
+  const ids=new Set(benefits.map(benefit=>benefit.id));
+  const lines=(Array.isArray(input.lines)?input.lines:[]).map(line=>{
+    const benefitId=Number(line.benefitId);if(!ids.has(benefitId))throw fail(`Quyền lợi #${line.benefitId} không thuộc hợp đồng này.`);
+    const days=line.days===null||line.days===undefined||line.days===''?null:Number(line.days);
+    if(days!==null&&(!Number.isInteger(days)||days<0||days>366))throw fail('Số ngày phải là số nguyên từ 0 đến 366.');
+    return {benefitId,amount:money(line.amount,'Số tiền phân bổ'),days,note:text(line.note,200)};
+  });
+  const allocated=lines.reduce((total,line)=>total+line.amount,0);
+  if(allocated>approved+1)throw fail(`Tổng số tiền phân bổ vào quyền lợi (${allocated}) vượt số tiền được duyệt (${approved}).`);
+  return {contractId:Number(input.contractId),claimNo:text(input.claimNo,60),treatmentDate,endDate,approvedDate,facility:text(input.facility,120),diagnosis:text(input.diagnosis,200),claimed,approved,status,note:text(input.note,800),source:text(input.source,200),lines};
+}
+// Hạn mức còn lại của từng quyền lợi trong năm hợp đồng, từ các hồ sơ đã duyệt (approved, partial) có ngày khám nằm trong hiệu lực hợp đồng.
+function limits(contract,benefits,claims,lines){
+  const counted=claims.filter(claim=>claim.contractId===contract.id&&['approved','partial'].includes(claim.status)&&(!contract.startDate||claim.treatmentDate>=contract.startDate)&&(!contract.endDate||claim.treatmentDate<=contract.endDate));
+  const claimIds=new Set(counted.map(claim=>claim.id)),own=new Map();
+  for(const line of lines){
+    if(!claimIds.has(line.claimId))continue;
+    const entry=own.get(line.benefitId)||{amount:0,days:0,count:0};entry.amount+=line.amount;entry.days+=num(line.days);entry.count+=1;own.set(line.benefitId,entry);
+  }
+  const sum=(ids,key)=>ids.reduce((total,id)=>total+(own.get(id)?.[key]||0),0),result=new Map();
+  for(const benefit of benefits){
+    const ids=[benefit.id,...benefits.filter(item=>item.poolId===benefit.id).map(item=>item.id)];
+    const entry={type:benefit.limitType||null,pooled:ids.length>1,hasClaims:ids.some(id=>own.has(id)),usedAmount:sum(ids,'amount'),usedDays:sum(ids,'days'),usedCount:sum(ids,'count')};
+    if(['year','pool'].includes(benefit.limitType)&&benefit.amount!==null&&benefit.amount!==undefined){entry.limit=benefit.amount;entry.remaining=Math.max(0,benefit.amount-entry.usedAmount)}
+    if(benefit.limitType&&benefit.maxCount!==null&&benefit.maxCount!==undefined){entry.maxDays=benefit.maxCount;entry.remainingDays=Math.max(0,benefit.maxCount-entry.usedDays)}
+    result.set(benefit.id,entry);
+  }
+  // Còn dùng được thực tế = nhỏ nhất giữa hạn mức riêng và hạn mức chung chứa quyền lợi đó.
+  for(const benefit of benefits){
+    const entry=result.get(benefit.id),pool=benefit.poolId?result.get(benefit.poolId):null,smallest=values=>{const list=values.filter(value=>value!==null&&value!==undefined);return list.length?Math.min(...list):undefined};
+    if(pool){entry.poolRemaining=pool.remaining;entry.poolRemainingDays=pool.remainingDays}
+    entry.available=smallest([entry.remaining,entry.poolRemaining]);entry.availableDays=smallest([entry.remainingDays,entry.poolRemainingDays]);
+  }
+  return result;
+}
+// Gắn hồ sơ bồi thường, hạn mức còn lại từng quyền lợi và tổng đã được bồi thường vào hợp đồng đã mô tả (describe).
+function attachClaims(item,claims,lines){
+  const own=claims.filter(claim=>claim.contractId===item.id),map=limits(item,item.benefits,claims,lines),names=new Map(item.benefits.map(benefit=>[benefit.id,benefit.name]));
+  const benefits=item.benefits.map(benefit=>{
+    const limit=map.get(benefit.id),tracked=limit.hasClaims&&benefit.maxCount!==null&&benefit.maxCount!==undefined,usedCount=tracked?limit.usedDays:benefit.usedCount;
+    const remaining=benefit.maxCount===null||benefit.maxCount===undefined?null:benefit.maxCount-num(usedCount);
+    return {...benefit,limit,usedCount,remaining,status:benefit.status==='active'&&remaining!==null&&remaining<=0?'exhausted':benefit.status};
+  });
+  const approvedClaims=own.filter(claim=>['approved','partial'].includes(claim.status));
+  return {...item,benefits,claims:own.map(claim=>({...claim,lines:lines.filter(line=>line.claimId===claim.id).map(line=>({...line,benefitName:names.get(line.benefitId)||'(quyền lợi đã xóa)'}))})),
+    claimTotals:{count:own.length,claimed:approvedClaims.reduce((total,claim)=>total+claim.claimed,0),approved:approvedClaims.reduce((total,claim)=>total+claim.approved,0)}};
+}
+// Đối chiếu một hồ sơ sắp ghi với hạn mức còn lại TRƯỚC hồ sơ này và với giới hạn mỗi lần/ngày/ca của quyền lợi: lệch nghĩa là công ty bảo hiểm duyệt vượt điều khoản hoặc số theo dõi chưa đủ.
+function claimChecks(contract,benefits,data,claims,lines,selfId=null){
+  const others=claims.filter(claim=>claim.id!==selfId),otherIds=new Set(others.map(claim=>claim.id)),before=limits(contract,benefits,others,lines.filter(line=>otherIds.has(line.claimId))),byId=new Map(benefits.map(benefit=>[benefit.id,benefit])),checks=[];
+  const add=(level,textValue)=>checks.push({level,text:textValue}),fmt=value=>Math.round(value).toLocaleString('vi-VN');
+  if((contract.startDate&&data.treatmentDate<contract.startDate)||(contract.endDate&&data.treatmentDate>contract.endDate))add('danger',`Ngày khám ${data.treatmentDate} nằm ngoài hiệu lực hợp đồng (${contract.startDate||'?'} đến ${contract.endDate||'?'}): hồ sơ không tính vào hạn mức của hợp đồng này.`);
+  if(data.approved<data.claimed&&!data.note)add('info','Số được duyệt thấp hơn số yêu cầu: ghi lý do giảm hoặc từ chối vào ghi chú.');
+  for(const line of data.lines){
+    const benefit=byId.get(line.benefitId),entry=before.get(line.benefitId);
+    if(benefit.limitType==='visit'&&benefit.amount&&line.amount>benefit.amount)add('warn',`${benefit.name}: duyệt ${fmt(line.amount)} vượt giới hạn mỗi lần ${fmt(benefit.amount)}.`);
+    if(benefit.limitType==='event'&&benefit.amount&&line.amount>benefit.amount)add('warn',`${benefit.name}: duyệt ${fmt(line.amount)} vượt giới hạn mỗi lần ${fmt(benefit.amount)}.`);
+    if(benefit.limitType==='day'&&benefit.amount&&line.days&&line.amount>benefit.amount*line.days)add('warn',`${benefit.name}: duyệt ${fmt(line.amount)} cho ${line.days} ngày, vượt ${fmt(benefit.amount)}/ngày.`);
+    if(entry&&entry.available!==undefined&&line.amount>entry.available+1)add('warn',`${benefit.name}: duyệt ${fmt(line.amount)} nhưng hạn mức còn lại trước hồ sơ này chỉ ${fmt(entry.available)}${entry.poolRemaining!==undefined&&entry.poolRemaining<(entry.remaining??Infinity)?' (bị giới hạn bởi hạn mức chung)':''}.`);
+    if(entry&&entry.availableDays!==undefined&&line.days&&line.days>entry.availableDays)add('warn',`${benefit.name}: ${line.days} ngày vượt số ngày còn lại ${entry.availableDays}.`);
+  }
+  return checks;
 }
 // Hệ số chi trả cho trẻ em tại thời điểm `today`, kèm ngày hệ số tăng lên lần kế tiếp.
 function childFactor(birth,startDate,today){
@@ -366,4 +440,4 @@ function candidates(transactions,linked,{config,accounts}){
   return result.sort((a,b)=>b.date.localeCompare(a.date));
 }
 
-module.exports={audit,report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};
+module.exports={claimInput,limits,attachClaims,claimChecks,LIMIT_TYPES,CLAIM_STATUSES,audit,report,KINDS,STATUSES,LINK_KINDS,PERIODS,DEFAULTS,BENEFIT_CATEGORIES,CHILD_FACTORS,settings,contractInput,valueInput,benefitInput,childFactor,describeBenefit,coverage,ageAt,monthsBetween,dueDates,mandatoryUntil,matchDues,project,describe,summarize,reconcile,candidates};

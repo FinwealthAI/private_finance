@@ -42,6 +42,11 @@ document.addEventListener('DOMContentLoaded', () => {
     'ins.cover':c=>`Dự báo bằng cách trừ dần khấu trừ hàng tháng khỏi giá trị tài khoản theo sao kê mới nhất: chi phí bảo hiểm rủi ro theo tuổi (bảng minh họa, hiệu chỉnh theo “khấu trừ trong năm” nếu sao kê có) + phí quản lý, rồi cộng lãi giả định mỗi tháng.\nHết giá trị thì hợp đồng mất hiệu lực sau thời gian ân hạn.\nĐỏ khi dưới ${c.ins.coverDangerYears??1} năm, vàng khi dưới ${c.ins.coverWarnYears??3} năm. Chỉ là ước tính, không phải cam kết của công ty bảo hiểm.`,
     'ins.attention':c=>`Nhắc kỳ phí sắp đến hạn (từ ${c.ins.reminderDays?.[0]??30} ngày trước), kỳ đang trong ân hạn, kỳ bắt buộc chưa gán giao dịch, sao kê quá ${c.ins.staleMonths??13} tháng và dự báo sắp hết giá trị tài khoản.`,
     'ins.phase':()=>'Hợp đồng liên kết thường bắt buộc đóng phí vài năm đầu, sau đó đóng linh hoạt: còn giá trị tài khoản là còn bảo vệ.\nGiai đoạn bắt buộc: app nhắc từng kỳ. Giai đoạn linh hoạt: chỉ cảnh báo theo thời gian còn bảo vệ.',
+    'soc.about':()=>'Bảo hiểm xã hội bắt buộc (khu vực doanh nghiệp). Chỉ để xem: app tính từ ngày sinh, giới tính và các mốc mức lương đóng bạn nhập, không đọc hay ghi giao dịch Firefly, không tính vào thu chi, tiết kiệm hay tài sản.\nSố liệu chính thức là của cơ quan BHXH (VssID); đây là ước tính để lên kế hoạch.',
+    'soc.eligible':()=>'Cần cả hai điều kiện: đủ tuổi nghỉ hưu (nam 62, nữ 60 sau lộ trình) và đủ 15 năm đóng BHXH (Luật BHXH 2024, từ 01/07/2025). Đóng chưa đủ 15 năm thì không có lương hưu hằng tháng, trừ khi đóng thêm (kể cả BHXH tự nguyện).\nSố tháng đã đóng tính các tháng đã kết thúc, giả định đóng liên tục từ mốc đầu tiên.',
+    'soc.start':()=>'Nghỉ hưu vào cuối tháng đủ tuổi, lương hưu được hưởng từ ngày đầu tháng liền sau. Nếu lúc đó chưa đủ 15 năm đóng thì ngày hưởng dời đến tháng sau khi đủ số năm.',
+    'soc.pension':()=>'Lương hưu = tỷ lệ hưởng × mức bình quân tiền lương đóng BHXH của toàn bộ thời gian đóng.\nMỗi tháng lương đóng được nhân hệ số trượt giá để quy về giá hôm nay, các tháng sau coi như hệ số 1, nên kết quả là sức mua theo giá hôm nay, không phải số danh nghĩa năm nghỉ hưu. Lương hưu còn được điều chỉnh hằng năm sau khi nghỉ.\nTỷ lệ hưởng (nam): 40% ở 15 năm, 45% ở 20 năm, rồi +2% mỗi năm, tối đa 75% (đạt ở 35 năm). Nữ: 45% ở 15 năm, +2% mỗi năm, tối đa 75% (30 năm). Số tháng lẻ 1–6 tính nửa năm, 7–11 tính một năm.',
+    'soc.contribution':()=>'Mức đóng hằng tháng = mức lương đóng × tỷ lệ theo luật (người lao động 10,5%: BHXH 8%, BHYT 1,5%, BHTN 1%; công ty 21,5%). Lương đóng bị chặn ở trần 20 lần lương cơ sở.\nTổng đã đóng đến nay tính ở tỷ lệ hiện hành cho cả các năm trước nên chỉ là ước tính.',
     'ins.coverage':()=>'Cộng các quyền lợi chính (dấu ★) của những hợp đồng đang hiệu lực, theo từng người và từng nhóm. Quyền lợi của trẻ dưới 4 tuổi bảo hiểm đã nhân hệ số chi trả hiện tại.\nĐây là mức tối thiểu theo hợp đồng (số tiền bảo hiểm), chưa cộng giá trị tài khoản và không gồm quyền lợi đang trong thời gian chờ.',
     'ins.benefits':()=>'Mỗi dòng là một quyền lợi trong hợp đồng: số tiền, cách tính, điều kiện, thời gian chờ và giới hạn số lần.\n“Đã dùng” để theo dõi quyền lợi chỉ chi trả một vài lần (ví dụ tối đa 2 bệnh hiểm nghèo). Thời gian chờ tính từ ngày hiệu lực hợp đồng. Số tiền chỉ để theo dõi, quyết định chi trả thuộc công ty bảo hiểm theo điều khoản hợp đồng.',
     'ins.reconcile':()=>'Số dư tài khoản trong Firefly so với tổng giá vốn ghi sổ của các hợp đồng dùng tài khoản đó. Lệch nghĩa là còn giao dịch chưa gán hoặc số dư đầu kỳ chưa khai.',
@@ -59,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
     'runway.tier2':()=>'Nhóm 2 = Nhóm 1 + tài khoản đầu tư: vàng, ngoại tệ theo giá thị trường; chứng khoán, bất động sản theo số dư.',
     'runway.tier3':()=>'Nhóm 3 = Nhóm 2 + tài sản khác (bảo hiểm, xe…) + cho vay (đã trừ dự phòng khó đòi) − nợ vay.\nĐây là toàn bộ tài sản ròng quy ra số tháng chi tiêu.',
     'runway.chart':c=>`Điểm đặc: số liệu máy chủ đã chụp đúng ngày. Điểm rỗng: ước tính suy ngược từ giao dịch.\nMỗi điểm = tài sản lúc đó ÷ chi sinh hoạt TB ${c.window} tháng kết thúc ở tháng đó.`,
-    'net.chart':()=>'Tài sản ròng cuối mỗi tháng, suy ngược từ số dư hiện tại bằng cách hoàn tác các giao dịch sau mốc đó.',
+    'net.chart':()=>'Tài sản ròng cuối mỗi tháng, suy ngược từ số dư hiện tại bằng cách hoàn tác các giao dịch sau mốc đó. Cột chồng cho thấy từng loại tài sản; nợ và ví đang âm nằm phía dưới mốc 0. Đường đen là tài sản ròng (tổng các cột).',
     'net.composition':()=>'Theo số dư sổ sách trong Firefly. Cho vay hiển thị thuần: đã trừ dự phòng phải thu khó đòi. Ví đang âm không tính là nợ.',
     'debt.total':()=>'Dư nợ vay + dư nợ thẻ tín dụng theo số dư hiện tại.',
     'debt.toAssets':()=>'Tổng nợ phải trả ÷ tổng tài sản (cho vay đã trừ dự phòng khó đòi).',
@@ -734,7 +739,7 @@ document.addEventListener('DOMContentLoaded', () => {
     income:{title:'Thu nhập theo hạng mục',desc:'Xếp hạng theo tổng số tiền đã thu · đã bỏ giao dịch vay/nợ',period:true},
     budget:{title:'Ngân sách',desc:'Theo dõi ngân sách của nhóm (chỉ xem) · thiết lập ở Cài đặt › Ngân sách nhóm'},
     runway:{title:'Số tháng sống được',desc:'Tài sản đủ trang trải bao nhiêu tháng chi phí sinh hoạt',health:true},
-    networth:{title:'Tài sản ròng',desc:'Diễn biến 12 tháng và cơ cấu tài sản hiện tại',health:true},
+    networth:{title:'Tài sản ròng',desc:'Diễn biến theo thời gian và cơ cấu tài sản hiện tại',health:true},
     debt:{title:'Nợ & cho vay',desc:'Chỉ số nợ, các khoản cho vay và đi vay',health:true},
     investments:{title:'Hiệu quả đầu tư',desc:'Lợi suất từng kênh · mua bán và hạch toán ở Tài khoản › Đầu tư',health:true},
     capital:{title:'Góp vốn',desc:'Ai đã góp bao nhiêu vào tài sản chung · theo tháng, theo tài sản và từng khoản',period:true,custom:true},
@@ -760,7 +765,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{renderGroupBreakdown((await api('/group/breakdown')).data)}catch(error){const box=$('#groupBreakdown');box.hidden=false;box.innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`}
   }
   async function loadHomeHealth(){
-    loadCardAlerts();
+    loadUpcoming();
     loadGroupBreakdown();
     try{renderHealthOverview(await ensureHealth());lucide.createIcons()}
     catch(error){$('#healthOverview').innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`}
@@ -887,14 +892,55 @@ document.addEventListener('DOMContentLoaded', () => {
     try{const [result,assets]=await Promise.all([api('/cards'),api('/accounts?type=asset')]);state.cards=result.data;state.assets=assets.data;state.loadedAt.cards=Date.now();renderCards()}
     catch(error){$('#cardsContent').innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`;toast(`Không tải được dữ liệu thẻ tín dụng: ${error.message}`,true)}
   }
-  // Nhắc ở Trang chủ: thẻ còn nợ sao kê và quá hạn hoặc sắp đến hạn.
-  async function loadCardAlerts(){
-    const box=$('#cardAlerts');
+  // ===== Lịch "Sắp tới" ở Trang chủ: thẻ tín dụng, hóa đơn, bảo hiểm, sổ tiết kiệm sắp đến hạn (/api/upcoming) =====
+  const UPCOMING_ICONS={card:'credit-card',bill:'receipt',insurance:'shield-check',savings:'piggy-bank'},UPCOMING_COLLAPSED=6,UPCOMING_RANGES=[7,30,90];
+  state.upcomingDays=(()=>{try{const saved=Number(localStorage.getItem('upcomingDays'));return UPCOMING_RANGES.includes(saved)?saved:30}catch{return 30}})();
+  state.upcoming=null;state.upcomingExpanded=false;
+  let upcomingSeq=0;
+  const upcomingWhen=item=>item.daysLeft<0?`Quá hạn ${-item.daysLeft} ngày`:item.daysLeft===0?'Hôm nay':item.daysLeft===1?'Ngày mai':`Còn ${item.daysLeft} ngày`;
+  async function loadUpcoming(){
+    const box=$('#homeUpcoming');if(!box)return;
+    const seq=++upcomingSeq;
     try{
-      const alerts=(await api('/cards')).data.alerts;box.hidden=!alerts.length;
-      box.innerHTML=alerts.map(item=>`<button type="button" class="card-alert ${item.status}" data-open-cards="1"><i data-lucide="${item.status==='overdue'?'alert-triangle':'credit-card'}"></i><span><b>${esc(item.name)}</b>: ${item.status==='overdue'?`quá hạn ${cardDays(item.days)}, còn ${money(item.remaining)} chưa trả${item.lateInterest?` (lãi trả chậm ước tính ${money(item.lateInterest)})`:''}`:`cần trả ${money(item.remaining)} trước ${formatDay(item.due)} (${item.days?`còn ${cardDays(item.days)}`:'hôm nay'})`}</span><i data-lucide="chevron-right"></i></button>`).join('');lucide.createIcons();
-    }catch{box.hidden=true}
+      const data=(await api(`/upcoming?days=${state.upcomingDays}`)).data;
+      if(seq!==upcomingSeq)return;
+      state.upcoming=data;renderUpcoming();
+    }catch{if(seq===upcomingSeq){state.upcoming=null;box.hidden=true}}
   }
+  function renderUpcoming(){
+    const box=$('#homeUpcoming'),data=state.upcoming;
+    if(!box)return;
+    if(!data){box.hidden=true;return}
+    const {items,summary,errors}=data,shown=state.upcomingExpanded?items:items.slice(0,UPCOMING_COLLAPSED);
+    const summaryText=[summary.out>0?`Phải trả <b>${money(summary.out)}</b>${summary.estimated?' (gồm số ước tính)':''}`:'',summary.in>0?`Sắp về <b>${money(summary.in)}</b>`:'',summary.overdue?`<span class="neg">${summary.overdue} khoản quá hạn</span>`:''].filter(Boolean).join(' · ');
+    const rows=shown.map(item=>{
+      const detail=[item.detail,...(item.parts||[]).map(part=>`${part.label} ${money(part.amount)}`)].filter(Boolean).join(' · ');
+      const sign=item.direction==='in'?'+':item.direction==='out'?'−':'';
+      return `<button type="button" class="upcoming-item ${item.status} ${item.direction}" data-upcoming-target="${esc(item.target.page)}" data-upcoming-id="${esc(item.target.id??'')}">`
+        +`<span class="upcoming-date"><b>${esc(item.date.slice(8))}</b><small>Th${Number(item.date.slice(5,7))}</small></span>`
+        +`<span class="upcoming-icon ${esc(item.kind)}"><i data-lucide="${UPCOMING_ICONS[item.kind]||'calendar-days'}"></i></span>`
+        +`<span class="upcoming-main"><b><span class="upcoming-name">${esc(item.title)}</span>${item.who?`<em class="upcoming-who">${esc(item.who)}</em>`:''}</b><small>${esc(detail)}</small></span>`
+        +`<span class="upcoming-side">${item.amount===null||item.amount===undefined?'':`<strong class="${item.direction==='in'?'pos':''}">${sign}${money(item.amount)}</strong>`}<em class="upcoming-when ${item.status}">${upcomingWhen(item)}${item.estimated&&item.amount?' · ước tính':''}</em></span>`
+        +`</button>`;
+    }).join('');
+    const more=items.length>UPCOMING_COLLAPSED?`<button type="button" class="upcoming-more" data-upcoming-more="1">${state.upcomingExpanded?'Thu gọn':`Xem thêm ${items.length-UPCOMING_COLLAPSED} khoản`}</button>`:'';
+    const note=errors.length?`<p class="health-note">Chưa đọc được: ${errors.map(esc).join(', ')}. Các mục này có thể thiếu trong danh sách.</p>`:'';
+    box.innerHTML=`<div class="upcoming-head"><div class="upcoming-title"><h3>Sắp tới</h3><span class="upcoming-summary">${summaryText||`${data.days} ngày tới`}</span></div>`
+      +`<div class="chart-filter" role="group" aria-label="Khoảng thời gian">${UPCOMING_RANGES.map(days=>`<button type="button" class="chart-btn${days===data.days?' active':''}" data-upcoming-days="${days}">${days} ngày</button>`).join('')}</div></div>`
+      +(items.length?`<div class="upcoming-list">${rows}</div>${more}`:`<div class="upcoming-empty"><i data-lucide="check"></i>Không có khoản nào đến hạn trong ${data.days} ngày tới.</div>`)+note;
+    box.hidden=false;lucide.createIcons();
+  }
+  $('#homeUpcoming').addEventListener('click',event=>{
+    const range=event.target.closest('[data-upcoming-days]');
+    if(range){state.upcomingDays=Number(range.dataset.upcomingDays);try{localStorage.setItem('upcomingDays',String(state.upcomingDays))}catch{}state.upcomingExpanded=false;return loadUpcoming()}
+    if(event.target.closest('[data-upcoming-more]')){state.upcomingExpanded=!state.upcomingExpanded;renderUpcoming();return}
+    const row=event.target.closest('[data-upcoming-target]');if(!row)return;
+    const page=row.dataset.upcomingTarget,id=row.dataset.upcomingId;
+    if(page==='cards')openCardsTab();
+    else if(page==='bills')$('#nav-bills').click();
+    else if(page==='insurance')id?openInsuranceContract(id):openInsuranceTab();
+    else if(page==='savings'){$('#nav-wallet').click();$('.w-tab[data-wtarget="savings"]').click()}
+  });
   // --- Thiết lập thẻ ---
   const cardRuleRow=(rule,points)=>`<div class="card-rule"><input type="text" class="form-input" data-rule="name" placeholder="Tên, ví dụ: Trực tuyến nước ngoài" value="${esc(rule.name||'')}" maxlength="40"><input type="text" class="form-input" data-rule="categories" placeholder="Hạng mục (ngăn cách bằng dấu phẩy)" value="${esc((rule.categories||[]).join(', '))}"><input type="text" class="form-input" data-rule="keywords" placeholder="Từ khóa trong diễn giải, ví dụ: shopee, grab" value="${esc((rule.keywords||[]).join(', '))}"><input type="number" class="form-input" data-rule="rate" min="0" step="any" placeholder="${points?'Điểm':'% hoàn'}" value="${rule.rate??''}"><input type="number" class="form-input" data-rule="cap" min="0" step="any" placeholder="Tối đa/kỳ" value="${rule.cap||''}"><button type="button" class="invest-row-del" data-rule-remove title="Xóa quy tắc"><i data-lucide="trash-2"></i></button></div>`;
   function syncCardRewardFields(){
@@ -1013,7 +1059,6 @@ document.addEventListener('DOMContentLoaded', () => {
     openCardAction(action,card,button.dataset.kind);
   }
   $('#cardsContent').addEventListener('click',handleCardClick);
-  $('#cardAlerts').addEventListener('click',event=>{if(event.target.closest('[data-open-cards]'))openCardsTab()});
   $('#refreshCards').addEventListener('click',async()=>{const button=$('#refreshCards');button.disabled=true;try{await api('/refresh',{method:'POST'});invalidateLoaded();await loadCards()}catch(error){toast(error.message,true)}finally{button.disabled=false}});
   $('#openAddCard').addEventListener('click',()=>{if(state.cards)openCardSetup('create');else loadCards().then(()=>openCardSetup('create'))});
   $('#closeCardSetup').addEventListener('click',closeCardSetup);$('#cancelCardSetup').addEventListener('click',closeCardSetup);$('#saveCardSetup').addEventListener('click',saveCardSetup);
@@ -1074,14 +1119,59 @@ document.addEventListener('DOMContentLoaded', () => {
       {type:'line',label:`Mốc ${flow.target}%`,data:rows.map(()=>flow.target),borderColor:'#f59e0b',borderDash:[6,4],borderWidth:2,pointRadius:0,order:1}
     ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'top'},tooltip:{callbacks:{label:context=>context.dataset.type==='line'?context.dataset.label:`Tỷ lệ tiết kiệm: ${rateText(rows[context.dataIndex].rate)} · ròng ${signedMoney(rows[context.dataIndex].net)}`}}},scales:{x:{grid:{display:false}},y:{min:-100,max:100,ticks:{callback:value=>`${value}%`}}}}});
   }
+  // Tài sản ròng theo thời gian: cột chồng theo loại tài sản (nợ và ví âm nằm dưới mốc 0) và đường tài sản ròng; chọn 12/24 tháng hoặc toàn bộ lịch sử.
+  const NET_PARTS=[['cash','Tiền mặt & ngân hàng','#2563eb'],['savings','Tiết kiệm','#0ea5e9'],['securities','Chứng khoán','#7c3aed'],['gold','Vàng','#f59e0b'],['forex','Ngoại tệ','#14b8a6'],['realEstate','Bất động sản','#84cc16'],['fixed','Tài sản khác','#94a3b8'],['earmarked','Quỹ có mục đích riêng','#ec4899'],['receivables','Cho vay (phải thu)','#f97316'],['debt','Nợ & ví âm','#ef4444']];
+  const NET_RANGES=[[12,'12 tháng'],[24,'24 tháng'],[0,'Tất cả']];
+  state.netWorthRange=(()=>{try{const raw=localStorage.getItem('netWorthRange'),saved=Number(raw);return raw!==null&&NET_RANGES.some(([months])=>months===saved)?saved:12}catch{return 12}})();
+  const NET_MODES=[['total','Đường tổng'],['parts','Theo loại tài sản']];
+  state.netWorthMode=(()=>{try{const saved=localStorage.getItem('netWorthMode');return NET_MODES.some(([mode])=>mode===saved)?saved:'total'}catch{return 'total'}})();
+  const axisMoney=value=>Math.abs(value)>=1e9?`${(value/1e9).toLocaleString('vi-VN',{maximumFractionDigits:2})} tỷ`:`${Math.round(value/1e6).toLocaleString('vi-VN')} tr`;
+  function netWorthStats(points,yearAgoDate){
+    const now=points.at(-1),lastMonth=points.length>1?points.at(-2):null,yearAgo=points.find(point=>point.date===yearAgoDate)||null,peak=points.reduce((best,point)=>point.value>best.value?point:best,points[0]);
+    const change=(before,label)=>{
+      if(!before)return investMetric(label,'—','Chưa đủ lịch sử');
+      const diff=now.value-before.value;
+      return investMetric(label,`<span class="${diff<0?'neg':'pos'}">${signedMoney(diff)}</span>`,`${before.value>0?`${diff>=0?'+':'−'}${pctText(Math.abs(diff)/before.value)} · `:''}từ ${money(before.value)}`);
+    };
+    return [change(lastMonth,'Từ cuối tháng trước'),change(yearAgo,'Từ 12 tháng trước'),
+      yearAgo?investMetric('Bình quân mỗi tháng',`<span class="${now.value<yearAgo.value?'neg':'pos'}">${signedMoney((now.value-yearAgo.value)/12)}</span>`,'Trong 12 tháng qua'):investMetric('Bình quân mỗi tháng','—','Chưa đủ lịch sử'),
+      investMetric('Mức cao nhất',money(peak.value),peak===now?'Đang ở mức cao nhất':`Cuối ${monthLabel(peak.date.slice(0,7))}`)].join('');
+  }
   function renderNetWorth(health){
-    const net=health.netWorth,total=net.composition.reduce((sum,item)=>sum+item.value,0);
+    const net=health.netWorth,total=net.composition.reduce((sum,item)=>sum+item.value,0),all=net.history.points,limit=state.netWorthRange;
+    const points=limit?all.slice(-(limit+1)):all;
     $('#healthNetWorth').textContent=money(net.current);
+    $('#healthNetWorthStats').innerHTML=netWorthStats(all,net.series[0].date);
+    $('#netWorthRange').innerHTML=NET_RANGES.map(([months,label])=>`<button type="button" class="chart-btn${months===limit?' active':''}" data-net-range="${months}">${label}</button>`).join('');
+    $('#netWorthMode').innerHTML=NET_MODES.map(([mode,label])=>`<button type="button" class="chart-btn${mode===state.netWorthMode?' active':''}" data-net-mode="${mode}">${label}</button>`).join('');
+    $('#healthNetWorthSub').textContent=state.netWorthMode==='parts'?'Cuối mỗi tháng, chia theo loại tài sản':'Cuối mỗi tháng';
+    $('#healthNetWorthNote').textContent=`Lịch sử có dữ liệu từ ${monthLabel(all[0].date.slice(0,7))}${limit&&all.length>points.length?`, đang hiển thị ${points.length-1} tháng gần nhất`:''}. Các mốc cuối tháng suy ngược từ số dư hiện tại; vàng, ngoại tệ, chứng khoán tính theo số dư sổ sách (giá vốn), chưa theo giá thị trường. Điểm cuối là hôm nay.`;
     $('#healthComposition').innerHTML=net.composition.map(item=>`<div class="health-composition-row"><span>${esc(item.label)}</span><div class="health-bar thin"><span style="width:${total?item.value/total*100:0}%"></span></div><strong>${money(item.value)}</strong><em>${pctText(total?item.value/total:null)}</em></div>`).join('')+(net.overdrawn.length?`<p class="health-note">Ví đang âm: ${net.overdrawn.map(item=>`${esc(item.name)} −${money(item.amount)}`).join(', ')}. Có trong tài sản ròng nhưng không tính là nợ.</p>`:'')+(health.debt.allowance>0?`<p class="health-note">Cho vay đã trừ dự phòng phải thu khó đòi ${money(health.debt.allowance)}.</p>`:'')+`<p class="health-note">Nợ phải trả ${money(health.debt.total)} đã trừ trong tài sản ròng · xem <a href="#reports-debt" data-report-link="debt" class="card-link">Nợ &amp; cho vay</a>.</p>`;
     if(typeof Chart==='undefined')return;
     state.healthCharts.netWorth?.destroy();
-    state.healthCharts.netWorth=new Chart($('#healthNetWorthChart'),{type:'line',data:{labels:net.series.map((point,index)=>index===net.series.length-1?'Hôm nay':monthLabel(point.date.slice(0,7))),datasets:[{label:'Tài sản ròng',data:net.series.map(point=>point.value),borderColor:'#4f46e5',backgroundColor:'rgba(79,70,229,.12)',fill:true,tension:.25,pointRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:context=>money(context.raw)}}},scales:{x:{grid:{display:false}},y:{ticks:{callback:value=>`${(value/1e9).toLocaleString('vi-VN',{maximumFractionDigits:2})} tỷ`}}}}});
+    const labels=points.map((point,index)=>index===points.length-1?'Hôm nay':monthLabel(point.date.slice(0,7)));
+    const tooltipChange=context=>{const before=context.dataIndex>0?points[context.dataIndex-1].value:null;return before===null?'':`Thay đổi so với kỳ trước: ${signedMoney(points[context.dataIndex].value-before)}`};
+    if(state.netWorthMode==='total'){
+      state.healthCharts.netWorth=new Chart($('#healthNetWorthChart'),{type:'line',data:{labels,datasets:[{label:'Tài sản ròng',data:points.map(point=>point.value),borderColor:'#4f46e5',backgroundColor:'rgba(79,70,229,.12)',fill:true,tension:.25,borderWidth:2,pointRadius:points.length>40?0:3,pointHoverRadius:5}]},
+        options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:context=>money(context.raw),afterLabel:tooltipChange}}},scales:{x:{grid:{display:false}},y:{beginAtZero:false,ticks:{callback:axisMoney}}}}});
+      return;
+    }
+    const bars=NET_PARTS.filter(([key])=>points.some(point=>point.parts[key]!==0)).map(([key,label,color])=>({type:'bar',label,data:points.map(point=>point.parts[key]),backgroundColor:color,stack:'assets',order:2,borderWidth:0}));
+    const line={type:'line',label:'Tài sản ròng',data:points.map(point=>point.value),borderColor:'#111827',backgroundColor:'#111827',borderWidth:2,pointRadius:points.length>40?0:3,pointHoverRadius:4,tension:.2,order:1};
+    state.healthCharts.netWorth=new Chart($('#healthNetWorthChart'),{data:{labels,datasets:[...bars,line]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,usePointStyle:false}},tooltip:{filter:item=>item.raw!==0,callbacks:{label:context=>`${context.dataset.label}: ${money(context.raw)}`}}},
+      scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:axisMoney}}}}});
   }
+  $('#netWorthRange').addEventListener('click',event=>{
+    const button=event.target.closest('[data-net-range]');if(!button||!state.health)return;
+    state.netWorthRange=Number(button.dataset.netRange);try{localStorage.setItem('netWorthRange',String(state.netWorthRange))}catch{}
+    renderNetWorth(state.health);
+  });
+  $('#netWorthMode').addEventListener('click',event=>{
+    const button=event.target.closest('[data-net-mode]');if(!button||!state.health)return;
+    state.netWorthMode=button.dataset.netMode;try{localStorage.setItem('netWorthMode',state.netWorthMode)}catch{}
+    renderNetWorth(state.health);
+  });
   // Đầu tab Nợ & cho vay: chỉ số nợ tổng hợp; danh sách từng khoản vay nằm ở tab "Còn nợ" bên dưới nên ở đây chỉ nêu thẻ tín dụng.
   function renderDebtSummary(health){
     const debt=health.debt,limitClass=debt.serviceRatio===null?'':debt.serviceRatio*100>=debt.danger?'neg':debt.serviceRatio*100>=debt.warn?'warn':'pos',cards=debt.rows.filter(item=>item.kind==='card'),loans=debt.rows.filter(item=>item.kind!=='card');
@@ -1628,7 +1718,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#closeInvestCash').addEventListener('click',closeCashModal);$('#cancelInvestCash').addEventListener('click',closeCashModal);$('#confirmInvestCash').addEventListener('click',confirmCash);
   $('#closePnlModal').addEventListener('click',closePnlModal);$('#cancelPnl').addEventListener('click',closePnlModal);$('#confirmPnl').addEventListener('click',confirmPnl);
   // ===== Bảo hiểm: hợp đồng, kỳ phí, giá trị tài khoản và thời gian còn bảo vệ. Dữ liệu nằm trong wallet-ui.db; giao dịch Firefly chỉ được gán vào hợp đồng, không bị sửa. =====
-  const insKindText={life:'Nhân thọ',health:'Sức khỏe',other:'Khác'},insIconName={life:'shield-check',health:'heart',other:'umbrella'};
+  const insKindText={life:'Nhân thọ',health:'Sức khỏe',vehicle:'Xe',other:'Khác'},insIconName={life:'shield-check',health:'heart',vehicle:'car',other:'umbrella'};
   const insPhaseText={mandatory:'Đang trong giai đoạn đóng phí bắt buộc',flexible:'Đóng phí linh hoạt',regular:'Đóng phí định kỳ',renewal:'Tái tục hằng năm',none:'Không có kỳ phí cố định',inactive:'Không còn hiệu lực'};
   const insPeriodText={year:'năm',half:'nửa năm',quarter:'quý',month:'tháng'},insStatusText={active:'Đang hiệu lực',lapsed:'Mất hiệu lực',ended:'Đã kết thúc'};
   const insLinkKindText={premium:'Phí định kỳ',topup:'Đóng thêm',withdraw:'Rút về',fee:'Ghi chi phí từ tài khoản bảo hiểm',mirror:'Bản sao (không tính)'},insLevelText={danger:'Gấp',warn:'Chú ý',info:'Lưu ý',ok:'Khớp'};
@@ -1636,12 +1726,23 @@ document.addEventListener('DOMContentLoaded', () => {
   const insChip=(level,text)=>`<span class="ins-chip ${level}">${esc(text)}</span>`;
   const insYears=value=>`${numberText(Math.round(value*10)/10,1)} năm`;
   const insContract=id=>state.insurance?.contracts.find(item=>String(item.id)===String(id));
+  // Loại chỉ lưu trữ (cấu hình insurance.storageOnlyKinds): hiện thông tin, không tính vào tổng hợp, tài sản và báo cáo.
+  const insStorageOnly=item=>Boolean(item&&(state.insurance?.settings?.storageOnlyKinds||[]).includes(item.kind));
+  const insStorageHidden=new Set(['Năm hợp đồng hiện tại','Giai đoạn','Phí','Ân hạn','Số tiền bảo hiểm','Hồ sơ ghi sổ','Tài khoản Firefly','Kỳ phí tiếp theo','Tái tục tiếp theo']);
+  const insDaysTo=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/864e5);
+  function insStorageChips(item){
+    const chips=[insChip('muted','Chỉ lưu trữ · không tính vào báo cáo')];
+    if(item.status!=='active')chips.push(insChip('muted',insStatusText[item.status]));
+    else if(item.endDate){const left=insDaysTo(state.insurance.asOf,item.endDate);chips.push(left<0?insChip('danger',`Đã hết hạn ${formatDay(item.endDate)}`):insChip(left<=60?'warn':'ok',`Hiệu lực đến ${formatDay(item.endDate)} · còn ${left} ngày`))}
+    return chips.join('');
+  }
   const insProfileName=id=>state.insurance?.profiles.find(item=>item.id===id)?.name||'—';
   const insAddDays=(value,count)=>{const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+count);return date.toISOString().slice(0,10)};
   const isInsuranceTab=()=>$('#page-wallet').classList.contains('active')&&$('#wc-insurance').classList.contains('active');
   const insMetric=(label,html,note,key)=>`<div class="report-metric"><span>${label}${key?` ${tip(key)}`:''}</span><strong>${html}</strong><small>${note}</small></div>`;
   const insPremiumText=item=>insPeriodText[item.premiumPeriod]&&item.premiumAmount>0?`${money(item.premiumAmount)}/${insPeriodText[item.premiumPeriod]}`:item.premiumPeriod==='single'&&item.premiumAmount>0?`${money(item.premiumAmount)} một lần`:'—';
   function insChips(item){
+    if(insStorageOnly(item))return insStorageChips(item);
     const cfg=state.insurance.settings,chips=[];
     if(item.status!=='active')return insChip('muted',insStatusText[item.status]);
     if(item.due?.state==='grace')chips.push(insChip('danger',`Quá hạn · còn ${item.due.lapseIn} ngày ân hạn`));
@@ -1654,28 +1755,151 @@ document.addEventListener('DOMContentLoaded', () => {
     return chips.join('');
   }
   function insCard(item){
-    const stats=[['Số tiền bảo hiểm',item.sumAssured?money(item.sumAssured):'—'],['Phí mỗi kỳ',insPremiumText(item)],['Đã đóng',money(item.paid)],...(item.kind==='life'?[['Số dư hiện tại',item.latestValue?money(item.latestValue.value):'chưa có sao kê'],['Chi phí đã bị trừ',item.fees!==null?`${money(item.fees)}${item.feeShare!==null?` (${Math.round(item.feeShare*100)}%)`:''}`:'—']]:[['Năm hợp đồng',item.policyYear?`Năm ${item.policyYear}`:'—']])];
+    const stats=insStorageOnly(item)?[['Bên mua',esc(item.policyholder||'—')],['Công ty bảo hiểm',esc(item.insurer||'—')],['Hiệu lực',`${formatDay(item.startDate)} → ${formatDay(item.endDate)}`],['Quyền lợi đã lưu',`${item.benefits.length} mục`]]:[['Số tiền bảo hiểm',item.sumAssured?money(item.sumAssured):'—'],['Phí mỗi kỳ',insPremiumText(item)],['Đã đóng',money(item.paid)],...(item.kind==='life'?[['Số dư hiện tại',item.latestValue?money(item.latestValue.value):'chưa có sao kê'],['Chi phí đã bị trừ',item.fees!==null?`${money(item.fees)}${item.feeShare!==null?` (${Math.round(item.feeShare*100)}%)`:''}`:'—']]:[['Năm hợp đồng',item.policyYear?`Năm ${item.policyYear}`:'—']])];
     return `<div class="invest-card compact" role="button" tabindex="0" data-ins-action="open" data-id="${item.id}"><div class="invest-card-head"><span class="invest-icon ins-${item.kind}"><i data-lucide="${insIconName[item.kind]}"></i></span><div class="invest-card-title"><b>${esc(item.name)}</b><small>${esc([item.insurer,item.policyNo].filter(Boolean).join(' · ')||insKindText[item.kind])}</small>${item.coInsured?.length?`<small>Bảo vệ thêm: ${esc(item.coInsured.join(', '))}</small>`:''}</div><i class="invest-chevron" data-lucide="chevron-right"></i></div><div class="ins-chips">${insChips(item)}</div><div class="invest-mini-stats">${stats.map(([name,html])=>`<div><span>${name}</span><b>${html}</b></div>`).join('')}</div></div>`;
   }
   function renderInsurance(){
     const data=state.insurance;if(!data)return;
-    const summary=data.summary,paidWithStatement=data.report?.totals.paidWithStatement||0;
-    $('#insuranceSummary').innerHTML=[
-      insMetric('Phí 12 tháng tới',money(summary.planned12),'Kỳ phí bắt buộc hoặc tái tục chưa đóng','ins.planned'),
-      insMetric('Tổng tiền đã đóng',money(summary.paid),`12 tháng qua: ${money(summary.last12)}`,'ins.last12'),
-      insMetric('Số dư các hợp đồng',summary.withStatement?money(summary.value):'—',`${summary.withStatement}/${summary.activeCount} hợp đồng có sao kê · chỉ để theo dõi, không tính vào tài sản`,'ins.value'),
-      insMetric('Chi phí công ty đã trừ',summary.withStatement?money(summary.fees):'—',summary.withStatement&&paidWithStatement?`${Math.round(summary.fees/paidWithStatement*100)}% số tiền đã đóng · xem Báo cáo › Chi phí bảo hiểm`:'Cần sao kê giá trị','ins.fees')
-    ].join('');
-    $('#insuranceAttention').innerHTML=summary.attention.length?`<div class="invest-suggest ins-attention"><h3>Cần chú ý</h3>${summary.attention.map(item=>`<div>${insChip(item.level,insLevelText[item.level])}<span><b>${esc(insContract(item.contractId)?.name||'')}</b> · ${esc(item.text)}</span><button type="button" class="health-link-btn" data-ins-action="open" data-id="${item.contractId}"><i data-lucide="arrow-right"></i> Mở</button></div>`).join('')}</div>`:'';
-    $('#insuranceCoverage').innerHTML=insScopeNote(data)+insCoverageHtml(data);
-    $('#insuranceGroups').innerHTML=data.contracts.length?data.people.map(person=>{
-      const list=data.contracts.filter(item=>item.insured===person),planned=list.reduce((total,item)=>total+item.planned12,0);
-      return `<section class="health-section"><div class="health-section-head"><h2>${esc(person)}</h2><p>${list.length} hợp đồng · phí 12 tháng tới ${money(planned)}</p></div><div class="invest-list">${list.map(insCard).join('')}</div></section>`;
-    }).join(''):'<div class="api-empty">Chưa có hợp đồng bảo hiểm. Bấm “Thêm hợp đồng” để bắt đầu.</div>';
+    $('#insuranceSummary').innerHTML='';
+    $('#insuranceScope').innerHTML=insScopeNote(data);
+    renderInsuranceGroups();
     const rows=data.reconciliation.map(entry=>`<div><span>${esc(insProfileName(entry.profileId))} · tài khoản “${esc(entry.name||`#${entry.accountId}`)}”: số dư ${entry.balance===null?'không đọc được':money(entry.balance)}, tổng giá vốn các hợp đồng ${money(entry.booked)}</span>${entry.diff===null?insChip('muted','Không đối chiếu được'):entry.diff===0?insChip('ok','Khớp'):insChip('warn',`Chênh ${signedMoney(entry.diff)}`)}</div>`);
     $('#insuranceReconcile').innerHTML=rows.length||data.warnings.length?`<section class="health-section"><div class="health-section-head"><h2>Đối chiếu với tài khoản Firefly ${tip('ins.reconcile')}</h2></div><div class="ins-reconcile">${rows.join('')}${data.warnings.map(text=>`<p class="health-note">${esc(text)}</p>`).join('')}</div></section>`:'';
     lucide.createIcons();renderInsuranceDetail();
   }
+  // ===== Gom nhóm theo loại bảo hiểm: mỗi nhóm thu gọn được, nhóm nào chưa có thì không hiện. Trạng thái thu gọn nhớ trong trình duyệt. =====
+  const INS_GROUPS=[
+    {key:'life',title:'Nhóm bảo hiểm nhân thọ',icon:'shield-check'},
+    {key:'social',title:'Nhóm bảo hiểm xã hội',icon:'landmark'},
+    {key:'health',title:'Nhóm bảo hiểm sức khỏe',icon:'heart'},
+    {key:'vehicle',title:'Nhóm bảo hiểm xe',icon:'car'},
+    {key:'other',title:'Nhóm bảo hiểm khác',icon:'umbrella'}
+  ];
+  const INS_CLOSED_KEY='finwealth.insGroupsClosed';
+  function insGroupsClosed(){
+    if(!state.insGroupsClosed){let saved=[];try{saved=JSON.parse(localStorage.getItem(INS_CLOSED_KEY)||'[]')}catch{}state.insGroupsClosed=new Set(Array.isArray(saved)?saved:[])}
+    return state.insGroupsClosed;
+  }
+  function insGroupHtml(group,subtitle,body){
+    return `<details class="ins-group" data-ins-group="${group.key}" ${insGroupsClosed().has(group.key)?'':'open'}><summary class="ins-group-head"><span class="invest-icon ins-${group.key}"><i data-lucide="${group.icon}"></i></span><span class="ins-group-title"><b>${group.title}</b><small>${subtitle}</small></span><i class="ins-group-chevron" data-lucide="chevron-down"></i></summary><div class="ins-group-body">${body}</div></details>`;
+  }
+  // "Cần chú ý" của các hợp đồng trong một nhóm: chỉ liệt kê hợp đồng thuộc nhóm đó.
+  const insAttentionHtml=entries=>entries.length?`<div class="invest-suggest ins-attention"><h3>Cần chú ý</h3>${entries.map(item=>`<div>${insChip(item.level,insLevelText[item.level])}<span><b>${esc(insContract(item.contractId)?.name||'')}</b> · ${esc(item.text)}</span><button type="button" class="health-link-btn" data-ins-action="open" data-id="${item.contractId}"><i data-lucide="arrow-right"></i> Mở</button></div>`).join('')}</div>`:'';
+  // Bốn ô tổng hợp (phí sắp tới, đã đóng, số dư, chi phí công ty trừ) của các hợp đồng tính vào báo cáo; nằm trong nhóm đầu tiên có hợp đồng loại đó.
+  function insSummaryHtml(data){
+    const summary=data.summary,paidWithStatement=data.report?.totals.paidWithStatement||0;
+    return `<div class="report-metric-grid">${[
+      insMetric('Phí 12 tháng tới',money(summary.planned12),'Kỳ phí bắt buộc hoặc tái tục chưa đóng','ins.planned'),
+      insMetric('Tổng tiền đã đóng',money(summary.paid),`12 tháng qua: ${money(summary.last12)}`,'ins.last12'),
+      insMetric('Số dư các hợp đồng',summary.withStatement?money(summary.value):'—',`${summary.withStatement}/${summary.activeCount} hợp đồng có sao kê · chỉ để theo dõi, không tính vào tài sản`,'ins.value'),
+      insMetric('Chi phí công ty đã trừ',summary.withStatement?money(summary.fees):'—',summary.withStatement&&paidWithStatement?`${Math.round(summary.fees/paidWithStatement*100)}% số tiền đã đóng · xem Báo cáo › Chi phí bảo hiểm`:'Cần sao kê giá trị','ins.fees')
+    ].join('')}</div>`;
+  }
+  function renderInsuranceGroups(){
+    const box=$('#insuranceGroups'),data=state.insurance;if(!box||!data)return;
+    const social=state.social&&state.social.available!==false?state.social:null;
+    // Bảng "Mức bảo vệ theo người" tổng hợp các hợp đồng tính vào báo cáo: đặt trong nhóm đầu tiên có hợp đồng loại đó (thường là nhân thọ).
+    const coverageHost=INS_GROUPS.find(group=>group.key!=='social'&&data.contracts.some(item=>item.kind===group.key&&!insStorageOnly(item)))?.key;
+    const html=INS_GROUPS.map(group=>{
+      if(group.key==='social'){
+        if(!social)return '';
+        return insGroupHtml(group,`${social.people.length} người tham gia · ước tính hưu trí, chỉ để xem`,`<div class="invest-list">${social.people.map(socCardHtml).join('')}</div>`);
+      }
+      const list=data.contracts.filter(item=>item.kind===group.key);
+      if(!list.length)return '';
+      const storage=list.every(insStorageOnly),planned=list.reduce((total,item)=>total+item.planned12,0),people=[...new Set(list.map(item=>item.insured))];
+      const ownIds=new Set(list.map(item=>item.id)),attention=insAttentionHtml(data.summary.attention.filter(entry=>ownIds.has(entry.contractId))),coverage=group.key===coverageHost?insCoverageHtml(data):'';
+      const body=(group.key===coverageHost?insSummaryHtml(data):'')+attention+coverage+people.map(person=>{
+        const own=list.filter(item=>item.insured===person),ownPlanned=own.reduce((total,item)=>total+item.planned12,0);
+        return `<section class="health-section"><div class="health-section-head"><h2>${esc(person)}</h2><p>${own.length} hợp đồng · ${storage?'chỉ lưu trữ':`phí 12 tháng tới ${money(ownPlanned)}`}</p></div><div class="invest-list">${own.map(insCard).join('')}</div></section>`;
+      }).join('');
+      return insGroupHtml(group,`${list.length} hợp đồng · ${storage?'chỉ lưu trữ, không tính vào tài sản và báo cáo':`phí 12 tháng tới ${money(planned)}`}`,body);
+    }).filter(Boolean).join('');
+    box.innerHTML=html||'<div class="api-empty">Chưa có hợp đồng bảo hiểm. Bấm “Thêm hợp đồng” để bắt đầu.</div>';
+    lucide.createIcons();
+  }
+  // ===== Bảo hiểm xã hội (mục trong tab Bảo hiểm): chỉ để xem, tính ở server (social.js), nhập lương đóng điều chỉnh ngay tại mục. =====
+  const socSpan=span=>span.totalMonths<=0?'0 tháng':[span.years?`${span.years} năm`:'',span.months?`${span.months} tháng`:''].filter(Boolean).join(' ');
+  const socMonthText=value=>value?`${value.slice(5,7)}/${value.slice(0,4)}`:'—';
+  const socSexText={male:'Nam',female:'Nữ'};
+  const socPct=value=>numberText(Math.round(value*1000)/10,1);
+  const socForbidden=()=>document.body.classList.contains('not-owner');
+  // Chỉ xem: người không phải chủ hoặc đang xem hồ sơ gộp (ghi phải ở hồ sơ cụ thể).
+  const socReadOnly=()=>socForbidden()||Boolean(state.social?.group);
+  function socPersonForm(person){
+    return `<form class="soc-form" data-soc-form="person"><div class="soc-form-fields"><label>Ngày sinh<input type="date" class="form-input" id="socBirth" value="${esc(person?.birth||'')}" required></label><label>Giới tính<select class="form-input" id="socSex"><option value="male" ${person?.sex==='male'?'selected':''}>Nam (nghỉ hưu 62 tuổi)</option><option value="female" ${person?.sex==='female'?'selected':''}>Nữ (nghỉ hưu 60 tuổi)</option></select></label></div><button type="submit" class="health-link-btn"><i data-lucide="check"></i> Lưu thông tin</button></form>`;
+  }
+  function socSalaryForm(){
+    const next=new Date();next.setMonth(next.getMonth()+1);const suggested=`${next.getFullYear()}-${padDatePart(next.getMonth()+1)}`;
+    return `<form class="soc-form" data-soc-form="salary"><div class="soc-form-fields"><label>Áp dụng từ tháng<input type="month" class="form-input" id="socMonth" value="${suggested}" required></label><label>Mức lương đóng BHXH mới (đ/tháng)<input type="number" class="form-input" id="socSalary" min="1" step="1" inputmode="numeric" placeholder="Ví dụ 25000000" required></label><label>Ghi chú<input type="text" class="form-input" id="socNote" maxlength="120" placeholder="Không bắt buộc" autocomplete="off"></label></div><button type="submit" class="health-link-btn"><i data-lucide="plus"></i> Thêm lương điều chỉnh</button></form>`;
+  }
+  function socHtml(data){
+    const head=`<div class="invest-detail-head"><button type="button" class="health-link-btn" data-ins-action="back"><i data-lucide="arrow-left"></i> Tất cả bảo hiểm</button></div><div class="invest-detail-title"><span class="invest-icon ins-social"><i data-lucide="landmark"></i></span><div><h2>Bảo hiểm xã hội bắt buộc${state.social?.group?` · ${esc(data.profileName)}`:''} ${tip('soc.about')}</h2><small>BHXH bắt buộc · ước tính</small></div><div class="ins-chips">${socChip(data)}</div></div><p class="health-note soc-intro">Chỉ để xem: không đọc hay ghi giao dịch Firefly, không tính vào thu chi, tiết kiệm hay tài sản.</p>`;
+    if(!data.configured){
+      if(socReadOnly())return `<div class="soc-detail">${head}<div class="api-empty">Hồ sơ này chưa thiết lập BHXH.</div></div>`;
+      return `<div class="soc-detail">${head}${data.needs==='person'?`<p class="health-note">Hồ sơ này chưa thiết lập BHXH. Nhập ngày sinh và giới tính để tính tuổi nghỉ hưu, rồi nhập các mốc mức lương đóng.</p>${socPersonForm(null)}`:`<p class="health-note">Chưa có mốc mức lương đóng nào. Nhập tháng bắt đầu đóng và mức lương đóng đầu tiên; mỗi lần đổi lương đóng thì thêm một mốc.</p>${socSalaryForm()}`}</div>`;
+    }
+    const cond=data.conditions,pension=data.pension,contribution=data.contribution,params=data.params,paid=data.paid;
+    const ok=cond.eligible;
+    const lack=[!cond.age.ok?`tuổi (còn ${socSpan(cond.age.remaining)})`:'',!cond.years.ok?`số năm đóng (còn ${socSpan({years:Math.floor(cond.years.missingMonths/12),months:cond.years.missingMonths%12,totalMonths:cond.years.missingMonths})})`:''].filter(Boolean);
+    const tiles=[
+      insMetric('Đủ điều kiện hưởng lương hưu chưa',ok?'Đã đủ':'Chưa đủ',ok?'Đủ tuổi và đủ số năm đóng':`Còn thiếu ${lack.join(' và ')}`,'soc.eligible'),
+      insMetric('Ngày bắt đầu hưởng',pension.eligibleNow?'Đã đến hạn':formatDay(pension.startDate),pension.eligibleNow?'Có thể làm thủ tục hưởng':`Còn ${socSpan(pension.until)} · nghỉ hưu cuối tháng ${socMonthText(pension.retireMonth)}`,'soc.start'),
+      insMetric('Lương hưu dự kiến / tháng',pension.monthly===null?'Chưa đủ điều kiện':money(pension.monthly),pension.monthly===null?esc(pension.reason||''):`Theo giá hôm nay · ${socPct(pension.rate)}% × bình quân ${money(pension.average)}`,'soc.pension'),
+      insMetric('Bạn đóng mỗi tháng',money(contribution.employee.total),`Công ty đóng thêm ${money(contribution.employer.total)} · lương đóng ${money(contribution.base)}`,'soc.contribution')
+    ].join('');
+    const yearsPct=Math.min(100,Math.round(paid.totalMonths/(params.minYears*12)*100));
+    const conditions=`<div class="soc-conditions">
+      <div class="soc-cond"><div class="soc-cond-head">${insChip(cond.age.ok?'ok':'warn',cond.age.ok?'Đã đủ tuổi':'Chưa đủ tuổi')}<b>Tuổi nghỉ hưu ${cond.age.required} (${socSexText[data.person.sex]})</b></div><p>Hiện ${cond.age.current.years} tuổi ${cond.age.current.months} tháng · đủ ${cond.age.required} tuổi vào ngày ${formatDay(cond.age.reachDay)}${cond.age.ok?'':` (còn ${socSpan(cond.age.remaining)})`}</p></div>
+      <div class="soc-cond"><div class="soc-cond-head">${insChip(cond.years.ok?'ok':'warn',cond.years.ok?'Đã đủ năm đóng':'Chưa đủ năm đóng')}<b>Tối thiểu ${cond.years.required} năm đóng</b></div><div class="soc-bar" role="img" aria-label="${yearsPct}% số năm tối thiểu"><i style="width:${yearsPct}%"></i></div><p>Đã đóng ${socSpan(paid)} (${paid.totalMonths} tháng) từ ${socMonthText(paid.firstMonth)}${cond.years.ok?'':` · đủ ${cond.years.required} năm vào tháng ${socMonthText(cond.years.reachMonth)}`}</p></div>
+    </div>`;
+    const detail=`<dl class="soc-facts">
+      <div><dt>Thời gian đóng đến lúc nghỉ hưu</dt><dd>${socSpan(pension.contributionYears)}${pension.countedYears!==pension.contributionYears.totalMonths/12?` · tính ${pension.countedYears} năm`:''}</dd></div>
+      <div><dt>Tỷ lệ hưởng</dt><dd>${pension.rate===null?'—':`${socPct(pension.rate)}%`}<small>${pension.rate!==null&&pension.rate>=pension.maxRate?`tối đa, đạt khi đóng đủ ${pension.yearsForMax} năm`:`tối đa ${Math.round(pension.maxRate*100)}% khi đóng đủ ${pension.yearsForMax} năm`}</small></dd></div>
+      <div><dt>Bình quân lương đóng (đã trượt giá)</dt><dd>${money(pension.average)}</dd></div>
+      <div><dt>Lương hưu mỗi tháng</dt><dd><b>${pension.monthly===null?'—':money(pension.monthly)}</b><small>theo giá hôm nay</small></dd></div>
+    </dl>`;
+    const side=(title,part,total)=>`<div class="soc-pay"><h4>${title} <span>${socPct(part.rate)}%</span></h4>${part.items.map(item=>`<div><span>${esc(item.label)} <small>${socPct(item.rate)}%</small></span><b>${money(item.amount)}</b></div>`).join('')}<div class="soc-pay-total"><span>Mỗi tháng</span><b>${money(part.total)}</b></div><div class="soc-pay-total"><span>Đã đóng đến nay (ước tính)</span><b>${money(total)}</b></div></div>`;
+    const pays=`<div class="soc-pays">${side('Người lao động (bạn)',contribution.employee,paid.employee)}${side('Công ty',contribution.employer,paid.employer)}</div>${contribution.capped?`<p class="health-note">Lương đóng ${money(contribution.salary)} vượt trần ${money(contribution.cap)}; chỉ tính trên phần trần.</p>`:''}`;
+    const stateChip={current:insChip('ok','Đang áp dụng'),future:insChip('info','Dự kiến'),past:''};
+    const history=[...data.salaries].reverse().map(row=>`<div class="soc-row"><span class="soc-row-main"><b>${socMonthText(row.fromMonth)}${row.toMonth?` → ${socMonthText(row.toMonth)}`:' trở đi'}</b>${row.note?`<small>${esc(row.note)}</small>`:''}</span><span class="soc-row-salary">${money(row.salary)}<small>bạn đóng ${money(row.employee)}/tháng</small></span><span class="soc-row-state">${stateChip[row.state]}</span><button type="button" class="soc-del" data-soc-action="del-salary" data-id="${row.id}" title="Xóa mốc này" aria-label="Xóa mốc lương đóng"><i data-lucide="x"></i></button></div>`).join('');
+    const auto=contribution.auto,autoText=auto.futureAdjusted?'Các tháng sau cùng dùng mức lương đóng ở mốc gần nhất ở trên.':`Từ nay đến hết ${socMonthText(pension.retireMonth)} không có lương điều chỉnh nên app tự tính mức đóng theo luật trên mức lương gần nhất <b>${money(auto.salary)}</b> (từ ${socMonthText(auto.fromMonth)}).`;
+    const notes=[...data.notes,'Giả định đóng liên tục, không gián đoạn, từ mốc đầu tiên đến tháng đủ tuổi nghỉ hưu.',params.adjustNote].filter(Boolean);
+    const edit=socReadOnly()?'':`<div class="soc-edit"><h3>Nhập lương đóng điều chỉnh</h3>${socSalaryForm()}<details class="soc-person"><summary>Thông tin người đóng: ${formatDay(data.person.birth)} · ${socSexText[data.person.sex]}</summary>${socPersonForm(data.person)}</details></div>`;
+    return `<div class="soc-detail">${head}<div class="report-metric-grid" id="socSummary">${tiles}</div>${conditions}${detail}<h3 class="soc-h3">Mức đóng hằng tháng theo luật ${tip('soc.contribution')}</h3>${pays}<h3 class="soc-h3">Lịch sử mức lương đóng</h3><div class="soc-list">${history}</div><p class="health-note">${autoText}</p>${edit}<details class="soc-sources"><summary>Cơ sở tính và lưu ý (kiểm tra luật lần cuối ${formatDay(params.checkedAt)})</summary><ul>${notes.map(text=>`<li>${esc(text)}</li>`).join('')}${params.sources.map(text=>`<li class="muted">${esc(text)}</li>`).join('')}</ul></details></div>`;
+  }
+  const socChip=data=>!data.configured?insChip('muted','Chưa thiết lập'):data.conditions.eligible?insChip('ok','Đã đủ điều kiện hưởng'):insChip('warn','Chưa đủ điều kiện hưởng');
+  // Một ô chung trong danh sách bảo hiểm: số chính; bấm vào mở trang chi tiết (socHtml).
+  function socCardHtml(data){
+    const stats=data.configured?[['Lương hưu dự kiến / tháng',data.pension.monthly===null?'—':money(data.pension.monthly)],['Bắt đầu hưởng',data.pension.eligibleNow?'Đã đến hạn':formatDay(data.pension.startDate)],['Đã đóng',socSpan(data.paid)],['Bạn đóng mỗi tháng',money(data.contribution.employee.total)]]:[];
+    const who=state.social?.group?`${data.profileName} · `:'';
+    const sub=data.configured?`${who}${socSexText[data.person.sex]} · sinh ${formatDay(data.person.birth)} · nghỉ hưu ${data.conditions.age.required} tuổi`:(socReadOnly()?'Hồ sơ này chưa thiết lập BHXH':'Bấm để nhập ngày sinh và mức lương đóng');
+    return `<div class="invest-card compact" role="button" tabindex="0" data-soc-action="open" data-soc-id="${esc(data.profileId)}"><div class="invest-card-head"><span class="invest-icon ins-social"><i data-lucide="landmark"></i></span><div class="invest-card-title"><b>Bảo hiểm xã hội bắt buộc</b><small>${esc(sub)}</small></div><i class="invest-chevron" data-lucide="chevron-right"></i></div><div class="ins-chips">${socChip(data)}</div>${stats.length?`<div class="invest-mini-stats">${stats.map(([name,html])=>`<div><span>${name}</span><b>${html}</b></div>`).join('')}</div>`:''}</div>`;
+  }
+  // Trang chi tiết BHXH có mã 'social-<id hồ sơ>'; trả về id hồ sơ hoặc null.
+  const socDetailKey=()=>String(state.insuranceDetailId||'').startsWith('social-')?String(state.insuranceDetailId).slice(7):null;
+  function renderSocial(){
+    renderInsuranceGroups();
+    if(socDetailKey()!==null)renderInsuranceDetail();
+  }
+  async function socialRequest(path,options){
+    try{const result=await api(`/social-insurance${path}`,options);state.social=result.data;renderSocial();return true}
+    catch(error){toast(error.message,true);return false}
+  }
+  $('#wc-insurance').addEventListener('submit',async event=>{
+    const form=event.target.closest('[data-soc-form]');if(!form)return;event.preventDefault();
+    const button=form.querySelector('button[type="submit"]');button.disabled=true;
+    try{
+      if(form.dataset.socForm==='person'){if(await socialRequest('/person',{method:'PUT',body:JSON.stringify({birth:$('#socBirth').value,sex:$('#socSex').value})}))toast('Đã lưu thông tin BHXH.')}
+      else if(await socialRequest('/salaries',{method:'POST',body:JSON.stringify({fromMonth:$('#socMonth').value,salary:$('#socSalary').value,note:$('#socNote').value.trim()})}))toast('Đã lưu mức lương đóng.');
+    }finally{const stillThere=document.body.contains(button);if(stillThere)button.disabled=false}
+  });
+  $('#wc-insurance').addEventListener('click',async event=>{
+    const open=event.target.closest('[data-soc-action="open"]');if(open){showInsuranceDetail(`social-${open.dataset.socId}`);return}
+    const target=event.target.closest('[data-soc-action="del-salary"]');if(!target)return;
+    if(!confirm('Xóa mốc lương đóng này? Các tháng sau đó sẽ dùng mốc trước đó.'))return;
+    if(await socialRequest(`/salaries/${target.dataset.id}`,{method:'DELETE'}))toast('Đã xóa mốc lương đóng.');
+  });
   // Mỗi hợp đồng do một hồ sơ quản lý: tab và báo cáo chỉ hiện hợp đồng của hồ sơ đang xem.
   const insScopeNote=data=>data.group?`<p class="health-note ins-scope">Đang xem tất cả hợp đồng của <b>${esc(data.group.name)}</b> (${data.group.members.map(esc).join(', ')}). Chọn một hồ sơ cụ thể để thêm hoặc sửa hợp đồng.</p>`:`<p class="health-note ins-scope">Hợp đồng đang quản lý ở hồ sơ <b>${esc(data.profiles.find(item=>item.id===data.currentProfileId)?.name||'')}</b>.${data.otherProfiles?.length?` ${data.otherProfiles.map(item=>`Hồ sơ ${esc(item.name)} còn ${item.count} hợp đồng`).join('; ')} (đổi hồ sơ ở góc trên để xem).`:''}</p>`;
   // Mức bảo vệ theo người, cộng từ các quyền lợi chính của mọi hợp đồng đang hiệu lực.
@@ -1686,10 +1910,41 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<section class="health-section"><div class="health-section-head"><h2>Mức bảo vệ theo người ${tip('ins.coverage')}</h2><p>Cộng các quyền lợi chính (★) của hợp đồng đang hiệu lực. “—” là người này chưa có quyền lợi chính nhóm đó trong hợp đồng nào.</p></div><div class="health-table-wrap ins-coverage"><table class="invest-table"><thead><tr><th>Người được bảo hiểm</th>${cats.map(cat=>`<th class="num-col">${insBenefitCategoryText[cat]}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
   const insBenefitChip=benefit=>benefit.status==='waiting'?insChip('warn',`Chờ đến ${formatDay(benefit.waitEnd)}`):benefit.status==='expired'?insChip('muted','Hết hiệu lực'):benefit.status==='exhausted'?insChip('muted','Hết lượt'):benefit.status==='inactive'?insChip('muted','Hợp đồng không hiệu lực'):insChip('ok','Đang bảo vệ');
+  // Hạn mức còn lại từ hồ sơ bồi thường (server tính trong insurance.js: limits). Chỉ hiện dòng nhỏ ở quyền lợi đã có hồ sơ; bảng tổng ở insLimitsSection.
+  function insLimitText(benefit){
+    const limit=benefit.limit;if(!limit||!limit.hasClaims)return '';
+    const parts=[];
+    if(limit.limit!==undefined)parts.push(`đã dùng ${money(limit.usedAmount)}, còn ${money(limit.remaining)}${limit.available!==undefined&&limit.available<limit.remaining?` (thực tế còn ${money(limit.available)} vì hạn mức chung)`:''}`);
+    else if(limit.usedAmount>0)parts.push(`đã được duyệt ${money(limit.usedAmount)}`);
+    if(limit.maxDays!==undefined)parts.push(`${limit.usedDays}/${limit.maxDays} ngày`);
+    return parts.length?`<small class="ins-limit">${parts.join(' · ')}</small>`:'';
+  }
+  function insLimitsSection(item){
+    const rows=item.benefits.filter(benefit=>benefit.limit&&(benefit.limit.limit!==undefined||benefit.limit.maxDays!==undefined));
+    if(!rows.length)return '';
+    const ordered=[...rows.filter(benefit=>benefit.limit.pooled),...rows.filter(benefit=>!benefit.limit.pooled)];
+    const row=benefit=>{
+      const limit=benefit.limit;let cells;
+      if(limit.limit!==undefined){const pct=limit.limit>0?Math.min(100,Math.round(limit.usedAmount/limit.limit*100)):0;cells=`<div class="ins-limit-main"><span>${money(limit.usedAmount)} / ${money(limit.limit)}</span><div class="soc-bar" role="img" aria-label="${pct}% hạn mức đã dùng"><i style="width:${pct}%"></i></div></div><b class="${limit.remaining<=0?'neg':''}">còn ${money(limit.remaining)}</b>`}
+      else cells='<div class="ins-limit-main"></div><b></b>';
+      const days=limit.maxDays!==undefined?`<small>${limit.usedDays}/${limit.maxDays} ngày${limit.availableDays!==undefined&&limit.availableDays<limit.remainingDays?` · thực tế còn ${limit.availableDays} ngày`:''}</small>`:'';
+      const real=limit.limit!==undefined&&limit.available!==undefined&&limit.available<limit.remaining?`<small>Thực tế còn dùng được ${money(limit.available)} do hạn mức chung</small>`:'';
+      return `<div class="ins-limit-row${limit.pooled?' pool':''}"><span class="ins-limit-name"><b>${esc(benefit.name)}</b>${days}${real}</span>${cells}</div>`;
+    };
+    return `<section class="invest-detail-section"><h3>Hạn mức còn lại trong năm hợp đồng <small>tính từ các hồ sơ bồi thường đã ghi, chỉ hồ sơ được duyệt và ngày khám trong hiệu lực</small></h3><div class="ins-limits">${ordered.map(row).join('')}</div></section>`;
+  }
+  const insClaimStatusChip=status=>({approved:insChip('ok','Được duyệt'),partial:insChip('warn','Duyệt một phần'),rejected:insChip('danger','Từ chối'),pending:insChip('muted','Đang chờ')})[status]||'';
+  function insClaimsSection(item,showEmpty){
+    const claims=item.claims||[];
+    if(!claims.length&&!showEmpty)return '';
+    const rows=claims.map(claim=>`<div class="ins-claim"><div class="ins-claim-head"><b>${formatDay(claim.treatmentDate)}${claim.endDate&&claim.endDate!==claim.treatmentDate?` → ${formatDay(claim.endDate)}`:''}</b>${insClaimStatusChip(claim.status)}<span class="ins-claim-place">${esc(claim.facility||'')}</span><button type="button" class="soc-del" data-ins-action="claim-del" data-id="${claim.id}" title="Xóa hồ sơ" aria-label="Xóa hồ sơ bồi thường"><i data-lucide="x"></i></button></div>${claim.diagnosis?`<p>${esc(claim.diagnosis)}</p>`:''}<div class="ins-claim-amounts"><span>Yêu cầu <b>${money(claim.claimed)}</b></span><span>Được duyệt <b>${money(claim.approved)}</b></span>${claim.claimed>claim.approved?`<span>Không được duyệt <b>${money(claim.claimed-claim.approved)}</b></span>`:''}${claim.claimNo?`<span>Số hồ sơ ${esc(claim.claimNo)}</span>`:''}${claim.approvedDate?`<span>Duyệt ${formatDay(claim.approvedDate)}</span>`:''}</div>${claim.lines.length?`<ul class="ins-claim-lines">${claim.lines.map(line=>`<li>${esc(line.benefitName)}: <b>${money(line.amount)}</b>${line.days?` · ${line.days} ngày`:''}</li>`).join('')}</ul>`:''}${claim.note?`<small>${esc(claim.note)}</small>`:''}</div>`).join('');
+    const totals=item.claimTotals;
+    return `<section class="invest-detail-section"><h3>Hồ sơ bồi thường <small>${totals.count} hồ sơ · được duyệt ${money(totals.approved)}</small></h3>${rows||'<div class="api-empty">Chưa có hồ sơ bồi thường. Gửi thông báo duyệt bồi thường cho Claude, skill insurance-claim-tracker sẽ ghi vào đây và tính hạn mức còn lại.</div>'}</section>`;
+  }
   function insBenefitAmount(benefit){
     if(benefit.amount===null||benefit.amount===undefined)return `<span class="muted">theo điều khoản</span>${benefit.basis?`<small>${esc(benefit.basis)}</small>`:''}`;
     const child=benefit.child&&benefit.child.factor<1?`<small>gốc ${money(benefit.amount)} × ${Math.round(benefit.child.factor*100)}% (dưới 4 tuổi bảo hiểm)${benefit.child.nextDate?` · lên ${Math.round(benefit.child.nextFactor*100)}% từ ${formatDay(benefit.child.nextDate)}`:''}</small>`:'';
-    return `<b>${money(benefit.amountNow)}</b>${child}${benefit.basis?`<small>${esc(benefit.basis)}</small>`:''}`;
+    return `<b>${money(benefit.amountNow)}</b>${child}${benefit.basis?`<small>${esc(benefit.basis)}</small>`:''}${insLimitText(benefit)}`;
   }
   // Bảng quyền lợi của một hợp đồng, nhóm theo sản phẩm.
   function insBenefitsSection(item){
@@ -1778,7 +2033,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<section class="invest-detail-section"><h3>Đối chiếu sao kê với hợp đồng <small>công ty bảo hiểm có thực hiện đúng điều khoản không</small></h3>${body}</section>`;
   }
   function insDetailHtml(item,data){
-    const life=item.kind==='life',today=data.asOf,gap=item.valueGap;
+    const life=item.kind==='life',storage=insStorageOnly(item),today=data.asOf,gap=item.valueGap;
     const coverText=item.cover?(item.cover.years===null?'Đến hết hợp đồng':insYears(item.cover.years)):'—',coverNote=item.cover?(item.cover.years===null?'Giá trị tài khoản đủ trừ phí (ước tính)':`đến khoảng ${formatDay(item.cover.lapseDate)} · lãi giả định ${item.assumedRate??3}%${item.projectionAssumesPremiums?' · đã tính các kỳ phí bắt buộc còn lại':''}`):life?'Cần sao kê giá trị tài khoản':'Chỉ tính cho hợp đồng có tài khoản giá trị';
     const dueText=item.due?formatDay(item.due.date):'—',dueNote=item.due?(item.due.state==='grace'?`Quá hạn, còn ${item.due.lapseIn} ngày ân hạn`:`Còn ${item.due.daysLeft} ngày`):item.phase==='flexible'?'Đóng linh hoạt, không có kỳ bắt buộc':item.status!=='active'?insStatusText[item.status]:'Không có kỳ phí cố định';
     const metrics=[
@@ -1787,16 +2042,28 @@ document.addEventListener('DOMContentLoaded', () => {
       insMetric('Chi phí đã bị trừ',item.fees!==null?money(item.fees):'—',item.fees!==null?`${item.feeShare!==null?`${Math.round(item.feeShare*100)}% tiền đóng`:''}${item.feePerYear?` · khoảng ${money(item.feePerYear)}/năm`:''}`:'Cần sao kê giá trị','ins.fees'),
       insMetric('Còn bảo vệ',coverText,coverNote,'ins.cover')
     ].join('');
-    const actions=`<div class="invest-actions"><button type="button" class="btn-save" data-ins-action="link" data-id="${item.id}"><i data-lucide="link"></i> Gán giao dịch</button>${life?`<button type="button" class="btn-save-outline" data-ins-action="value" data-id="${item.id}"><i data-lucide="file-text"></i> Cập nhật giá trị</button>`:''}<button type="button" class="health-link-btn" data-ins-action="edit" data-id="${item.id}"><i data-lucide="pencil"></i> Sửa hợp đồng</button><button type="button" class="health-link-btn ins-danger" data-ins-action="delete" data-id="${item.id}"><i data-lucide="trash-2"></i> Xóa hợp đồng</button></div>`;
+    const storageMetrics=[
+      insMetric('Hiệu lực',`${formatDay(item.startDate)} → ${formatDay(item.endDate)}`,item.endDate&&item.status==='active'?(insDaysTo(today,item.endDate)<0?'Đã hết hạn':`Còn ${insDaysTo(today,item.endDate)} ngày`):insStatusText[item.status]),
+      insMetric('Bên mua',esc(item.policyholder||'—'),esc(item.insurer||'')),
+      insMetric('Quyền lợi đã lưu',`${item.benefits.length} mục`,esc(item.insured)),
+      insMetric('Đã được bồi thường',money(item.claimTotals.approved),`${item.claimTotals.count} hồ sơ · chỉ lưu trữ, không vào báo cáo`)
+    ].join('');
+    const actions=`<div class="invest-actions">${storage?'':`<button type="button" class="btn-save" data-ins-action="link" data-id="${item.id}"><i data-lucide="link"></i> Gán giao dịch</button>`}${life?`<button type="button" class="btn-save-outline" data-ins-action="value" data-id="${item.id}"><i data-lucide="file-text"></i> Cập nhật giá trị</button>`:''}<button type="button" class="health-link-btn" data-ins-action="edit" data-id="${item.id}"><i data-lucide="pencil"></i> Sửa hợp đồng</button><button type="button" class="health-link-btn ins-danger" data-ins-action="delete" data-id="${item.id}"><i data-lucide="trash-2"></i> Xóa hợp đồng</button></div>`;
     const alerts=item.attention.length?`<div class="ins-alerts">${item.attention.map(entry=>`<div>${insChip(entry.level,insLevelText[entry.level])}<span>${esc(entry.text)}</span></div>`).join('')}</div>`:'';
     const ledgerAccount=item.accountId?(item.profileId===data.currentProfileId?state.assets.find(asset=>String(asset.id)===item.accountId)?.name:null)||`#${item.accountId}`:'—';
     const info=[['Bên mua',item.policyholder||'—'],['Người được bảo hiểm',`${item.insured}${item.insuredBirth?` · sinh ${formatDay(item.insuredBirth)}`:''}`],['Người thụ hưởng',item.beneficiary||'—'],['Hiệu lực',formatDay(item.startDate)],['Hết hạn',formatDay(item.endDate)],['Năm hợp đồng hiện tại',item.policyYear?`Năm ${item.policyYear}`:'—'],['Giai đoạn',`${insPhaseText[item.phase]}${item.mandatoryUntil?` (bắt buộc đến ${formatDay(item.mandatoryUntil)})`:''}`],['Phí',insPremiumText(item)],['Ân hạn',item.graceDays?`${item.graceDays} ngày`:'—'],['Số tiền bảo hiểm',item.sumAssured?money(item.sumAssured):'—'],['Hồ sơ ghi sổ',insProfileName(item.profileId)],['Tài khoản Firefly',ledgerAccount],[item.phase==='renewal'?'Tái tục tiếp theo':'Kỳ phí tiếp theo',`${dueText} · ${dueNote}`]];
     const statements=item.statements.length?`<div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Ngày sao kê</th><th class="num-col">Giá trị tài khoản</th><th class="num-col">Khấu trừ trong năm</th><th class="num-col">Lãi ghi có</th><th>Ghi chú</th><th></th></tr></thead><tbody>${item.statements.map(row=>`<tr><td>${formatDay(row.asOf)}</td><td class="num-col">${money(row.value)}</td><td class="num-col">${row.chargesYear===null?'—':money(row.chargesYear)}</td><td class="num-col">${row.creditedYear===null?'—':money(row.creditedYear)}</td><td>${esc(row.note)}</td><td class="num-col"><button type="button" class="invest-row-del" data-ins-action="del-value" data-value="${row.id}" title="Xóa sao kê này"><i data-lucide="trash-2"></i></button></td></tr>`).join('')}</tbody></table></div>`:'<div class="api-empty">Chưa có sao kê. Lấy giá trị tài khoản hợp đồng trên website hoặc app của công ty bảo hiểm rồi bấm “Cập nhật giá trị”.</div>';
     const text=(value,label)=>value?`<section class="invest-detail-section"><h3>${label}</h3><p class="ins-text">${esc(value)}</p></section>`:'';
-    return `<div class="invest-detail-head"><button type="button" class="health-link-btn" data-ins-action="back"><i data-lucide="arrow-left"></i> Tất cả hợp đồng bảo hiểm</button></div><div class="invest-detail-title"><span class="invest-icon ins-${item.kind}"><i data-lucide="${insIconName[item.kind]}"></i></span><div><h2>${esc(item.name)}</h2><small>${esc([insKindText[item.kind],item.insurer,item.policyNo].filter(Boolean).join(' · '))}</small></div><div class="ins-chips">${insChips(item)}</div></div>${alerts}<div class="report-metric-grid">${metrics}</div>${actions}<section class="invest-detail-section"><h3>Thông tin hợp đồng</h3><dl class="ins-info">${info.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>${insScheduleSection(item,data)}${insBenefitsSection(item)}${life?`<section class="invest-detail-section"><h3>Giá trị tài khoản theo sao kê</h3>${statements}</section>${insAuditSection(item)}<section class="invest-detail-section" id="insProjection"><h3>Dự báo thời gian còn bảo vệ ${tip('ins.cover')}</h3>${insProjectionHtml(item)}</section>`:''}${text(item.benefitsText,'Quyền lợi chính')}${text(item.notes,'Ghi chú')}`;
+    return `<div class="invest-detail-head"><button type="button" class="health-link-btn" data-ins-action="back"><i data-lucide="arrow-left"></i> Tất cả hợp đồng bảo hiểm</button></div><div class="invest-detail-title"><span class="invest-icon ins-${item.kind}"><i data-lucide="${insIconName[item.kind]}"></i></span><div><h2>${esc(item.name)}</h2><small>${esc([insKindText[item.kind],item.insurer,item.policyNo].filter(Boolean).join(' · '))}</small></div><div class="ins-chips">${insChips(item)}</div></div>${alerts}<div class="report-metric-grid">${storage?storageMetrics:metrics}</div>${actions}${insLimitsSection(item)}${insClaimsSection(item,storage)}<section class="invest-detail-section"><h3>Thông tin hợp đồng</h3><dl class="ins-info">${info.filter(([label])=>!storage||!insStorageHidden.has(label)).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>${storage?'':insScheduleSection(item,data)}${insBenefitsSection(item)}${life?`<section class="invest-detail-section"><h3>Giá trị tài khoản theo sao kê</h3>${statements}</section>${insAuditSection(item)}<section class="invest-detail-section" id="insProjection"><h3>Dự báo thời gian còn bảo vệ ${tip('ins.cover')}</h3>${insProjectionHtml(item)}</section>`:''}${text(item.benefitsText,'Quyền lợi chính')}${text(item.notes,'Ghi chú')}`;
   }
   function renderInsuranceDetail(){
-    const data=state.insurance,box=$('#insuranceDetail'),item=state.insuranceDetailId&&data?insContract(state.insuranceDetailId):null;
+    const data=state.insurance,box=$('#insuranceDetail');
+    if(socDetailKey()!==null&&data){
+      const person=state.social?.available!==false?state.social?.people.find(entry=>entry.profileId===socDetailKey()):null;
+      if(person){$('#insuranceContent').hidden=true;box.hidden=false;box.innerHTML=socHtml(person);lucide.createIcons();return}
+      showInsuranceList();return;
+    }
+    const item=state.insuranceDetailId&&data?insContract(state.insuranceDetailId):null;
     if(!item){if(state.insuranceDetailId&&data){showInsuranceList();return}box.hidden=true;$('#insuranceContent').hidden=false;return}
     $('#insuranceContent').hidden=true;box.hidden=false;box.innerHTML=insDetailHtml(item,data);lucide.createIcons();
   }
@@ -1804,7 +2071,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function showInsuranceList(){state.insuranceDetailId=null;$('#insuranceDetail').hidden=true;$('#insuranceContent').hidden=false;history.replaceState(null,'','#insurance');renderInsuranceDetail()}
   function openInsuranceTab(){$('#nav-wallet').click();$('.w-tab[data-wtarget="insurance"]').click()}
   async function loadInsurance(){
-    try{const [result,assets]=await Promise.all([api('/insurance'),api('/accounts?type=asset')]);state.insurance=result.data;state.assets=assets.data;state.insProjection={};state.loadedAt.insurance=Date.now();renderInsurance()}
+    try{const [result,assets,social]=await Promise.all([api('/insurance'),api('/accounts?type=asset'),api('/social-insurance').catch(()=>null)]);state.insurance=result.data;state.assets=assets.data;state.social=social?.data||null;state.insProjection={};state.loadedAt.insurance=Date.now();renderInsurance()}
     catch(error){$('#insuranceSummary').innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`;toast(`Không tải được dữ liệu bảo hiểm: ${error.message}`,true)}
   }
   // Dự báo thử với lãi suất và số tiền đóng thêm mỗi năm do người dùng nhập.
@@ -1915,6 +2182,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(action==='benefit-edit')return openInsuranceBenefitModal(target.dataset.contract,target.dataset.id);
     try{
       if(action==='benefit-use'){const benefit=insContract(state.insuranceDetailId)?.benefits.find(entry=>String(entry.id)===String(target.dataset.id));if(!benefit)return;if(benefit.usedCount>=benefit.maxCount){toast('Quyền lợi này đã dùng hết số lần tối đa.',true);return}if(!confirm(`Ghi nhận đã dùng thêm 1 lần quyền lợi “${benefit.name}”? (${benefit.usedCount} → ${benefit.usedCount+1}/${benefit.maxCount})`))return;await api(`/insurance/benefits/${benefit.id}`,{method:'PUT',body:JSON.stringify({usedCount:benefit.usedCount+1})});toast('Đã ghi nhận.')}
+      else if(action==='claim-del'){if(!confirm('Xóa hồ sơ bồi thường này? Hạn mức còn lại sẽ được tính lại.'))return;await api(`/insurance/claims/${target.dataset.id}`,{method:'DELETE'});toast('Đã xóa hồ sơ bồi thường.')}
       else if(action==='benefit-del'){if(!confirm('Xóa quyền lợi này khỏi bảng?'))return;await api(`/insurance/benefits/${target.dataset.id}`,{method:'DELETE'});toast('Đã xóa quyền lợi.')}
       else
       if(action==='delete'){const item=insContract(id);if(!confirm(`Xóa hợp đồng “${item?.name||''}”? Các sao kê và giao dịch đã gán cũng bị xóa khỏi app (giao dịch trong Firefly không bị ảnh hưởng).`))return;await api(`/insurance/contracts/${id}`,{method:'DELETE'});toast('Đã xóa hợp đồng.');state.insuranceDetailId=null;history.replaceState(null,'','#insurance')}
@@ -1925,9 +2193,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(error){toast(error.message,true)}
   }
   $('#wc-insurance').addEventListener('click',insuranceAction);
-  $('#wc-insurance').addEventListener('toggle',event=>{const box=event.target;if(box.matches?.('.ins-links-detail')){state.insLinksOpen=state.insLinksOpen||{};state.insLinksOpen[box.dataset.id]=box.open}},true);
+  $('#wc-insurance').addEventListener('toggle',event=>{
+    const box=event.target;
+    if(box.matches?.('.ins-links-detail')){state.insLinksOpen=state.insLinksOpen||{};state.insLinksOpen[box.dataset.id]=box.open}
+    if(box.matches?.('.ins-group')){const closed=insGroupsClosed();if(box.open)closed.delete(box.dataset.insGroup);else closed.add(box.dataset.insGroup);try{localStorage.setItem(INS_CLOSED_KEY,JSON.stringify([...closed]))}catch{}}
+  },true);
   $('#insuranceReport').addEventListener('click',event=>{const row=event.target.closest('[data-ins-report-open]');if(row)openInsuranceContract(row.dataset.insReportOpen)});
-  $('#wc-insurance').addEventListener('keydown',event=>{const card=event.target.closest('[data-ins-action="open"]');if(card&&card===event.target&&(event.key==='Enter'||event.key===' ')){event.preventDefault();showInsuranceDetail(card.dataset.id)}});
+  $('#wc-insurance').addEventListener('keydown',event=>{const social=event.target.closest('[data-soc-action="open"]');if(social&&social===event.target&&(event.key==='Enter'||event.key===' ')){event.preventDefault();showInsuranceDetail(`social-${social.dataset.socId}`);return}const card=event.target.closest('[data-ins-action="open"]');if(card&&card===event.target&&(event.key==='Enter'||event.key===' ')){event.preventDefault();showInsuranceDetail(card.dataset.id)}});
   $('#refreshInsurance').addEventListener('click',async()=>{const button=$('#refreshInsurance');button.disabled=true;try{await api('/refresh',{method:'POST'});invalidateLoaded();await loadInsurance()}catch(error){toast(error.message,true)}finally{button.disabled=false}});
   $('#openAddInsurance').addEventListener('click',async()=>{if(!state.insurance)await loadInsurance();openInsuranceModal()});
   $('#insKind').addEventListener('change',syncInsuranceForm);
@@ -2034,7 +2306,7 @@ document.addEventListener('DOMContentLoaded', () => {
     catch(e){toast(e.message,true)} finally{button.disabled=false}
   }
 
-  $$('[data-page]').forEach(n=>n.addEventListener('click',e=>{e.preventDefault();$$('.page').forEach(p=>p.classList.remove('active'));$$('[data-page]').forEach(x=>x.classList.remove('active'));$(`#page-${n.dataset.page}`)?.classList.add('active');$$(`[data-page="${n.dataset.page}"]`).forEach(x=>x.classList.add('active'));history.replaceState(null,'',`#${n.dataset.page}`);if(state.booted&&n.dataset.page!=='reports')load()}));
+  $$('[data-page]').forEach(n=>n.addEventListener('click',e=>{e.preventDefault();$$('.page').forEach(p=>p.classList.remove('active'));$$('[data-page]').forEach(x=>x.classList.remove('active'));$(`#page-${n.dataset.page}`)?.classList.add('active');$$(`[data-page="${n.dataset.page}"]`).forEach(x=>x.classList.add('active'));history.replaceState(null,'',`#${n.dataset.page}`);if(n.dataset.page==='advisor')showAdvisor();else if(state.booted&&n.dataset.page!=='reports')load()}));
   $$('.w-select').forEach(wrapper=>wrapper.addEventListener('click',event=>{if(event.target.closest('select'))return;const select=wrapper.querySelector('select');if(!select||select.disabled)return;event.preventDefault();try{if(typeof select.showPicker==='function')select.showPicker();else{select.focus();select.click()}}catch{select.focus()}}));
   $('#collapseBtn').addEventListener('click',()=>$('#sidebar').classList.toggle('collapsed'));
   // Điện thoại: thanh bên là ngăn kéo mở bằng nút ☰; chọn một mục (trừ "Báo cáo", còn phải chọn loại) hoặc chạm lớp phủ thì đóng.
@@ -2058,7 +2330,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const openProfileModal=profile=>{state.editingProfileId=profile?.id||null;$('#profileModalTitle').textContent=profile?'Chỉnh sửa kết nối Firefly':'Thêm kết nối Firefly';$('#profileName').value=profile?.name||'';$('#profileContributor').value=profile?.contributor||'';$('#profileCommon').checked=Boolean(profile?.common);$('#profileToken').value='';$('#profileToken').placeholder=profile?'Để trống nếu không thay đổi token':'Dán token mới từ Firefly';$('#profileTokenHint').textContent=profile?'Token hiện tại được bảo mật và không hiển thị. Chỉ nhập khi muốn thay token mới.':'Tạo token trong Firefly của người dùng cần kết nối.';$('#saveProfileIcon').setAttribute('data-lucide',profile?'save':'link');$('#saveProfileLabel').textContent=profile?'Lưu thay đổi':'Kết nối';$('#profileMenu').classList.remove('open');$('#addProfileModal').classList.add('open');lucide.createIcons();$('#profileName').focus()};
   $('#profileList').addEventListener('click',event=>{const edit=event.target.closest('[data-edit-profile]');if(edit){const profile=state.profiles.find(item=>item.id===edit.dataset.editProfile);if(profile)openProfileModal(profile);return}const button=event.target.closest('[data-select-profile]');if(button)switchProfile(button.dataset.selectProfile)});
   const closeProfileModal=()=>{state.editingProfileId=null;$('#addProfileModal').classList.remove('open');$('#profileName').value='';$('#profileToken').value=''};
-  async function logout(everywhere){if(everywhere&&!confirm('Đăng xuất Finwealth trên mọi thiết bị đang đăng nhập bằng tài khoản này?'))return;try{await api(everywhere?'/auth/logout-all':'/auth/logout',{method:'POST',body:'{}'});location.reload()}catch(error){toast(error.message,true)}}
+  async function logout(everywhere){if(everywhere&&!confirm('Đăng xuất Finwealth trên mọi thiết bị đang đăng nhập bằng tài khoản này?'))return;try{await api(everywhere?'/auth/logout-all':'/auth/logout',{method:'POST',body:'{}'});advisorForget();location.reload()}catch(error){toast(error.message,true)}}
   $('#logoutBtn').addEventListener('click',()=>logout(false));$('#logoutAllBtn').addEventListener('click',()=>logout(true));
   $('#openAddProfile').addEventListener('click',()=>openProfileModal(null));$('#closeAddProfile').addEventListener('click',closeProfileModal);$('#cancelAddProfile').addEventListener('click',closeProfileModal);
   $('#saveProfile').addEventListener('click',async()=>{const name=$('#profileName').value.trim(),token=$('#profileToken').value.trim(),button=$('#saveProfile'),editingId=state.editingProfileId;if(!name||(!editingId&&token.length<100)||(editingId&&token&&token.length<100))return toast(editingId?'Vui lòng nhập tên và token hợp lệ nếu muốn thay token.':'Vui lòng nhập tên hồ sơ và token Firefly hợp lệ.',true);button.disabled=true;try{await api(editingId?`/profiles/${encodeURIComponent(editingId)}`:'/profiles',{method:editingId?'PUT':'POST',body:JSON.stringify({name,token,contributor:$('#profileContributor').value.trim(),common:$('#profileCommon').checked})});$('#profileToken').value='';location.reload()}catch(error){toast(error.message,true)}finally{button.disabled=false}});
@@ -2336,7 +2608,181 @@ document.addEventListener('DOMContentLoaded', () => {
       try{await api(`/bills/${bill.id}`,{method:'DELETE'});toast('Đã xóa hóa đơn.');state.billOptions=null;await loadBills()}catch(error){toast(error.message,true);action.disabled=false}
     }
   });
-  const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
+  // --- Cố vấn tài chính ---
+  // Giao diện chỉ gửi chữ lên /api/advisor/chat; việc đọc dữ liệu và phân quyền do server làm bằng phiên đăng nhập của người dùng.
+  // Cuộc trò chuyện giữ trong sessionStorage của tab (theo tài khoản + hồ sơ đang xem), xóa khi đăng xuất; server không lưu nội dung.
+  const ADVISOR_SUGGESTIONS=['Tình hình tài chính của mình hiện giờ ra sao?','Tháng này mình chi tiêu có đang quá tay không?','Quỹ khẩn cấp của mình đủ mấy tháng?','Nên ưu tiên trả nợ hay tiết kiệm trước?','30 ngày tới có khoản nào đến hạn, tiền có đủ không?','Bảo hiểm của mình có hợp lý không?'];
+  const advisor={status:null,thread:[],busy:false,controller:null,titles:{},files:[],pendingFile:null};
+  const advisorKey=()=>`advisor:${state.session?.email||''}:${state.currentProfileId||''}`;
+  const advisorSave=()=>{try{sessionStorage.setItem(advisorKey(),JSON.stringify({thread:advisor.thread.slice(-20),files:advisor.files}))}catch{}};
+  function advisorRestore(){try{const raw=JSON.parse(sessionStorage.getItem(advisorKey())||'{}'),list=Array.isArray(raw)?raw:raw.thread;advisor.thread=Array.isArray(list)?list.filter(item=>item&&(item.role==='user'||item.role==='assistant')&&typeof item.content==='string'):[];advisor.files=Array.isArray(raw.files)?raw.files.filter(file=>file&&/^[0-9a-f]{16}$/.test(file.id)):[]}catch{advisor.thread=[];advisor.files=[]}}
+  function advisorForget(){try{Object.keys(sessionStorage).filter(key=>key.startsWith('advisor:')).forEach(key=>sessionStorage.removeItem(key))}catch{}}
+  const advisorInline=text=>esc(text).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?![*\w])/g,'$1<em>$2</em>');
+  // Markdown rút gọn (đoạn, tiêu đề, danh sách, bảng, đậm, mã): luôn thoát HTML trước nên nội dung từ model không chèn được thẻ.
+  function advisorMarkdown(source){
+    const lines=String(source||'').replace(/\r/g,'').split('\n'),out=[];let list=null,table=null,para=[];
+    const cells=row=>row.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+    const flush=()=>{
+      if(para.length){out.push(`<p>${para.map(advisorInline).join('<br>')}</p>`);para=[]}
+      if(list){out.push(`<${list.tag}>${list.items.map(item=>`<li>${advisorInline(item)}</li>`).join('')}</${list.tag}>`);list=null}
+      if(table){
+        const rows=table.map(cells),body=rows.filter(row=>!row.every(cell=>/^:?-{2,}:?$/.test(cell))),[head,...rest]=body;
+        out.push(`<div class="advisor-table"><table><thead><tr>${head.map(cell=>`<th>${advisorInline(cell)}</th>`).join('')}</tr></thead><tbody>${rest.map(row=>`<tr>${row.map(cell=>`<td>${advisorInline(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);table=null;
+      }
+    };
+    for(const line of lines){
+      const heading=line.match(/^\s{0,3}#{1,4}\s+(.*)$/),bullet=line.match(/^\s*[-*•]\s+(.*)$/),ordered=line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if(/^\s*\|/.test(line)){if(!table){flush();table=[]}table.push(line);continue}
+      if(heading){flush();out.push(`<h4>${advisorInline(heading[1])}</h4>`)}
+      else if(bullet||ordered){const tag=bullet?'ul':'ol';if(!list||list.tag!==tag){flush();list={tag,items:[]}}list.items.push((bullet||ordered)[1])}
+      else if(!line.trim())flush();
+      else{if(list||table)flush();para.push(line.trim())}
+    }
+    flush();return out.join('');
+  }
+  function advisorScrollEnd(){const box=$('#advisorThread');box.scrollTop=box.scrollHeight}
+  function advisorNode(role){const node=document.createElement('div');node.className=`advisor-msg ${role}`;node.innerHTML=role==='assistant'?'<div class="advisor-steps"></div><div class="advisor-body"></div>':'<div class="advisor-body"></div>';$('#advisorThread').appendChild(node);return node}
+  function advisorStep(node,label,kind=''){const item=document.createElement('div');item.className=`advisor-step running ${kind}`;item.innerHTML=`<span class="advisor-dot"></span><span>${esc(label)}</span>`;$('.advisor-steps',node).appendChild(item);return item}
+  const advisorSettle=(node,only)=>$$('.advisor-step.running',node).filter(item=>!only||item.classList.contains(only)).forEach(item=>item.classList.replace('running','done'));
+  function renderAdvisorThread(){
+    const box=$('#advisorThread');box.innerHTML='';
+    if(!advisor.thread.length&&advisor.status?.enabled)box.innerHTML='<div class="advisor-intro"><i data-lucide="sparkles"></i><strong>Hỏi mình về tiền của bạn</strong><span>Thu chi, tài sản, nợ và thẻ, bảo hiểm, kế hoạch tiết kiệm. Mình chỉ đọc số liệu của hồ sơ bạn đang xem và luôn nói rõ số liệu lấy từ đâu.</span></div>';
+    for(const message of advisor.thread){const node=advisorNode(message.role),body=$('.advisor-body',node);if(message.role==='assistant'){body.innerHTML=advisorMarkdown(message.content);for(const proposal of message.proposals||[])node.appendChild(advisorProposalNode(proposal,message))}else body.textContent=message.content}
+    $('#advisorSuggest').innerHTML=advisor.thread.length||!advisor.status?.enabled?'':ADVISOR_SUGGESTIONS.map(text=>`<button type="button" class="advisor-chip" data-advisor-q="${esc(text)}">${esc(text)}</button>`).join('');
+    if(!advisor.thread.length)lucide.createIcons();
+    advisorScrollEnd();
+  }
+  function advisorBusy(busy){advisor.busy=busy;$('#advisorSend').disabled=busy;$('#advisorSend').hidden=busy;$('#advisorStop').hidden=!busy;$('#advisorInput').disabled=busy;$('#advisorReset').disabled=busy;if(!busy&&matchMedia('(pointer:fine)').matches)$('#advisorInput').focus({preventScroll:true})}
+  async function advisorAsk(question){
+    question=String(question||'').trim();
+    if(advisor.busy||!question||!advisor.status?.enabled)return;
+    advisor.thread.push({role:'user',content:question});advisorSave();
+    $('#advisorSuggest').innerHTML='';advisorNode('user').querySelector('.advisor-body').textContent=question;
+    const node=advisorNode('assistant'),body=$('.advisor-body',node);
+    body.innerHTML='<span class="advisor-typing"><i></i><i></i><i></i></span>';advisorScrollEnd();
+    advisorBusy(true);advisor.controller=new AbortController();
+    let live='',finalText=null,failure='',scope='',aborted=false,frame=0,proposals=[];
+    const paint=()=>{frame=0;body.innerHTML=advisorMarkdown(live);advisorScrollEnd()};
+    const handle=event=>{
+      if(event.type==='start'){scope=event.scope||'';$('#advisorScope').textContent=scope?`Đang đọc: ${scope}`:''}
+      else if(event.type==='route'&&event.ran?.length){const step=advisorStep(node,`Đã chọn chuyên gia: ${event.ran.map(key=>advisor.status.specialists?.find(item=>item.key===key)?.title||key).join(' + ')}`,'route');step.classList.replace('running','done')}
+      else if(event.type==='agent_start'){advisor.titles[event.agent]=event.title;advisorStep(node,`Chuyên gia ${event.title}`,`agent a-${event.agent}`);advisorScrollEnd()}
+      else if(event.type==='agent_done'){$$(`.a-${event.agent}`,node).forEach(item=>item.classList.replace('running','done'));$$(`.t-${event.agent}`,node).forEach(item=>item.classList.replace('running','done'))}
+      else if(event.type==='tools'){advisorSettle(node,`t-${event.agent}`);if(event.agent==='orchestrator'){live='';body.innerHTML='<span class="advisor-typing"><i></i><i></i><i></i></span>'}for(const call of event.calls)advisorStep(node,call.label,`tool t-${event.agent}`);advisorScrollEnd()}
+      else if(event.type==='delta'){live+=event.text;if(!frame)frame=requestAnimationFrame(paint)}
+      else if(event.type==='done'){finalText=event.text||'';scope=event.scope||scope;proposals=event.proposals||[]}
+      else if(event.type==='error')failure=event.message||'Cố vấn gặp lỗi.';
+    };
+    try{
+      const response=await fetch('/api/advisor/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:advisor.thread.slice(-19).map(item=>({role:item.role,content:item.content})),attachments:advisor.files.map(file=>file.id)}),signal:advisor.controller.signal});
+      if(!response.ok){const data=await response.json().catch(()=>({}));if(response.status===401&&data.code==='unauthenticated'){location.reload();return}throw new Error(data.message||`Lỗi ${response.status}`)}
+      const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+      for(;;){
+        const {value,done}=await reader.read();if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        for(let index=buffer.indexOf('\n');index>=0;index=buffer.indexOf('\n')){const line=buffer.slice(0,index).trim();buffer=buffer.slice(index+1);if(line){try{handle(JSON.parse(line))}catch{}}}
+      }
+    }catch(error){if(error.name==='AbortError')aborted=true;else failure=error.message||'Không kết nối được tới cố vấn.'}
+    cancelAnimationFrame(frame);advisorSettle(node);
+    if(finalText!==null&&!failure){
+      body.innerHTML=advisorMarkdown(finalText);const saved={role:'assistant',content:finalText,proposals,resolved:[]};advisor.thread.push(saved);advisorSave();for(const proposal of proposals)node.appendChild(advisorProposalNode(proposal,saved));
+      if(scope){const meta=document.createElement('div');meta.className='advisor-meta';meta.textContent=`Dựa trên số liệu: ${scope}`;node.appendChild(meta)}
+    }else if(aborted)body.innerHTML='<p class="advisor-note">Đã dừng.</p>';
+    else body.innerHTML=`<p class="advisor-error">${esc(failure||'Cố vấn không trả lời được. Hãy thử lại.')}</p>`;
+    advisorBusy(false);advisorScrollEnd();
+  }
+  // --- Tài liệu đính kèm (PDF/ảnh/CSV, PDF có mật khẩu): gửi lên server đọc chữ, chỉ giữ trong bộ nhớ vài giờ ---
+  const advisorBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Không đọc được tệp.'));reader.readAsDataURL(file)});
+  function renderAdvisorFiles(){
+    const box=$('#advisorFiles');box.hidden=!advisor.files.length;
+    box.innerHTML=advisor.files.map(file=>`<span class="advisor-file" title="${esc(file.name)}"><i data-lucide="${file.kind==='image'?'image':'file-text'}"></i><span>${esc(file.name)}</span><small>${file.pages>1?`${file.pages} trang`:''}${file.truncated?' · đã cắt bớt':''}</small><button type="button" data-advisor-file-remove="${esc(file.id)}" aria-label="Gỡ tài liệu">×</button></span>`).join('');
+    lucide.createIcons();
+  }
+  async function advisorUpload(file,password=''){
+    if(!file)return;
+    if(file.size>12*1024*1024)return toast('Tệp quá lớn (tối đa 12 MB).',true);
+    if(advisor.files.length>=3)return toast('Tối đa 3 tài liệu mỗi cuộc trò chuyện. Hãy gỡ bớt.',true);
+    $('#advisorAttach').disabled=true;
+    try{
+      const response=await fetch('/api/advisor/attachments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:file.name,data:await advisorBase64(file),password})}),data=await response.json().catch(()=>({}));
+      if(response.status===401&&data.code==='unauthenticated'){location.reload();return}
+      if(['password_required','wrong_password'].includes(data.code)){advisor.pendingFile=file;$('#advisorPasswordForm').hidden=false;$('#advisorPassword').value='';$('#advisorPassword').placeholder=data.code==='wrong_password'?'Mật khẩu chưa đúng, nhập lại':'Mật khẩu của file PDF';$('#advisorPassword').focus();if(data.code==='wrong_password')toast(data.message,true);return}
+      if(!response.ok)throw new Error(data.message||`Lỗi ${response.status}`);
+      advisor.pendingFile=null;$('#advisorPasswordForm').hidden=true;$('#advisorPassword').value='';
+      advisor.files.push(data.data);advisorSave();renderAdvisorFiles();
+      if(data.data.truncated)toast('Tài liệu dài hơn giới hạn đọc nên đã bị cắt bớt phần cuối.',true);
+    }catch(error){toast(error.message,true)}
+    finally{$('#advisorAttach').disabled=false;$('#advisorFile').value=''}
+  }
+  $('#advisorAttach').addEventListener('click',()=>$('#advisorFile').click());
+  $('#advisorFile').addEventListener('change',event=>advisorUpload(event.target.files[0]));
+  $('#advisorPasswordForm').addEventListener('submit',event=>{event.preventDefault();const password=$('#advisorPassword').value;$('#advisorPassword').value='';advisorUpload(advisor.pendingFile,password)});
+  $('#advisorPasswordCancel').addEventListener('click',()=>{advisor.pendingFile=null;$('#advisorPasswordForm').hidden=true;$('#advisorPassword').value='';$('#advisorFile').value=''});
+  $('#advisorFiles').addEventListener('click',async event=>{const button=event.target.closest('[data-advisor-file-remove]');if(!button)return;const id=button.dataset.advisorFileRemove;advisor.files=advisor.files.filter(file=>file.id!==id);advisorSave();renderAdvisorFiles();try{await api(`/advisor/attachments/${id}`,{method:'DELETE'})}catch{}});
+
+  // --- Đề xuất ghi sổ: agent chỉ lập đề xuất, người dùng tick chọn rồi bấm "Ghi vào sổ" ---
+  const PROPOSAL_KIND={transactions:'Ghi giao dịch',card_statement:'Cập nhật thẻ tín dụng',insurance_value:'Sao kê bảo hiểm',insurance_claim:'Hồ sơ bồi thường'};
+  const LEVEL_LABEL={danger:'GẤP',warn:'CHÚ Ý',info:'Lưu ý',ok:'Khớp'};
+  function advisorProposalNode(proposal,message){
+    const node=document.createElement('div');node.className='advisor-proposal';node.dataset.proposalId=proposal.id;
+    if((message.resolved||[]).includes(proposal.id)){node.innerHTML=`<div class="advisor-proposal-head"><strong>${esc(proposal.title)}</strong></div><p class="advisor-note">Đã xử lý.</p>`;return node}
+    const findings=(proposal.findings||[]).filter(item=>item.level!=='ok').slice(0,12);
+    node.innerHTML=`<div class="advisor-proposal-head"><span class="advisor-proposal-kind">${esc(PROPOSAL_KIND[proposal.kind]||'Đề xuất')}</span><strong>${esc(proposal.title)}</strong><small>Hồ sơ: ${esc(proposal.scope)}</small></div>`
+      +(proposal.warnings?.length?`<ul class="advisor-proposal-warn">${proposal.warnings.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'')
+      +(findings.length?`<ul class="advisor-proposal-findings">${findings.map(item=>`<li class="lv-${esc(item.level)}"><b>${esc(LEVEL_LABEL[item.level]||item.level)}</b> ${esc(item.text)}</li>`).join('')}</ul>`:'')
+      +`<div class="advisor-proposal-items">${proposal.items.map(item=>`<label class="advisor-proposal-item${item.duplicate?' dup':''}"><input type="checkbox" data-proposal-index="${item.index}"${item.checked?' checked':''}><span class="pi-main"><span class="pi-label">${esc(item.label)}</span>${item.detail?`<small>${esc(item.detail)}</small>`:''}${(item.flags||[]).map(flag=>`<em>${esc(flag)}</em>`).join('')}</span></label>`).join('')}</div>`
+      +`<div class="advisor-proposal-actions"><button type="button" class="advisor-proposal-ok" data-proposal-confirm>Ghi vào sổ</button><button type="button" class="advisor-proposal-no" data-proposal-discard>Bỏ qua</button></div><div class="advisor-proposal-result" hidden></div>`;
+    node.proposal=proposal;node.message=message;
+    const countSelected=()=>{const count=$$('input[data-proposal-index]:checked',node).length,button=$('[data-proposal-confirm]',node);button.disabled=!count;button.textContent=count?`Ghi vào sổ (${count})`:'Chọn ít nhất một mục'};
+    node.addEventListener('change',countSelected);countSelected();
+    return node;
+  }
+  async function advisorProposalAction(node,action){
+    const proposal=node.proposal,buttons=$$('.advisor-proposal-actions button',node),result=$('.advisor-proposal-result',node);
+    buttons.forEach(button=>button.disabled=true);
+    const finish=text=>{if(!node.message.resolved.includes(proposal.id))node.message.resolved.push(proposal.id);advisorSave();node.innerHTML=`<div class="advisor-proposal-head"><strong>${esc(proposal.title)}</strong></div><p class="advisor-note">${esc(text)}</p>`};
+    try{
+      if(action==='discard'){await api(`/advisor/proposals/${proposal.id}/discard`,{method:'POST',body:'{}'});return finish('Đã bỏ qua, không ghi gì.')}
+      const include=$$('input[data-proposal-index]:checked',node).map(input=>Number(input.dataset.proposalIndex));
+      const response=await fetch(`/api/advisor/proposals/${proposal.id}/confirm`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({include})}),body=await response.json().catch(()=>({}));
+      if(response.status===401&&body.code==='unauthenticated'){location.reload();return}
+      if(!response.ok&&response.status!==207)throw new Error(body.message||`Lỗi ${response.status}`);
+      const out=body.data,count=out.done.length;
+      if(!out.failed){
+        const note=`Đã ghi vào sổ ${count} mục của "${proposal.title}".`;
+        advisor.thread.push({role:'assistant',content:`✅ ${note}`});advisorSave();finish(note);invalidateLoaded();
+        const line=advisorNode('assistant');$('.advisor-body',line).innerHTML=advisorMarkdown(`✅ ${note}`);advisorScrollEnd();
+      }else{
+        invalidateLoaded();
+        result.hidden=false;result.className='advisor-proposal-result err';result.textContent=`Đã ghi ${count} mục, dừng ở "${out.failed.label}": ${out.failed.message}${out.skipped.length?` (${out.skipped.length} mục chưa ghi)`:''}`;
+        if(out.remaining){node.proposal=out.remaining;const fresh=advisorProposalNode(out.remaining,node.message);fresh.querySelector('.advisor-proposal-result').hidden=false;fresh.querySelector('.advisor-proposal-result').className='advisor-proposal-result err';fresh.querySelector('.advisor-proposal-result').textContent=result.textContent;node.replaceWith(fresh)}
+        else buttons.forEach(button=>button.disabled=false);
+      }
+    }catch(error){result.hidden=false;result.className='advisor-proposal-result err';result.textContent=error.message;buttons.forEach(button=>button.disabled=false);const first=$('[data-proposal-confirm]',node);if(first)first.disabled=false}
+  }
+  $('#advisorThread').addEventListener('click',event=>{const node=event.target.closest('.advisor-proposal');if(!node)return;if(event.target.closest('[data-proposal-confirm]'))advisorProposalAction(node,'confirm');else if(event.target.closest('[data-proposal-discard]'))advisorProposalAction(node,'discard')});
+  async function showAdvisor(){
+    if(!state.session)await loadProfiles();
+    if(!advisor.status){try{advisor.status=(await api('/advisor/status')).data}catch(error){advisor.status={enabled:false,error:error.message}}}
+    advisorRestore();
+    const current=state.profiles.find(item=>item.id===state.currentProfileId),enabled=Boolean(advisor.status.enabled);
+    $('#advisorScope').textContent=current?`Đang đọc: ${current.name}${current.group?' (nhóm)':''}`:'';
+    const setup=$('#advisorSetup');
+    setup.hidden=enabled;
+    setup.innerHTML=enabled?'':`<strong>Cố vấn chưa được bật.</strong> ${advisor.status.error?esc(advisor.status.error):state.session?.owner?'Cần khóa API: tạo tệp <code>firefly-iii/import/anthropic.env</code> với dòng <code>ANTHROPIC_API_KEY=...</code> (hoặc dùng OpenRouter: <code>ADVISOR_COMPAT=openrouter</code> và <code>OPENROUTER_API_KEY=...</code>) rồi chạy <code>docker compose up -d wallet-ui</code>.':'Hãy nhờ chủ tài khoản bật tính năng này.'}`;
+    $('#advisorForm').hidden=!enabled;
+    renderAdvisorFiles();
+    renderAdvisorThread();
+  }
+  $('#advisorForm').addEventListener('submit',event=>{event.preventDefault();const input=$('#advisorInput'),text=input.value;input.value='';input.style.height='';advisorAsk(text)});
+  // Gõ tiếng Việt bằng bộ gõ (IME): Enter khi đang soạn chữ chỉ để xác nhận từ, không gửi. Không bao giờ ghi đè input.value khi đang gõ.
+  $('#advisorInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();$('#advisorForm').requestSubmit()}});
+  $('#advisorInput').addEventListener('input',event=>{const input=event.target;input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,140)}px`});
+  $('#advisorSuggest').addEventListener('click',event=>{const chip=event.target.closest('[data-advisor-q]');if(chip)advisorAsk(chip.dataset.advisorQ)});
+  $('#advisorStop').addEventListener('click',()=>advisor.controller?.abort());
+  $('#advisorReset').addEventListener('click',()=>{advisor.files.forEach(file=>api(`/advisor/attachments/${file.id}`,{method:'DELETE'}).catch(()=>{}));advisor.thread=[];advisor.files=[];advisorSave();renderAdvisorFiles();renderAdvisorThread();$('#advisorInput').focus()});
+
+  const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+|-social-[\w-]+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports','advisor'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
   if(initialPage==='add-transaction'){$('#nav-transactions')?.click();selectType('expense');$('#addTxnModal').classList.add('open');ensureCategories()}
   $('#txnDate').addEventListener('blur',()=>{const parsed=parseVietnamDateTime($('#txnDate').value);if(parsed)$('#txnDate').value=parsed.display});
   $('#txnDatePickerBtn').addEventListener('click',()=>{const picker=$('#txnDatePicker'),parsed=parseVietnamDateTime($('#txnDate').value);picker.value=parsed?parsed.iso:formatDateTimeLocal(new Date());try{picker.showPicker()}catch{picker.focus()}});

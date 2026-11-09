@@ -64,10 +64,38 @@ function openDatabase(file){
       id INTEGER PRIMARY KEY AUTOINCREMENT, contract_id INTEGER NOT NULL, profile_id TEXT NOT NULL, txn_id TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL,
       UNIQUE(profile_id,txn_id)
     );
+    -- Hồ sơ bồi thường bảo hiểm: mỗi dòng một thông báo giải quyết của công ty bảo hiểm; claim_no (nếu có) là duy nhất trong hợp đồng để không ghi trùng.
+    CREATE TABLE IF NOT EXISTS insurance_claims(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, contract_id INTEGER NOT NULL, claim_no TEXT, treatment_date TEXT NOT NULL, end_date TEXT, approved_date TEXT,
+      facility TEXT, diagnosis TEXT, claimed REAL NOT NULL DEFAULT 0, approved REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'approved',
+      note TEXT, source TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS insurance_claims_no ON insurance_claims(contract_id,claim_no) WHERE claim_no IS NOT NULL AND claim_no<>'';
+    -- Số tiền được duyệt (và số ngày) phân bổ vào từng quyền lợi, dùng để tính hạn mức còn lại.
+    CREATE TABLE IF NOT EXISTS insurance_claim_lines(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, claim_id INTEGER NOT NULL, benefit_id INTEGER NOT NULL, amount REAL NOT NULL DEFAULT 0, days INTEGER, note TEXT
+    );
+    -- Bảo hiểm xã hội bắt buộc của từng hồ sơ (chỉ để xem, không tạo giao dịch Firefly): ngày sinh và giới tính quyết định tuổi nghỉ hưu và tỷ lệ hưởng.
+    CREATE TABLE IF NOT EXISTS social_people(
+      profile_id TEXT PRIMARY KEY, birth TEXT NOT NULL, sex TEXT NOT NULL CHECK(sex IN ('male','female')), updated_at TEXT NOT NULL
+    );
+    -- Các mốc mức lương đóng BHXH: từ tháng from_month (năm-tháng) mức lương đóng là salary đồng/tháng, đến khi có mốc mới hơn.
+    CREATE TABLE IF NOT EXISTS social_salaries(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, profile_id TEXT NOT NULL, from_month TEXT NOT NULL, salary REAL NOT NULL, note TEXT, created_at TEXT NOT NULL,
+      UNIQUE(profile_id,from_month)
+    );
     -- Phiên đăng nhập (đăng nhập bằng tài khoản Firefly): chỉ lưu băm của mã phiên; profile_ids là các hồ sơ được xem khi không phải chủ (owner=0).
     CREATE TABLE IF NOT EXISTS auth_sessions(
       token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, owner INTEGER NOT NULL, profile_ids TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL
     );
+    -- Nhật ký mỗi lượt hỏi cố vấn: ai, xem hồ sơ/nhóm nào, tốn bao nhiêu token, agent và công cụ nào đã chạy. KHÔNG lưu nội dung câu hỏi/câu trả lời/số liệu.
+    -- Dùng để giới hạn lượt hỏi và chi phí theo người (sống qua lần khởi động lại) và để kiểm lại cố vấn đã đọc những phần nào.
+    CREATE TABLE IF NOT EXISTS advisor_turns(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, scope_id TEXT NOT NULL, started_at TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+      status TEXT NOT NULL, model TEXT, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+      agents TEXT NOT NULL DEFAULT '[]', tools TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX IF NOT EXISTS advisor_turns_email_time ON advisor_turns(email,started_at);
   `);
   // Bảng debt_overrides cũ chỉ cho nhóm 1/2/3: dựng lại để cho phép nhóm 5 (không thể thu hồi), giữ nguyên dữ liệu.
   const overridesSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='debt_overrides'").get()?.sql||'';
@@ -86,6 +114,9 @@ function openDatabase(file){
   // Sao kê thường niên của công ty bảo hiểm: kỳ sao kê, số dư đầu kỳ và từng khoản phí/lãi để đối chiếu với điều khoản hợp đồng.
   const valueColumns=new Set(db.prepare('PRAGMA table_info(insurance_values)').all().map(column=>column.name));
   for(const field of ['period_start TEXT','opening REAL','premium REAL','initial_fee REAL','allocated REAL','risk_cost REAL','admin_cost REAL','unpaid REAL'])if(!valueColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE insurance_values ADD COLUMN ${field}`);
+  // Quyền lợi có hạn mức theo năm: limit_type (year, visit, day, event, pool) và pool_id (hạn mức chung mà quyền lợi này nằm trong).
+  const benefitColumns=new Set(db.prepare('PRAGMA table_info(insurance_benefits)').all().map(column=>column.name));
+  for(const field of ['limit_type TEXT','pool_id INTEGER'])if(!benefitColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE insurance_benefits ADD COLUMN ${field}`);
   const columns=new Set(db.prepare('PRAGMA table_info(health_snapshots)').all().map(column=>column.name));
   for(const field of SNAPSHOT_FIELDS)if(!columns.has(field))db.exec(`ALTER TABLE health_snapshots ADD COLUMN ${field} REAL`);
   const upsertPrice=db.prepare('INSERT INTO market_prices(day,kind,code,value,source) VALUES(?,?,?,?,?) ON CONFLICT(day,kind,code) DO UPDATE SET value=excluded.value,source=excluded.source');
@@ -118,7 +149,7 @@ function openDatabase(file){
   const selectContracts=db.prepare('SELECT * FROM insurance_contracts ORDER BY id'),selectContract=db.prepare('SELECT * FROM insurance_contracts WHERE id=?');
   const selectInsuranceValues=db.prepare('SELECT * FROM insurance_values ORDER BY as_of DESC'),selectInsuranceLinks=db.prepare('SELECT * FROM insurance_links ORDER BY id');
   const upsertInsuranceValue=db.prepare('INSERT INTO insurance_values(contract_id,as_of,value,charges_year,credited_year,note,created_at,period_start,opening,premium,initial_fee,allocated,risk_cost,admin_cost,unpaid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contract_id,as_of) DO UPDATE SET value=excluded.value,charges_year=excluded.charges_year,credited_year=excluded.credited_year,note=excluded.note,period_start=excluded.period_start,opening=excluded.opening,premium=excluded.premium,initial_fee=excluded.initial_fee,allocated=excluded.allocated,risk_cost=excluded.risk_cost,admin_cost=excluded.admin_cost,unpaid=excluded.unpaid');
-  const BENEFIT_FIELDS=[['contractId','contract_id'],['product','product'],['insured','insured'],['insuredBirth','insured_birth'],['category','category'],['name','name'],['amount','amount'],['basis','basis'],['conditions','conditions'],['waitingDays','waiting_days'],['endDate','end_date'],['maxCount','max_count'],['usedCount','used_count'],['childAdjust','child_adjust'],['headline','headline'],['sort','sort'],['notes','notes']];
+  const BENEFIT_FIELDS=[['contractId','contract_id'],['product','product'],['insured','insured'],['insuredBirth','insured_birth'],['category','category'],['name','name'],['amount','amount'],['basis','basis'],['conditions','conditions'],['waitingDays','waiting_days'],['endDate','end_date'],['maxCount','max_count'],['usedCount','used_count'],['childAdjust','child_adjust'],['headline','headline'],['sort','sort'],['notes','notes'],['limitType','limit_type'],['poolId','pool_id']];
   const benefitRow=row=>{const item={id:row.id};for(const [field,column] of BENEFIT_FIELDS)item[field]=row[column];item.childAdjust=Boolean(item.childAdjust);item.headline=Boolean(item.headline);return item};
   const benefitParams=data=>BENEFIT_FIELDS.map(([field])=>typeof data[field]==='boolean'?Number(data[field]):(data[field]===undefined?null:data[field]));
   const insertBenefit=db.prepare(`INSERT INTO insurance_benefits(${BENEFIT_FIELDS.map(([,column])=>column).join(',')},created_at,updated_at) VALUES(${BENEFIT_FIELDS.map(()=>'?').join(',')},?,?)`);
@@ -126,12 +157,18 @@ function openDatabase(file){
   const selectBenefits=db.prepare('SELECT * FROM insurance_benefits ORDER BY contract_id,sort,id'),selectBenefit=db.prepare('SELECT * FROM insurance_benefits WHERE id=?');
   const upsertInsuranceLink=db.prepare('INSERT INTO insurance_links(contract_id,profile_id,txn_id,kind,created_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,txn_id) DO UPDATE SET contract_id=excluded.contract_id,kind=excluded.kind');
   const selectAuthSession=db.prepare('SELECT * FROM auth_sessions WHERE token_hash=?');
+  const upsertSocialPerson=db.prepare('INSERT INTO social_people(profile_id,birth,sex,updated_at) VALUES(?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET birth=excluded.birth,sex=excluded.sex,updated_at=excluded.updated_at');
+  const upsertSocialSalary=db.prepare('INSERT INTO social_salaries(profile_id,from_month,salary,note,created_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,from_month) DO UPDATE SET salary=excluded.salary,note=excluded.note');
   const number=value=>Number.isFinite(value)?value:null;
   return {
     authSession(tokenHash){const row=selectAuthSession.get(tokenHash);return row?{tokenHash:row.token_hash,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),expiresAt:row.expires_at}:null},
     createAuthSession({tokenHash,email,owner,profileIds,expiresAt}){const now=new Date().toISOString();db.prepare('DELETE FROM auth_sessions WHERE expires_at<=?').run(now);db.prepare('INSERT INTO auth_sessions(token_hash,email,owner,profile_ids,created_at,expires_at) VALUES(?,?,?,?,?,?)').run(tokenHash,email,owner?1:0,JSON.stringify(profileIds||[]),now,expiresAt)},
     deleteAuthSession(tokenHash){db.prepare('DELETE FROM auth_sessions WHERE token_hash=?').run(tokenHash)},
     deleteAuthSessionsOf(email){return Number(db.prepare('DELETE FROM auth_sessions WHERE email=?').run(email).changes)},
+    recordAdvisorTurn({email,scopeId,startedAt,durationMs,status,model,usage={},agents=[],tools=[]}){db.prepare('INSERT INTO advisor_turns(email,scope_id,started_at,duration_ms,status,model,input_tokens,output_tokens,cache_read_tokens,agents,tools) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(email,scopeId||'',startedAt,Math.round(durationMs),status,model||null,Math.round(usage.input||0),Math.round(usage.output||0),Math.round(usage.cacheRead||0),JSON.stringify(agents),JSON.stringify(tools))},
+    // Số lượt và tổng token (vào + ra) của một người từ mốc sinceIso; dùng cho giới hạn theo giờ/ngày.
+    advisorUsageSince(email,sinceIso){const row=db.prepare('SELECT COUNT(*) AS turns, COALESCE(SUM(input_tokens+output_tokens),0) AS tokens FROM advisor_turns WHERE email=? AND started_at>=?').get(email,sinceIso);return {turns:Number(row.turns),tokens:Number(row.tokens)}},
+    recentAdvisorTurns(limit=50){return db.prepare('SELECT email,scope_id,started_at,duration_ms,status,model,input_tokens,output_tokens,cache_read_tokens,agents,tools FROM advisor_turns ORDER BY id DESC LIMIT ?').all(Math.min(500,Math.max(1,Number(limit)||50))).map(row=>({...row,agents:JSON.parse(row.agents),tools:JSON.parse(row.tools)}))},
     recordPrices(rows){transaction(()=>{for(const row of rows)if(row.day&&Number.isFinite(row.value))upsertPrice.run(row.day,row.kind,row.code,row.value,row.source||null)})},
     priceHistory(kind,code){return selectPrices.all(kind,code).map(row=>[row.day,row.value])},
     saveSnapshots(profileId,rows){
@@ -167,8 +204,23 @@ function openDatabase(file){
       if(id){updateBenefit.run(...benefitParams(data),now,id);return id}
       return Number(insertBenefit.run(...benefitParams(data),now,now).lastInsertRowid);
     },
-    deleteInsuranceBenefit(id){db.prepare('DELETE FROM insurance_benefits WHERE id=?').run(id)},
-    deleteInsuranceContract(id){transaction(()=>{for(const table of ['insurance_values','insurance_links','insurance_benefits'])db.prepare(`DELETE FROM ${table} WHERE contract_id=?`).run(id);db.prepare('DELETE FROM insurance_contracts WHERE id=?').run(id)})},
+    deleteInsuranceBenefit(id){transaction(()=>{db.prepare('DELETE FROM insurance_claim_lines WHERE benefit_id=?').run(id);db.prepare('UPDATE insurance_benefits SET pool_id=NULL WHERE pool_id=?').run(id);db.prepare('DELETE FROM insurance_benefits WHERE id=?').run(id)})},
+    insuranceClaims(){return db.prepare('SELECT * FROM insurance_claims ORDER BY treatment_date DESC,id DESC').all().map(row=>({id:row.id,contractId:row.contract_id,claimNo:row.claim_no||'',treatmentDate:row.treatment_date,endDate:row.end_date,approvedDate:row.approved_date,facility:row.facility||'',diagnosis:row.diagnosis||'',claimed:Number(row.claimed),approved:Number(row.approved),status:row.status,note:row.note||'',source:row.source||''}))},
+    insuranceClaimLines(){return db.prepare('SELECT * FROM insurance_claim_lines ORDER BY id').all().map(row=>({id:row.id,claimId:row.claim_id,benefitId:row.benefit_id,amount:Number(row.amount),days:row.days===null?null:Number(row.days),note:row.note||''}))},
+    // Ghi một hồ sơ bồi thường kèm các dòng phân bổ; id null = thêm mới. Trả về id.
+    saveInsuranceClaim(id,data){
+      const now=new Date().toISOString();let claimId=id;
+      transaction(()=>{
+        const values=[data.contractId,data.claimNo||null,data.treatmentDate,data.endDate||null,data.approvedDate||null,data.facility,data.diagnosis,data.claimed,data.approved,data.status,data.note,data.source];
+        if(id)db.prepare('UPDATE insurance_claims SET contract_id=?,claim_no=?,treatment_date=?,end_date=?,approved_date=?,facility=?,diagnosis=?,claimed=?,approved=?,status=?,note=?,source=?,updated_at=? WHERE id=?').run(...values,now,id);
+        else claimId=Number(db.prepare('INSERT INTO insurance_claims(contract_id,claim_no,treatment_date,end_date,approved_date,facility,diagnosis,claimed,approved,status,note,source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...values,now,now).lastInsertRowid);
+        db.prepare('DELETE FROM insurance_claim_lines WHERE claim_id=?').run(claimId);
+        for(const line of data.lines)db.prepare('INSERT INTO insurance_claim_lines(claim_id,benefit_id,amount,days,note) VALUES(?,?,?,?,?)').run(claimId,line.benefitId,line.amount,line.days,line.note||'');
+      });
+      return claimId;
+    },
+    deleteInsuranceClaim(id){transaction(()=>{db.prepare('DELETE FROM insurance_claim_lines WHERE claim_id=?').run(id);db.prepare('DELETE FROM insurance_claims WHERE id=?').run(id)})},
+    deleteInsuranceContract(id){transaction(()=>{db.prepare('DELETE FROM insurance_claim_lines WHERE claim_id IN (SELECT id FROM insurance_claims WHERE contract_id=?)').run(id);db.prepare('DELETE FROM insurance_claims WHERE contract_id=?').run(id);for(const table of ['insurance_values','insurance_links','insurance_benefits'])db.prepare(`DELETE FROM ${table} WHERE contract_id=?`).run(id);db.prepare('DELETE FROM insurance_contracts WHERE id=?').run(id)})},
     insuranceValues(){return selectInsuranceValues.all().map(row=>({id:row.id,contractId:row.contract_id,asOf:row.as_of,value:row.value,chargesYear:row.charges_year,creditedYear:row.credited_year,note:row.note||'',periodStart:row.period_start,opening:row.opening,premium:row.premium,initialFee:row.initial_fee,allocated:row.allocated,riskCost:row.risk_cost,adminCost:row.admin_cost,unpaid:row.unpaid}))},
     saveInsuranceValue(contractId,row){upsertInsuranceValue.run(contractId,row.asOf,row.value,row.chargesYear,row.creditedYear,row.note||'',new Date().toISOString(),row.periodStart,row.opening,row.premium,row.initialFee,row.allocated,row.riskCost,row.adminCost,row.unpaid)},
     deleteInsuranceValue(id){db.prepare('DELETE FROM insurance_values WHERE id=?').run(id)},
@@ -176,6 +228,11 @@ function openDatabase(file){
     // Một giao dịch chỉ thuộc một hợp đồng: gán lại thì chuyển sang hợp đồng mới.
     linkInsurance(contractId,profileId,items){const now=new Date().toISOString();transaction(()=>{for(const item of items)upsertInsuranceLink.run(contractId,profileId,String(item.txnId),item.kind,now)})},
     unlinkInsurance(id){db.prepare('DELETE FROM insurance_links WHERE id=?').run(id)},
+    socialPerson(profileId){const row=db.prepare('SELECT birth,sex FROM social_people WHERE profile_id=?').get(profileId);return row?{birth:row.birth,sex:row.sex}:null},
+    saveSocialPerson(profileId,{birth,sex}){upsertSocialPerson.run(profileId,birth,sex,new Date().toISOString())},
+    socialSalaries(profileId){return db.prepare('SELECT id,from_month,salary,note FROM social_salaries WHERE profile_id=? ORDER BY from_month').all(profileId).map(row=>({id:row.id,fromMonth:row.from_month,salary:Number(row.salary),note:row.note||''}))},
+    saveSocialSalary(profileId,{fromMonth,salary,note}){upsertSocialSalary.run(profileId,fromMonth,salary,note||'',new Date().toISOString())},
+    deleteSocialSalary(profileId,id){return Number(db.prepare('DELETE FROM social_salaries WHERE profile_id=? AND id=?').run(profileId,id).changes)},
     close(){db.close()}
   };
 }

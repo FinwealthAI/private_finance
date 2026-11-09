@@ -82,6 +82,11 @@
                         <span class="menu-label">Hóa đơn định kỳ</span>
                     </a>
 
+                    <a class="menu-item" id="nav-advisor" data-page="advisor" href="#advisor">
+                        <i data-lucide="sparkles"></i>
+                        <span class="menu-label">Cố vấn tài chính</span>
+                    </a>
+
                     <div class="report-menu-group" id="reportMenuGroup">
                         <a class="menu-item" id="nav-reports" data-page="reports" href="#">
                             <i data-lucide="bar-chart-2"></i>
@@ -168,15 +173,14 @@
 
                     <div class="budget-banner-list" id="budgetBanner" hidden></div>
 
+                    <!-- Sắp tới: thẻ tín dụng, hóa đơn định kỳ, phí bảo hiểm, sổ tiết kiệm đáo hạn -->
+                    <section class="home-upcoming dash-card" id="homeUpcoming" hidden></section>
+
                     <!-- Sức khỏe tài chính: các chỉ số chính; bấm một thẻ để mở báo cáo chi tiết -->
                     <section class="home-health">
                         <div class="health-section-head"><h2>Sức khỏe tài chính</h2><p>Bấm vào một thẻ để mở báo cáo chi tiết</p></div>
-                        <div class="card-alerts" id="cardAlerts" hidden></div>
                         <div class="health-overview" id="healthOverview"><div class="api-empty">Đang tải dữ liệu...</div></div>
                     </section>
-
-                    <!-- Hồ sơ tổng hợp: thành phần của từng thành viên -->
-                    <section class="home-health group-breakdown" id="groupBreakdown" hidden></section>
 
                     <!-- Dashboard Content -->
                     <div class="dashboard-content">
@@ -304,6 +308,9 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Hồ sơ tổng hợp: thành phần của từng thành viên -->
+                    <section class="home-health group-breakdown" id="groupBreakdown" hidden></section>
                 </section>
 
                 <!-- ======= WALLET PAGE ======= -->
@@ -453,8 +460,7 @@
                             </div>
                             <div class="invest-page" id="insuranceContent" data-api-content>
                                 <div class="report-metric-grid" id="insuranceSummary"><div class="api-empty">Đang tải dữ liệu...</div></div>
-                                <div id="insuranceAttention"></div>
-                                <div id="insuranceCoverage"></div>
+                                <div id="insuranceScope"></div>
                                 <div id="insuranceGroups"></div>
                                 <div id="insuranceReconcile"></div>
                             </div>
@@ -734,6 +740,37 @@
                     </div>
                 </section>
 
+                <!-- ======= ADVISOR PAGE: hỏi đáp và tư vấn bằng AI, chỉ đọc số liệu mà tài khoản đang đăng nhập được xem ======= -->
+                <section class="page" id="page-advisor">
+                    <div class="page-header">
+                        <h1>Cố vấn tài chính</h1>
+                        <div class="page-actions">
+                            <span class="advisor-scope" id="advisorScope" title="Phạm vi dữ liệu cố vấn đang đọc"></span>
+                            <button type="button" class="icon-action-btn" id="advisorReset" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới"><i data-lucide="square-pen"></i></button>
+                        </div>
+                    </div>
+                    <div class="wallet-panel advisor-panel">
+                        <div class="advisor-setup" id="advisorSetup" hidden></div>
+                        <div class="advisor-thread" id="advisorThread" role="log" aria-live="polite" aria-label="Cuộc trò chuyện với cố vấn"></div>
+                        <div class="advisor-suggest" id="advisorSuggest"></div>
+                        <div class="advisor-files" id="advisorFiles" hidden></div>
+                        <form class="advisor-password" id="advisorPasswordForm" autocomplete="off" hidden>
+                            <i data-lucide="lock-keyhole"></i>
+                            <input type="password" id="advisorPassword" placeholder="Mật khẩu của file PDF" autocomplete="off" aria-label="Mật khẩu của file PDF">
+                            <button type="submit" class="advisor-password-ok">Mở file</button>
+                            <button type="button" class="advisor-password-cancel" id="advisorPasswordCancel" aria-label="Hủy">Hủy</button>
+                        </form>
+                        <form class="advisor-form" id="advisorForm" autocomplete="off">
+                            <input type="file" id="advisorFile" accept="application/pdf,image/png,image/jpeg,image/webp,text/plain,text/csv,.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv" hidden>
+                            <button type="button" class="advisor-attach" id="advisorAttach" title="Đính kèm sao kê, hóa đơn (PDF, ảnh, CSV)" aria-label="Đính kèm tài liệu"><i data-lucide="paperclip"></i></button>
+                            <textarea id="advisorInput" rows="1" maxlength="2000" placeholder="Hỏi hoặc đính kèm sao kê..." aria-label="Câu hỏi cho cố vấn" enterkeyhint="send"></textarea>
+                            <button type="button" class="advisor-stop" id="advisorStop" hidden aria-label="Dừng"><i data-lucide="square"></i></button>
+                            <button type="submit" class="advisor-send" id="advisorSend" aria-label="Gửi"><i data-lucide="arrow-up"></i></button>
+                        </form>
+                        <p class="advisor-foot">Cố vấn chỉ đọc số liệu mà tài khoản của bạn được xem trong hồ sơ đang chọn, và chỉ ghi sổ khi bạn xem bảng đề xuất rồi bấm xác nhận. Nội dung do AI tạo, có thể sai: hãy đối chiếu các con số quan trọng trước khi quyết định.</p>
+                    </div>
+                </section>
+
                 <!-- ======= SETTINGS PAGE ======= -->
                 <section class="page" id="page-settings">
                     <div class="page-header"><h1>Cài đặt</h1></div>
@@ -827,10 +864,16 @@
                         </div>
 
                         <div class="report-section" data-report-panel="networth">
-                            <div class="health-split">
+                            <div class="nw-stack">
+                                <div class="report-metric-grid" id="healthNetWorthStats"></div>
                                 <div class="report-chart-card">
-                                    <div class="report-card-heading"><div><h3 data-tip-for="net.chart">Tài sản ròng</h3><p>Cuối mỗi tháng trong 12 tháng gần nhất</p></div><strong id="healthNetWorth">—</strong></div>
-                                    <div class="report-chart-box health-chart"><canvas id="healthNetWorthChart"></canvas></div>
+                                    <div class="report-card-heading"><div><h3 data-tip-for="net.chart">Tài sản ròng</h3><p id="healthNetWorthSub">Cuối mỗi tháng, chia theo loại tài sản</p></div><strong id="healthNetWorth">—</strong></div>
+                                    <div class="nw-controls">
+                                        <div class="chart-filter" id="netWorthMode" role="group" aria-label="Kiểu hiển thị"></div>
+                                        <div class="chart-filter" id="netWorthRange" role="group" aria-label="Khoảng thời gian"></div>
+                                    </div>
+                                    <div class="report-chart-box health-chart nw-chart"><canvas id="healthNetWorthChart"></canvas></div>
+                                    <p class="health-note" id="healthNetWorthNote"></p>
                                 </div>
                                 <div class="report-chart-card">
                                     <div class="report-card-heading"><div><h3 data-tip-for="net.composition">Cơ cấu tài sản</h3><p>Theo số dư sổ sách trong Firefly</p></div></div>
@@ -1198,7 +1241,7 @@
                     <div class="modal-header"><h3 id="insuranceModalTitle">Thêm hợp đồng bảo hiểm</h3><button class="modal-close" id="closeInsurance"><i data-lucide="x"></i></button></div>
                     <div class="modal-body">
                         <div class="form-row ins-grid">
-                            <div><label for="insKind">Loại hợp đồng</label><select class="form-select" id="insKind"><option value="life">Nhân thọ (có tài khoản giá trị)</option><option value="health">Sức khỏe, tái tục hằng năm</option><option value="other">Khác (xe, tai nạn...)</option></select></div>
+                            <div><label for="insKind">Loại hợp đồng</label><select class="form-select" id="insKind"><option value="life">Nhân thọ (có tài khoản giá trị)</option><option value="health">Sức khỏe, tái tục hằng năm</option><option value="vehicle">Xe (ô tô, xe máy)</option><option value="other">Khác (tai nạn...)</option></select></div>
                             <div><label for="insStatus">Trạng thái</label><select class="form-select" id="insStatus"><option value="active">Đang hiệu lực</option><option value="lapsed">Mất hiệu lực</option><option value="ended">Đã kết thúc</option></select></div>
                         </div>
                         <div class="form-row"><label for="insName">Tên hợp đồng / sản phẩm</label><input type="text" class="form-input" id="insName" placeholder="Ví dụ: An Phúc Trọn Đời Ưu Việt" autocomplete="off"></div>
@@ -1512,6 +1555,9 @@
             </div>
         </div><!-- end .main-wrapper -->
     </div><!-- end .app-shell -->
+
+    <!-- Nút nổi mở Cố vấn tài chính (góc dưới bên phải); data-page dùng chung bộ điều hướng nên tự ẩn khi đang ở trang cố vấn -->
+    <a class="advisor-fab" id="advisorFab" data-page="advisor" href="#advisor" title="Hỏi cố vấn tài chính" aria-label="Hỏi cố vấn tài chính"><i data-lucide="sparkles"></i><span>Hỏi cố vấn</span></a>
 
     <!-- Thanh tab đáy (chỉ hiện trên điện thoại); data-page dùng chung bộ điều hướng của thanh bên -->
     <nav class="mobile-tabbar" id="mobileTabbar" aria-label="Điều hướng chính">

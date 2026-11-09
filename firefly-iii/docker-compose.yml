@@ -48,6 +48,11 @@ services:
       context: ../WalletUIClone
     container_name: wallet_ui
     restart: unless-stopped
+    # Khóa Anthropic cho cố vấn tài chính nằm riêng ở import/anthropic.env (gitignored); thiếu tệp thì cố vấn tắt, các phần khác chạy bình thường.
+    # Cố ý KHÔNG đặt vào .env dùng chung: tệp đó được nạp cho cả container Firefly.
+    env_file:
+      - path: ./import/anthropic.env
+        required: false
     environment:
       FIREFLY_URL: http://app:8080
       FIREFLY_TOKEN_FILE: /run/secrets/firefly_api_token

@@ -23,10 +23,16 @@ const contributionLib=require('./contribution');
 const billsLib=require('./bills');
 const provision=require('./provision');
 const insuranceLib=require('./insurance');
+const socialLib=require('./social');
 const cardLib=require('./card');
+const upcomingLib=require('./upcoming');
 const subaccount=require('./subaccount');
 const budgetLib=require('./budget');
 const auth=require('./auth');
+const advisorLib=require('./advisor');
+const advisorFiles=require('./advisor-files');
+const advisorActions=require('./advisor-actions');
+const {createReader:createAdvisorReader}=require('./advisor-reader');
 const healthConfig=JSON.parse(fs.readFileSync(path.join(__dirname,'health-config.json'),'utf8'));
 const SUBCATEGORY_TAG_PREFIX='finwealth-subcategory:';
 const PROPERTY_TAG_PREFIX='finwealth-property:';
@@ -346,7 +352,7 @@ async function getBills(month){
         id:item.id,name:attributes.name||'',
         amountMin:Math.abs(Number(attributes.amount_min||0)),amountMax:Math.abs(Number(attributes.amount_max||0)),amountAvg:Math.abs(Number(attributes.amount_avg||0)),
         repeatFreq:attributes.repeat_freq||'monthly',repeatLabel:BILL_FREQUENCY_LABELS[attributes.repeat_freq]||attributes.repeat_freq||'',
-        skip:Number(attributes.skip||0),active:attributes.active!==false,notes:billsLib.plainBillNotes(attributes.notes),rule:billsLib.parseBillRule(attributes.notes),date:String(attributes.date||'').slice(0,10),
+        skip:Number(attributes.skip||0),active:attributes.active!==false,notes:billsLib.plainBillNotes(attributes.notes),rule:billsLib.parseBillRule(attributes.notes),date:String(attributes.date||'').slice(0,10),endDate:String(attributes.end_date||'').slice(0,10)||null,
         nextDate:String(attributes.next_expected_match||'').slice(0,10)||billsLib.nextDue({first:String(attributes.date||'').slice(0,10),freq:attributes.repeat_freq||'monthly',skip:Number(attributes.skip||0),from:todayLocal(),endDate:String(attributes.end_date||'').slice(0,10)||null}),
         payDates:(attributes.pay_dates||[]).map(value=>String(value).slice(0,10)),
         paidDates,paid:paidDates.length>0
@@ -661,15 +667,29 @@ async function getInsurance({all=false}={}){
     try{return [id,await inProfile(id,async()=>({transactions:new Map((await getTransactions('2000-01-01',today)).map(item=>[String(item.id),item])),accounts:await getAccounts('asset')}))]}
     catch(error){warnings.push(`Không đọc được giao dịch của hồ sơ ${profiles.find(item=>item.id===id)?.name||id}: ${error.message}`);return [id,null]}
   })));
+  const claims=store.insuranceClaims(),claimLines=store.insuranceClaimLines();
   const items=contracts.map(contract=>{
     const payments=links.filter(link=>link.contractId===contract.id).map(link=>{
       const txn=loaded.get(link.profileId)?.transactions.get(link.txnId);
       return {id:link.txnId,linkId:link.id,profileId:link.profileId,kind:link.kind,type:txn?.type||null,found:Boolean(txn),date:txn?invest.day(txn.date):null,amount:txn?invest.num(txn.amount):0,description:txn?.description||'',sourceId:txn?.sourceId,destinationId:txn?.destinationId,sourceName:txn?.sourceName||'',destinationName:txn?.destinationName||''};
     });
-    return insuranceLib.describe(contract,{today,payments,statements:values.filter(value=>value.contractId===contract.id),benefits:benefits.filter(benefit=>benefit.contractId===contract.id),settings:cfg});
+    return insuranceLib.attachClaims(insuranceLib.describe(contract,{today,payments,statements:values.filter(value=>value.contractId===contract.id),benefits:benefits.filter(benefit=>benefit.contractId===contract.id),settings:cfg}),claims,claimLines);
   });
-  return {asOf:today,contracts:items,summary:insuranceLib.summarize(items),coverage:insuranceLib.coverage(items),report:insuranceLib.report(items),reconciliation:insuranceLib.reconcile(items,profileId=>loaded.get(profileId)?.accounts||[]),settings:cfg,warnings,
+  // Loại hợp đồng chỉ lưu trữ (cấu hình insurance.storageOnlyKinds, ví dụ sức khỏe) vẫn hiện trong danh sách nhưng không vào tổng hợp, mức bảo vệ, báo cáo chi phí và đối chiếu sổ.
+  const storageOnly=new Set(cfg.storageOnlyKinds||[]),counted=items.filter(item=>!storageOnly.has(item.kind));
+  return {asOf:today,contracts:items,summary:insuranceLib.summarize(counted),coverage:insuranceLib.coverage(counted),report:insuranceLib.report(counted),reconciliation:insuranceLib.reconcile(counted,profileId=>loaded.get(profileId)?.accounts||[]),settings:cfg,warnings,
     profiles:listed.map(item=>({id:item.id,name:item.name})),currentProfileId:profileKey(),group:memberIds?{name:groups.find(group=>group.id===profileKey())?.name||'',members:members.map(member=>member.name)}:null,otherProfiles,people:[...new Set(contracts.map(item=>item.insured))]};
+}
+// Bảo hiểm xã hội: hồ sơ cụ thể trả về một người; hồ sơ gộp trả về từng thành viên đã có dữ liệu BHXH (chỉ xem, ghi vẫn phải ở hồ sơ cụ thể).
+function socialOf(profile){
+  const data=socialLib.compute({person:store.socialPerson(profile.id),salaries:store.socialSalaries(profile.id),today:todayLocal(),config:healthConfig});
+  return {profileId:profile.id,profileName:profile.name||'',...data};
+}
+function getSocialInsurance(){
+  const members=groupMembers();
+  if(!members)return {available:true,group:false,people:[socialOf(profiles.find(item=>item.id===profileKey())||{id:profileKey(),name:''})]};
+  const people=members.map(socialOf).filter(item=>item.needs!=='person');
+  return {available:people.length>0,group:true,people};
 }
 async function insuranceCandidates(){
   const today=todayLocal(),[transactions,accounts]=await Promise.all([getTransactions('2000-01-01',today),getAccounts('asset')]);
@@ -690,6 +710,31 @@ async function getCards(){
       for(const card of members){const limit=Math.max(...members.map(item=>item.limit));Object.assign(card,{limit,available:limit>0?limit-debt:null,utilization:limit>0?Math.round(debt/limit*1000)/10:null,limitShared:{group:card.meta.limitGroup,debt,with:members.filter(item=>item!==card).map(item=>item.name)}})}
     }
     return {asOf:today,cards,alerts:cardLib.cardAlerts(cards,healthConfig.cardReminderDays??7),categories:{fee:healthConfig.cardFeeCategory,reward:healthConfig.cardRewardCategory},presets:healthConfig.cardPresets||[]};
+  });
+}
+// Lịch "Sắp tới" ở Trang chủ: mỗi nguồn (thẻ, hóa đơn, bảo hiểm, sổ tiết kiệm) tải độc lập, nguồn lỗi chỉ bị liệt kê trong `errors` chứ không làm hỏng cả lịch.
+async function getUpcoming(days){
+  const today=todayLocal(),horizon=Math.min(120,Math.max(1,Math.round(Number(days))||30)),until=new Date(Date.parse(`${today}T00:00:00Z`)+horizon*86400000).toISOString().slice(0,10);
+  return cached(`upcoming:${horizon}:${today}`,60_000,async()=>{
+    const [cardsResult,billsResult,insuranceResult,accountsResult,assetsResult]=await Promise.allSettled([
+      getCards(),
+      getBills(today.slice(0,7)),
+      getInsurance(),
+      getAccounts('savings'),
+      groupMembers()?getAccounts('asset'):Promise.resolve([])
+    ]);
+    const errors=[],pick=(result,label)=>{if(result.status==='fulfilled')return result.value;errors.push(label);console.error(`Lịch sắp tới: không đọc được ${label}: ${result.reason?.message||result.reason}`);return null};
+    const cards=pick(cardsResult,'thẻ tín dụng'),billMonths=pick(billsResult,'hóa đơn'),insurance=pick(insuranceResult,'bảo hiểm'),accounts=pick(accountsResult,'sổ tiết kiệm');
+    // Chỉ lấy hóa đơn của tháng này: Firefly trả "kỳ chưa trả kế tiếp" theo tháng đang xem; các kỳ sau đó tính theo lịch của hóa đơn.
+    const billRows=billMonths?billMonths.rows:null;
+    // Xem tổng hợp: ghi rõ mỗi mốc thuộc thành viên nào (thẻ lấy theo tài khoản, hợp đồng bảo hiểm theo hồ sơ chứa nó).
+    const ownerOf=new Map(((assetsResult.status==='fulfilled'?assetsResult.value:[])).map(item=>[String(item.id),item.profileName||''])),profileNames=new Map(profiles.map(item=>[item.id,item.name]));
+    const viewing=Boolean(groupMembers());
+    return upcomingLib.build({today,days:horizon,
+      cards:cards?.cards.map(card=>({...card,profileName:viewing?ownerOf.get(String(card.id))||'':''})),
+      bills:billRows,
+      insurance:insurance?.contracts.map(contract=>({...contract,profileName:viewing?profileNames.get(contract.profileId)||'':''})),
+      accounts,errors});
   });
 }
 // Nguồn ghi của giao dịch: thao tác của người dùng trên giao diện (có phiên) gắn "nhập tay"; tác vụ nền (hóa đơn tự ghi…) không gắn vì đã có dấu riêng trong ghi chú.
@@ -1106,7 +1151,7 @@ async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
   // Mục dùng chung cả hộ (nhóm hạng mục chung, quản lý kết nối Firefly) chỉ dành cho chủ. Bảo hiểm: thành viên chỉ được xem (danh sách và dự báo) hợp đồng của hồ sơ/nhóm đang xem; mọi thao tác ghi và ?all=1 chỉ dành cho chủ.
   const insuranceRead=req.method==='GET'&&((url.pathname==='/api/insurance'&&url.searchParams.get('all')!=='1')||/^\/api\/insurance\/contracts\/\d+\/projection$/.test(url.pathname));
-  if(!session.owner&&((!insuranceRead&&/^\/api\/insurance(\/|$)/.test(url.pathname))||/^\/api\/(category-groups|profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
+  if(!session.owner&&((!insuranceRead&&/^\/api\/insurance(\/|$)/.test(url.pathname))||(req.method!=='GET'&&/^\/api\/social-insurance(\/|$)/.test(url.pathname))||/^\/api\/(category-groups|profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
@@ -1247,12 +1292,31 @@ async function handleApi(req, res, url) {
   // Bảo hiểm: hợp đồng, sao kê giá trị tài khoản và giao dịch Firefly gán vào hợp đồng (dữ liệu nằm trong wallet-ui.db, không sửa giao dịch Firefly).
   if(req.method==='GET'&&url.pathname==='/api/insurance')return json(res,200,{data:await getInsurance({all:url.searchParams.get('all')==='1'})});
   if(req.method==='GET'&&url.pathname==='/api/insurance/candidates')return json(res,200,{data:await insuranceCandidates()});
+  // Bảo hiểm xã hội: chỉ lưu trong app (ngày sinh, giới tính, các mốc mức lương đóng); không đọc hay ghi giao dịch Firefly.
+  if(req.method==='GET'&&url.pathname==='/api/social-insurance')return json(res,200,{data:getSocialInsurance()});
+  if(req.method==='PUT'&&url.pathname==='/api/social-insurance/person'){store.saveSocialPerson(profileKey(),socialLib.personInput(await readJsonBody(req)));return json(res,200,{data:getSocialInsurance()})}
+  if(req.method==='POST'&&url.pathname==='/api/social-insurance/salaries'){store.saveSocialSalary(profileKey(),socialLib.salaryInput(await readJsonBody(req)));return json(res,200,{data:getSocialInsurance()})}
+  const socialSalary=url.pathname.match(/^\/api\/social-insurance\/salaries\/(\d+)$/);
+  if(socialSalary&&req.method==='DELETE'){if(!store.deleteSocialSalary(profileKey(),Number(socialSalary[1])))throw notFound('Không tìm thấy mốc lương đóng.');return json(res,200,{data:getSocialInsurance()})}
   if(req.method==='POST'&&url.pathname==='/api/insurance/contracts'){const input=await readJsonBody(req),data=insuranceLib.contractInput({...input,profileId:input.profileId||profileKey()});return json(res,201,{data:{id:store.saveInsuranceContract(null,data)}})}
   const insuranceContract=url.pathname.match(/^\/api\/insurance\/contracts\/(\d+)$/);
   if(insuranceContract&&['PUT','DELETE'].includes(req.method)){
     const id=Number(insuranceContract[1]),existing=store.insuranceContract(id);if(!existing)throw notFound('Không tìm thấy hợp đồng bảo hiểm.');
     if(req.method==='DELETE'){store.deleteInsuranceContract(id);return json(res,200,{data:{deleted:true}})}
     store.saveInsuranceContract(id,insuranceLib.contractInput({...existing,...await readJsonBody(req)}));return json(res,200,{data:{id}});
+  }
+  // Xem trước sao kê giá trị tài khoản: chạy đúng phép đối chiếu của app nhưng chưa lưu.
+  const insuranceValuePreview=url.pathname.match(/^\/api\/insurance\/contracts\/(\d+)\/values\/preview$/);
+  if(insuranceValuePreview&&req.method==='POST'){
+    const id=Number(insuranceValuePreview[1]),contract=store.insuranceContract(id);if(!contract)throw notFound('Không tìm thấy hợp đồng bảo hiểm.');
+    const row=insuranceLib.valueInput(await readJsonBody(req)),others=store.insuranceValues().filter(item=>item.contractId===id);
+    const audit=insuranceLib.audit(contract,others.filter(item=>item.asOf!==row.asOf).concat([{id:-1,contractId:id,...row}])).find(item=>item.asOf===row.asOf)||{asOf:row.asOf,periodStart:row.periodStart,checks:[]};
+    return json(res,200,{data:{row,audit,replaces:others.some(item=>item.asOf===row.asOf)}});
+  }
+  // Hồ sơ bồi thường bảo hiểm sức khỏe: /preview chỉ kiểm tra và tính hạn mức còn lại, POST thật sự lưu (cùng logic skill insurance-claim-tracker).
+  if(req.method==='POST'&&(url.pathname==='/api/insurance/claims'||url.pathname==='/api/insurance/claims/preview')){
+    const dryRun=url.pathname.endsWith('/preview');
+    return json(res,dryRun?200:201,{data:recordInsuranceClaim(await readBodyLimited(req,100_000),{dryRun})});
   }
   const insuranceValue=url.pathname.match(/^\/api\/insurance\/contracts\/(\d+)\/values$/);
   if(insuranceValue&&req.method==='POST'){const id=Number(insuranceValue[1]);if(!store.insuranceContract(id))throw notFound('Không tìm thấy hợp đồng bảo hiểm.');store.saveInsuranceValue(id,insuranceLib.valueInput(await readJsonBody(req)));return json(res,201,{data:{saved:true}})}
@@ -1268,6 +1332,9 @@ async function handleApi(req, res, url) {
     if(req.method==='DELETE'){store.deleteInsuranceBenefit(id);return json(res,200,{data:{deleted:true}})}
     store.saveInsuranceBenefit(id,{...insuranceLib.benefitInput({...existing,...await readJsonBody(req)}),contractId:existing.contractId});return json(res,200,{data:{id}});
   }
+  // Hồ sơ bồi thường được ghi bằng skill insurance-claim-tracker (chạy mã app trong container); trên giao diện chỉ xem và xóa.
+  const insuranceClaimDelete=url.pathname.match(/^\/api\/insurance\/claims\/(\d+)$/);
+  if(insuranceClaimDelete&&req.method==='DELETE'){store.deleteInsuranceClaim(Number(insuranceClaimDelete[1]));return json(res,200,{data:{deleted:true}})}
   const insuranceValueDelete=url.pathname.match(/^\/api\/insurance\/values\/(\d+)$/);
   if(insuranceValueDelete&&req.method==='DELETE'){store.deleteInsuranceValue(Number(insuranceValueDelete[1]));return json(res,200,{data:{deleted:true}})}
   const insuranceLinks=url.pathname.match(/^\/api\/insurance\/contracts\/(\d+)\/links$/);
@@ -1292,12 +1359,21 @@ async function handleApi(req, res, url) {
     return json(res,200,{data:insuranceLib.project(contract,latest,{rate:rate===null||rate===''?undefined:Number(rate),topupYear:Number(topupYear)||0,settings:insuranceLib.settings(healthConfig)})});
   }
   if(req.method==='GET'&&url.pathname==='/api/cards')return json(res,200,{data:await getCards()});
+  if(req.method==='GET'&&url.pathname==='/api/upcoming')return json(res,200,{data:await getUpcoming(url.searchParams.get('days'))});
   if(req.method==='POST'&&url.pathname==='/api/cards'){
     const input=await readJsonBody(req),name=String(input.name||'').trim().slice(0,100);
     if(!name)throw badRequest('Tên thẻ không được để trống.');
     const meta=cardLib.cardMetaInput(input,null);
     const result=await firefly('/accounts',{method:'POST',body:JSON.stringify({name,type:'asset',account_role:'ccAsset',credit_card_type:'monthlyFull',monthly_payment_date:cardLib.dueDate(meta,cardLib.closeOnOrBefore(meta.statementDay,todayLocal())),currency_code:'VND',active:true,include_net_worth:true,notes:cardLib.withMarker('',cardLib.CARD_TAG,meta)})});
     clearProfileCaches();return json(res,201,{data:{id:result.data?.id,name}});
+  }
+  // Đối chiếu một sao kê (đã đọc từ PDF/ảnh) với sổ của thẻ: chỉ đọc, không ghi gì. Dùng POST vì sao kê có thể dài.
+  const cardAudit=url.pathname.match(/^\/api\/cards\/(\d+)\/audit$/);
+  if(cardAudit&&req.method==='POST'){
+    const {item}=await cardAccount(cardAudit[1]),input=await readBodyLimited(req,400_000),today=todayLocal();
+    const {statement,warnings}=cardLib.statementInput(input.statement||input,today);
+    const audit=cardLib.auditStatement(statement,item,await getTransactions('2000-01-01',today,cardAudit[1]),healthConfig);
+    return json(res,200,{data:{card:{id:item.id,name:item.name,configured:Boolean(item.card)},statement:{statementDate:statement.statementDate,dueDate:statement.dueDate,endBalance:statement.endBalance,minPayment:statement.minPayment,limit:statement.limit,lines:statement.transactions.length},warnings,audit}});
   }
   const cardMatch=url.pathname.match(/^\/api\/cards\/(\d+)\/(setup|unset|entry|pay|points|statement)$/);
   if(cardMatch&&req.method==='POST'){
@@ -1639,6 +1715,111 @@ async function handleApi(req, res, url) {
 }
 // Chỉ phục vụ khi truy cập bằng tên máy cục bộ (chặn DNS rebinding) và chỉ nhận lệnh ghi do chính trang này gửi (chặn CSRF).
 const allowedHosts=new Set((process.env.ALLOWED_HOSTS||'localhost,127.0.0.1,[::1]').split(',').map(item=>item.trim().toLowerCase()).filter(Boolean));
+// Ghi (hoặc xem trước) một hồ sơ bồi thường: tìm hợp đồng sức khỏe theo số hợp đồng hoặc tên người được bảo hiểm, đổi tên quyền lợi thành id, rồi dùng đúng claimInput/claimChecks/limits của app.
+function recordInsuranceClaim(entry,{dryRun}){
+  const norm=value=>String(value??'').normalize('NFC').trim().toLowerCase(),fail=message=>{throw badRequest(message)};
+  const contracts=store.insuranceContracts().filter(item=>item.kind==='health'),ref=entry?.contract??entry?.contractId;
+  if(ref===undefined||ref===null||ref==='')fail('Thiếu hợp đồng (số hợp đồng hoặc tên người được bảo hiểm).');
+  const text=String(ref),byId=contracts.find(item=>String(item.id)===text),byName=contracts.filter(item=>norm(item.insured).includes(norm(text)));
+  const contract=byId||(byName.length===1?byName[0]:null);
+  if(!contract)fail(byName.length?`"${text}" khớp nhiều hợp đồng: ${byName.map(item=>`#${item.id} ${item.insured}`).join(', ')}. Dùng số hợp đồng.`:`Không tìm thấy hợp đồng sức khỏe "${text}".`);
+  const claims=store.insuranceClaims(),claimLines=store.insuranceClaimLines(),benefits=store.insuranceBenefits().filter(item=>item.contractId===contract.id);
+  const resolve=value=>{
+    if(/^\d+$/.test(String(value))){const hit=benefits.find(item=>item.id===Number(value));if(!hit)fail(`Quyền lợi #${value} không thuộc hợp đồng #${contract.id}.`);return hit.id}
+    const exact=benefits.filter(item=>norm(item.name)===norm(value));if(exact.length===1)return exact[0].id;
+    const part=benefits.filter(item=>norm(item.name).includes(norm(value)));if(part.length===1)return part[0].id;
+    fail(part.length?`Quyền lợi "${value}" khớp nhiều dòng: ${part.map(item=>`#${item.id} ${item.name}`).join(' | ')}.`:`Không có quyền lợi "${value}" trong hợp đồng #${contract.id}.`);
+  };
+  const lines=(Array.isArray(entry.lines)?entry.lines:[]).map(line=>({...line,benefitId:resolve(line.benefit??line.benefitId)}));
+  const data=insuranceLib.claimInput({...entry,contractId:contract.id,lines},benefits);
+  const existing=data.claimNo?claims.find(item=>item.contractId===contract.id&&item.claimNo===data.claimNo):null;
+  const checks=insuranceLib.claimChecks(contract,benefits,data,claims,claimLines,existing?existing.id:null);
+  const duplicate=claims.find(item=>item.contractId===contract.id&&item.id!==existing?.id&&item.treatmentDate===data.treatmentDate&&item.approved===data.approved&&item.facility===data.facility);
+  if(duplicate)checks.push({level:'warn',text:`Có thể trùng hồ sơ #${duplicate.id} (cùng ngày khám, cơ sở và số tiền được duyệt). Nếu đúng là cùng một hồ sơ thì đừng ghi lại.`});
+  let id=existing?existing.id:null;
+  if(!dryRun)id=store.saveInsuranceClaim(id,data);
+  const simClaims=claims.filter(item=>item.id!==existing?.id).concat([{id:id||-1,...data}]),simLines=claimLines.filter(line=>line.claimId!==existing?.id).concat(data.lines.map(line=>({claimId:id||-1,...line})));
+  const touched=new Set(data.lines.flatMap(line=>{const benefit=benefits.find(item=>item.id===line.benefitId);return [benefit.id,benefit.poolId].filter(Boolean)}));
+  const map=insuranceLib.limits(contract,benefits,simClaims.filter(item=>item.contractId===contract.id),simLines);
+  const after=benefits.filter(item=>item.limitType&&touched.has(item.id)).map(item=>({id:item.id,name:item.name,type:item.limitType,amount:item.amount,maxCount:item.maxCount,...map.get(item.id)}));
+  return {contract:{id:contract.id,insured:contract.insured,name:contract.name,startDate:contract.startDate,endDate:contract.endDate},saved:!dryRun,id,updated:Boolean(existing),claim:{...data,lines:data.lines.map(line=>({...line,benefit:benefits.find(item=>item.id===line.benefitId)?.name}))},checks,after};
+}
+// ---- Cố vấn tài chính (advisor*.js) ----
+// Cố vấn không có đường riêng tới dữ liệu: nó đọc lại chính các API ở trên (chỉ GET) bằng phiên đăng nhập của người hỏi, nên chủ/không chủ, hồ sơ, nhóm, hồ sơ quỹ riêng
+// đều do code phân quyền sẵn có quyết định. Route này đứng TRƯỚC handleApi vì nó là POST nhưng không ghi dữ liệu nào, nên không bị chặn bởi quy tắc "hồ sơ tổng hợp chỉ để xem".
+const advisorConfig=advisorLib.loadConfig(),proposalStore=advisorActions.createProposalStore(),attachmentStore=advisorFiles.createAttachmentStore();
+const advisor=advisorLib.createAdvisor({config:advisorConfig,port,hostHeader:'localhost',proposalStore});
+const advisorRunning=new Map(),ADVISOR_MAX_PARALLEL=4;
+async function readBodyLimited(req,limit){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>limit)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
+async function handleAdvisor(req,res,url,session){
+  if(req.method==='GET'&&url.pathname==='/api/advisor/status')return json(res,200,{data:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null,decision:advisorConfig.decision.enabled?advisorConfig.decision.model:null,specialists:Object.entries(advisorLib.SPECIALISTS).map(([key,item])=>({key,title:item.title})),limits:advisorConfig.limits}});
+  // Tài liệu đính kèm (PDF/ảnh/văn bản, kể cả PDF có mật khẩu): đọc chữ ngay, giữ trong bộ nhớ vài giờ theo từng người dùng; mật khẩu không được lưu.
+  if(req.method==='POST'&&url.pathname==='/api/advisor/attachments'){
+    if(!advisorConfig.enabled)return json(res,503,{message:'Cố vấn chưa được cấu hình khóa API.',code:'not_configured'});
+    const input=await readBodyLimited(req,17_500_000);
+    try{
+      const result=await advisorFiles.extractFile({name:input.name,data:input.data,password:input.password});
+      const item=attachmentStore.add(session.email,{...result,name:String(input.name||'tai-lieu').replace(/[\\/<>"]/g,'').slice(0,80)||'tai-lieu'});
+      return json(res,201,{data:{id:item.id,name:item.name,kind:item.kind,pages:item.pages,chars:item.text.length,images:item.images.length,truncated:item.truncated}});
+    }catch(error){
+      if(error instanceof advisorFiles.FileError)return json(res,error.status,{message:error.message,code:error.code});
+      throw error;
+    }
+  }
+  const attachmentDelete=url.pathname.match(/^\/api\/advisor\/attachments\/([0-9a-f]{16})$/);
+  if(attachmentDelete&&req.method==='DELETE')return json(res,200,{data:{removed:attachmentStore.remove(session.email,attachmentDelete[1])}});
+  // Xác nhận hoặc bỏ một đề xuất ghi sổ. Ghi thật chạy bằng phiên của người bấm, qua API của app, nên app vẫn tự chặn nếu hồ sơ chỉ để xem hoặc mục chỉ dành cho chủ.
+  const proposalAction=url.pathname.match(/^\/api\/advisor\/proposals\/([0-9a-f-]{36})\/(confirm|discard)$/);
+  if(proposalAction&&req.method==='POST'){
+    const proposal=proposalStore.get(proposalAction[1],session.email);
+    if(!proposal||proposal.status!=='pending')return json(res,404,{message:'Đề xuất không còn (đã ghi, đã bỏ hoặc hết hạn). Hãy nhờ cố vấn lập lại.',code:'gone'});
+    if(proposalAction[2]==='discard'){proposalStore.drop(proposal.id);return json(res,200,{data:{discarded:true}})}
+    const input=await readBodyLimited(req,20_000),started=Date.now(),startedAt=new Date().toISOString();
+    const writer=createAdvisorReader({port,cookieHeader:req.headers.cookie,hostHeader:'localhost'});
+    let outcome;
+    try{outcome=await advisorActions.executeProposal(proposal,input.include,writer)}
+    catch(error){return json(res,error.status||400,{message:error.message,code:error.code||'bad_input'})}
+    // Mục đã ghi bị gỡ khỏi đề xuất để bấm lại không ghi trùng; hết mục thì xóa đề xuất.
+    const written=new Set(outcome.done.map(item=>item.index));
+    proposal.items=proposal.items.filter((_,index)=>!written.has(index));
+    if(!proposal.items.length||(!outcome.failed&&!proposal.items.some(item=>item.checked!==false)))proposalStore.drop(proposal.id);
+    try{store.recordAdvisorTurn({email:session.email,scopeId:proposal.scopeId,startedAt,durationMs:Date.now()-started,status:outcome.failed?'write_partial':'write_ok',model:null,agents:['confirm'],tools:[{agent:'confirm',name:`write:${proposal.kind}`,scope:proposal.scopeName,ok:!outcome.failed,count:outcome.done.length}]})}catch(error){console.error(`Không ghi được nhật ký cố vấn: ${error.message}`)}
+    const remaining=proposalStore.get(proposal.id,session.email);
+    return json(res,outcome.failed?207:200,{data:{...outcome,remaining:remaining?advisorActions.publicView(remaining):null}});
+  }
+  if(!(req.method==='POST'&&url.pathname==='/api/advisor/chat'))return json(res,404,{message:'Không tìm thấy.'});
+  if(!advisorConfig.enabled)return json(res,503,{message:'Cố vấn chưa được cấu hình khóa API Anthropic (xem README).',code:'not_configured'});
+  const email=session.email,input=await readBodyLimited(req,150_000);
+  const hour=store.advisorUsageSince(email,new Date(Date.now()-3600_000).toISOString()),day=store.advisorUsageSince(email,new Date(Date.now()-24*3600_000).toISOString());
+  if(hour.turns>=advisorConfig.limits.perHour)return json(res,429,{message:`Đã dùng hết ${advisorConfig.limits.perHour} câu hỏi trong giờ này. Hãy thử lại sau.`,code:'quota'});
+  if(day.tokens>=advisorConfig.limits.tokensPerDay)return json(res,429,{message:'Đã dùng hết hạn mức AI của hôm nay. Hãy thử lại vào ngày mai.',code:'quota'});
+  if(advisorRunning.has(email))return json(res,409,{message:'Cố vấn vẫn đang trả lời câu hỏi trước của bạn.',code:'busy'});
+  if(advisorRunning.size>=ADVISOR_MAX_PARALLEL)return json(res,429,{message:'Cố vấn đang bận, hãy thử lại sau ít giây.',code:'busy'});
+  let messages;try{messages=advisorLib.normalizeConversation(input.messages)}catch(error){return json(res,error.status||400,{message:error.message})}
+  const attachments=attachmentStore.pick(session.email,input.attachments);
+  const controller=new AbortController(),startedAt=new Date().toISOString(),started=Date.now(),profile=selectedProfile(req,session);
+  advisorRunning.set(email,controller);
+  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+  let finished=false;
+  const emit=event=>{if(!res.writableEnded&&!res.destroyed)res.write(`${JSON.stringify(event)}\n`)};
+  res.on('close',()=>{if(!finished)controller.abort()});
+  const keepAlive=setInterval(()=>emit({type:'ping'}),15_000);
+  let status='ok',usage={},trace={agents:[],tools:[]};
+  try{
+    const seenIds=new Set([...visibleProfiles(session),...sharedProfiles(session)].map(item=>item.id)),restrictedNames=profiles.filter(item=>!seenIds.has(item.id)).map(item=>item.name);
+    const result=await advisor.ask({messages,today:todayLocal(),cookieHeader:req.headers.cookie,emit,signal:controller.signal,email,attachments,restrictedNames});
+    usage=result.usage;trace=result.trace;
+    emit({type:'done',text:result.text,scope:result.scope,notice:result.notice||null,proposals:result.proposals||[],notices:result.notices||[],route:result.route||null,truncated:Boolean(result.truncated),usage:{input:usage.input,output:usage.output,cacheRead:usage.cacheRead},usd:Math.round(result.usd*10000)/10000});
+  }catch(error){
+    status=error.code||'error';usage=error.usage||usage;trace=error.trace||trace;
+    if(status!=='aborted')console.error(`advisor (${email}): ${status}: ${error.message}`);
+    emit({type:'error',message:error.message,code:status});
+  }finally{
+    finished=true;clearInterval(keepAlive);advisorRunning.delete(email);
+    try{store.recordAdvisorTurn({email,scopeId:profile?.id||'',startedAt,durationMs:Date.now()-started,status,model:advisorConfig.model,usage,agents:trace.agents,tools:trace.tools})}catch(error){console.error(`Không ghi được nhật ký cố vấn: ${error.message}`)}
+    res.end();
+  }
+}
 function foreignRequestReason(req){
   const host=String(req.headers.host||'').toLowerCase();
   if(!allowedHosts.has(host.replace(/:\d+$/,'')))return 'Host không được phép.';
@@ -1676,7 +1857,7 @@ function denyAnonymous(req,res,url){
   if(['GET','HEAD'].includes(req.method)&&(url.pathname==='/'||url.pathname==='/index.html'))return serveLogin(res);
   return json(res,401,{message:'Cần đăng nhập.',code:'unauthenticated'});
 }
-http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
+http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/advisor/'))await handleAdvisor(req,res,url,session);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
   console.log(`Wallet UI listening on :${port}`);
   setTimeout(snapshotProfiles,30_000);setInterval(snapshotProfiles,3*3600_000);
   // Giữ sẵn đệm nặng (tài khoản, toàn bộ lịch sử giao dịch qua báo cáo sức khỏe, thẻ) để lần mở trang đầu tiên sau khi khởi động hoặc để máy rảnh không phải chờ Firefly đọc lại.

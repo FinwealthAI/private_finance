@@ -21,6 +21,32 @@ function balanceSnapshots(accounts,transactions,dates){
   return result;
 }
 
+// Tài sản ròng cuối mỗi tháng từ tháng có dữ liệu đầu tiên (tối đa HISTORY_MAX_MONTHS tháng) tới hôm nay, kèm cơ cấu theo loại.
+// Mỗi số dư rơi vào đúng một phần nên tổng các phần luôn bằng tài sản ròng của mốc đó (cùng cách gom với cơ cấu hiện tại; ví đang âm gộp vào "nợ và ví âm").
+const HISTORY_MAX_MONTHS=120,HISTORY_MIN_MONTHS=12;
+const HISTORY_PARTS=['cash','savings','securities','gold','forex','realEstate','fixed','earmarked','receivables','debt'];
+function netWorthHistory({counted,liabilities,groupOf,transactions,today}){
+  const month=today.slice(0,7),floor=shiftMonth(month,-HISTORY_MAX_MONTHS);
+  const firsts=[...transactions.map(item=>day(item.date)),...counted.map(item=>item.openingDate)].filter(value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')).sort();
+  const startMonth=(firsts[0]||today).slice(0,7),from=[startMonth<floor?floor:startMonth,shiftMonth(month,-HISTORY_MIN_MONTHS)].sort()[0];
+  const months=[];for(let cursor=from;cursor<month;cursor=shiftMonth(cursor,1))months.push(cursor);
+  const dates=[...months.map(monthEnd),today],snapshots=balanceSnapshots(counted,transactions,dates),byId=new Map(counted.map(item=>[String(item.id),item])),debtOwners=new Set(liabilities);
+  const points=dates.map(date=>{
+    const parts=Object.fromEntries(HISTORY_PARTS.map(key=>[key,0]));
+    for(const [id,balance] of snapshots.get(date)){
+      const item=byId.get(id);if(!item)continue;
+      const group=debtOwners.has(item)?'liability':groupOf(item);
+      if(group==='provision')parts.receivables+=balance;
+      else if(group==='liability')parts[balance>=0?'receivables':'debt']+=balance;
+      else if(balance<0)parts.debt+=balance;
+      else parts[HISTORY_PARTS.includes(group)&&group!=='debt'?group:'fixed']+=balance;
+    }
+    for(const key of HISTORY_PARTS)parts[key]=Math.round(parts[key]);
+    return {date,value:HISTORY_PARTS.reduce((total,key)=>total+parts[key],0),parts};
+  });
+  return {parts:HISTORY_PARTS,points};
+}
+
 // Nhóm của hạng mục chi: chỉ nhóm "Chi phí sinh hoạt" tính vào chi phí sinh hoạt (mẫu số của số tháng sống được).
 const CATEGORY_GROUPS=[
   {key:'living',label:'Chi phí sinh hoạt'},
@@ -85,6 +111,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   // Tài sản ròng: 12 cuối tháng gần nhất + hôm nay.
   const dates=[...Array.from({length:12},(_,index)=>monthEnd(shiftMonth(month,index-12))),today],snapshots=balanceSnapshots(counted,transactions,dates);
   const netWorthSeries=dates.map(date=>({date,value:sum([...snapshots.get(date).values()])}));
+  const netWorthHistoryData=netWorthHistory({counted,liabilities,groupOf,transactions,today});
 
   // Gom số dư hiện tại theo nhóm. Số dư âm của ví/tài khoản thường không phải nợ vay nên tách riêng, không trừ vào quỹ.
   const totals={cash:0,savings:0,securities:0,gold:0,forex:0,realEstate:0,fixed:0,earmarked:0,receivables:0},overdrawn=[],cardDebts=[],loanDebts=[];let allowance=0;
@@ -152,7 +179,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
       currentMonth:flow.find(row=>row.month===month),
       averageRate:ratio(incomeTotal-expenseTotal+exemptTotal,incomeTotal),exemptTotal,exemptLabels:CATEGORY_GROUPS.filter(group=>SAVINGS_EXEMPT_GROUPS.has(group.key)).map(group=>group.label),window},
     budget:budgets?{scopeName:budgets.scopeName||null,limit:budgets.totals.limit,spent:budgets.totals.spent,percent:budgets.totals.percent,unbudgetedCount:budgets.totals.unbudgetedCount,withLimit:budgets.rows.filter(row=>row.limit>0).length,top:budgets.rows.filter(row=>row.limit>0).slice(0,5)}:null,
-    netWorth:{series:netWorthSeries,current:netWorthSeries.at(-1).value,
+    netWorth:{series:netWorthSeries,history:netWorthHistoryData,current:netWorthSeries.at(-1).value,
       composition:[['cash','Tiền mặt & ngân hàng'],['savings','Tiết kiệm'],['securities','Chứng khoán'],['gold','Vàng'],['forex','Ngoại tệ'],['realEstate','Bất động sản'],['fixed','Tài sản khác'],['earmarked','Quỹ có mục đích riêng'],['receivables','Cho vay (phải thu)']].map(([key,label])=>({key,label,value:totals[key]||0})).filter(item=>item.value>0),
       assets:assetTotal,debt:debtTotal,overdrawn},
     runway:{livingCost,window,months:previous.map(row=>({month:row.month,value:row.livingExpense})),
@@ -169,4 +196,4 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   };
 }
 
-module.exports={buildHealth,CATEGORY_GROUPS,defaultCategoryGroup};
+module.exports={buildHealth,netWorthHistory,balanceSnapshots,CATEGORY_GROUPS,defaultCategoryGroup};

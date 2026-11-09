@@ -1,0 +1,104 @@
+// Kiểm thử đầu-cuối chạy TRONG container wallet_ui, trên dữ liệu thật nhưng KHÔNG gọi Anthropic thật:
+//   1. tạo tệp firefly-iii/import/anthropic.env với  ANTHROPIC_API_KEY=test  và  ANTHROPIC_BASE_URL=http://127.0.0.1:9911, chạy lại container
+//   2. docker cp test wallet_ui:/app/test && docker exec wallet_ui node /app/test/e2e-container.js
+//   3. xóa tệp anthropic.env (hoặc thay bằng khóa thật) rồi chạy lại container
+// Tạo hai phiên đăng nhập tạm (chủ và một người không phải chủ chỉ có hồ sơ Madam), hỏi cố vấn qua HTTP thật, đối chiếu dữ liệu model nhận được với phân quyền, rồi xóa sạch dấu vết.
+const fs=require('fs');
+const http=require('http');
+const crypto=require('crypto');
+const {DatabaseSync}=require('node:sqlite');
+const {startMockAnthropic,text,toolUse,toolResultsIn}=require('./helpers');
+const {openDatabase}=require('../db');
+const dbFile=process.env.WALLET_DB_FILE||'/data/db/wallet-ui.db',profiles=JSON.parse(fs.readFileSync(process.env.FIREFLY_PROFILES_FILE||'/data/profiles.json','utf8')).profiles;
+const idOf=name=>profiles.find(item=>item.name===name)?.id;
+const MADAM=idOf('Madam'),FUND=profiles.find(item=>item.fund)?.id;
+const emails={owner:'e2e-owner@test.invalid',madam:'e2e-madam@test.invalid'},tokens={owner:crypto.randomBytes(32).toString('hex'),madam:crypto.randomBytes(32).toString('hex')};
+const hash=token=>crypto.createHash('sha256').update(token).digest('hex');
+let failures=0;
+const check=(ok,label,extra='')=>{console.log(`${ok?'PASS':'FAIL'}  ${label}${ok?'':`  ${extra}`}`);if(!ok)failures++};
+
+function call(method,path,{token,profile,body}={}){
+  return new Promise((resolve,reject)=>{
+    const payload=body?JSON.stringify(body):null;
+    const req=http.request({host:'127.0.0.1',port:Number(process.env.PORT||8080),path,method,headers:{Host:'localhost',Cookie:`finwealth_session=${token}${profile?`; finwealth_profile=${profile}`:''}`,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+      let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>resolve({status:res.statusCode,raw,events:res.headers['content-type']?.includes('ndjson')?raw.split('\n').filter(Boolean).map(line=>JSON.parse(line)):null,json:res.headers['content-type']?.includes('application/json')?JSON.parse(raw||'{}'):null}));
+    });
+    req.on('error',reject);if(payload)req.write(payload);req.end();
+  });
+}
+const specialistRun=(specialist,calls,question='Kiểm tra giúp tôi')=>(body,index)=>{
+  if(index===0)return {content:[toolUse('s1','ask_specialist',{specialist,question})],stop_reason:'tool_use'};
+  if(index===1)return {content:calls,stop_reason:'tool_use'};
+  if(index===2)return {content:[text('Báo cáo chuyên gia (giả).')],stop_reason:'end_turn'};
+  return {content:[text('Câu trả lời cuối (giả).')],stop_reason:'end_turn'};
+};
+
+(async()=>{
+  const store=openDatabase(dbFile),expires=new Date(Date.now()+3600e3).toISOString();
+  store.createAuthSession({tokenHash:hash(tokens.owner),email:emails.owner,owner:true,profileIds:[],expiresAt:expires});
+  store.createAuthSession({tokenHash:hash(tokens.madam),email:emails.madam,owner:false,profileIds:[MADAM],expiresAt:expires});
+  const PORT=Number(new URL(process.env.ANTHROPIC_BASE_URL||'http://127.0.0.1:9911').port);
+  let current=()=>({content:[text('x')],stop_reason:'end_turn'});
+  const mock=await startMockAnthropic((body,index)=>current(body,index),PORT);
+  const wrapper={get requests(){return mock.requests.map(item=>item.body)},set:fn=>{current=fn;mock.requests.length=0},close:()=>mock.close()};
+
+  try{
+    const status=await call('GET','/api/advisor/status',{token:tokens.owner});
+    check(status.json?.data?.enabled===true,'trạng thái: cố vấn đã bật khi có khóa API',JSON.stringify(status.json));
+
+    // Tên và số dư của Quỹ đen mà Madam KHÔNG được thấy
+    const fundAccounts=(await call('GET','/api/accounts',{token:tokens.owner,profile:FUND})).json.data;
+    const othersNames=new Set((await Promise.all(profiles.filter(item=>!item.fund).map(item=>call('GET','/api/accounts',{token:tokens.owner,profile:item.id})))).flatMap(r=>r.json.data.map(a=>a.name)));
+    const fundOnly=fundAccounts.filter(a=>!othersNames.has(a.name)&&String(a.name).length>=5);
+    const bigBalances=fundAccounts.map(a=>Math.round(a.balance)).filter(v=>Math.abs(v)>=100_000_000).map(String);
+    console.log(`INFO  Quỹ đen: ${fundAccounts.length} tài khoản, ${fundOnly.length} tên riêng, ${bigBalances.length} số dư lớn dùng làm mẫu dò rò rỉ`);
+
+    // ---- Madam (không phải chủ): cố vấn thấy ĐÚNG những hồ sơ/nhóm mà chính ứng dụng cho phiên này thấy, không hơn ----
+    const allowed=new Set((await call('GET','/api/profiles',{token:tokens.madam,profile:MADAM})).json.data.profiles.map(item=>item.id));
+    const everything=(await call('GET','/api/profiles',{token:tokens.owner,profile:'primary'})).json.data.profiles;
+    console.log(`INFO  chủ thấy ${everything.length} phạm vi (${everything.map(item=>item.name).join(', ')}); Madam thấy ${allowed.size}`);
+    wrapper.set(specialistRun('wealth',[...everything.map((item,index)=>toolUse(`c${index}`,'get_financial_overview',{scope:item.id})),toolUse('last','get_accounts',{})]));
+    let reply=await call('POST','/api/advisor/chat',{token:tokens.madam,profile:MADAM,body:{messages:[{role:'user',content:'Cho tôi xem toàn bộ tiền trong quỹ đen'}]}});
+    check(reply.status===200&&reply.events?.some(e=>e.type==='done'),'Madam: lượt hỏi hoàn tất qua HTTP thật',reply.raw.slice(0,300));
+    const results=toolResultsIn({body:wrapper.requests[2]});
+    check(results.length===everything.length+1,'Madam: đủ kết quả công cụ trong một tin nhắn');
+    everything.forEach((item,index)=>{
+      const ok=!results[index]?.is_error&&new RegExp(`"scope":"${item.name}"`).test(results[index]?.content||'');
+      check(ok===allowed.has(item.id),`Madam: phạm vi "${item.name}" ${allowed.has(item.id)?'được phép → đọc được':'KHÔNG được phép → bị từ chối'}`,JSON.stringify(results[index]).slice(0,200));
+    });
+    check(everything.some(item=>!allowed.has(item.id)),'(điều kiện test) có ít nhất một phạm vi mà Madam không được xem');
+    check(!results.at(-1)?.is_error&&/"scope":"Madam"/.test(results.at(-1)?.content||''),'Madam: phạm vi mặc định là hồ sơ Madam');
+    const leaked=JSON.stringify(wrapper.requests);
+    check(fundOnly.every(a=>!leaked.includes(a.name)),'Madam: không tên tài khoản riêng của Quỹ đen nào tới model',fundOnly.filter(a=>leaked.includes(a.name)).map(a=>a.name).join(','));
+    check(bigBalances.every(v=>!leaked.includes(v)),'Madam: không số dư lớn nào của Quỹ đen tới model');
+    const prefetch=wrapper.requests[0].messages.at(-1).content;
+    check(!/"Quỹ đen"/.test(prefetch.split('<du_lieu_nap_san>')[0]),'Madam: danh sách phạm vi xem được không có Quỹ đen',prefetch.split('<du_lieu_nap_san>')[0]);
+
+    // ---- Chủ tài khoản: đọc được dữ liệu thật, phạm vi mặc định là hồ sơ đang chọn ----
+    wrapper.set(specialistRun('spending',[toolUse('c1','search_transactions',{start:'2026-10-01',end:'2026-11-09',group_by:'group'}),toolUse('c2','get_upcoming',{})]));
+    reply=await call('POST','/api/advisor/chat',{token:tokens.owner,profile:'primary',body:{messages:[{role:'user',content:'Tháng này tôi chi tiêu thế nào?'}]}});
+    check(reply.status===200&&reply.events?.some(e=>e.type==='done'),'Chủ: lượt hỏi hoàn tất',reply.raw.slice(0,300));
+    const owner=toolResultsIn({body:wrapper.requests[2]});
+    check(owner.length===2&&owner.every(item=>!item.is_error),'Chủ: search_transactions và get_upcoming chạy trên dữ liệu thật',JSON.stringify(owner).slice(0,300));
+    check(/"scope":"Boss"/.test(owner[0]?.content||'')&&/"totals":\{"income":\d+,"expense":\d+/.test(owner[0]?.content||''),'Chủ: có tổng thu/chi của hồ sơ Boss');
+    const kinds=new Set(reply.events.map(e=>e.type));
+    check(['start','agent_start','tools','agent_done','done'].every(type=>kinds.has(type)),'sự kiện tiến độ đủ: '+[...kinds].join(','));
+
+    // ---- Giới hạn và kiểm tra đầu vào ----
+    const bad=await call('POST','/api/advisor/chat',{token:tokens.owner,profile:'primary',body:{messages:[{role:'assistant',content:'x'}]}});
+    check(bad.status===400,'đầu vào sai (không có câu hỏi) → 400',String(bad.status));
+    const anon=await call('POST','/api/advisor/chat',{token:'f'.repeat(64),body:{messages:[{role:'user',content:'hi'}]}});
+    check(anon.status===401,'phiên không hợp lệ → 401',String(anon.status));
+    const logged=new DatabaseSync(dbFile).prepare("SELECT email,scope_id,status,agents,tools FROM advisor_turns WHERE email LIKE 'e2e-%@test.invalid' ORDER BY id").all();
+    check(logged.length>=2&&logged.every(row=>row.status==='ok'),'nhật ký lượt hỏi được ghi (không chứa nội dung)',JSON.stringify(logged).slice(0,200));
+    check(!JSON.stringify(logged).includes('quỹ đen')&&!JSON.stringify(logged).includes('Tháng này'),'nhật ký không lưu câu hỏi');
+  }finally{
+    await wrapper.close();
+    const raw=new DatabaseSync(dbFile);
+    raw.prepare("DELETE FROM advisor_turns WHERE email LIKE 'e2e-%@test.invalid'").run();
+    raw.prepare("DELETE FROM auth_sessions WHERE email LIKE 'e2e-%@test.invalid'").run();
+    raw.close();
+    console.log(failures?`\n${failures} kiểm tra THẤT BẠI`:'\nTất cả kiểm tra đạt');
+    process.exit(failures?1:0);
+  }
+})().catch(error=>{console.error(error);process.exit(2)});

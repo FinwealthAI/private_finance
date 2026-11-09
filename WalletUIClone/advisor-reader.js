@@ -1,0 +1,114 @@
+// Lớp đọc dữ liệu của cố vấn tài chính.
+// Nguyên tắc phân quyền: cố vấn KHÔNG có token Firefly, không mở SQLite và không gọi hàm nội bộ của server. Mọi số liệu đi qua
+// chính API của ứng dụng (loopback) bằng phiên đăng nhập của NGƯỜI ĐANG HỎI, nên quyền xem (hồ sơ, nhóm, hồ sơ quỹ riêng, chủ/không chủ...)
+// do server.js quyết định ở một chỗ duy nhất; thêm quy tắc phân quyền mới ở đó là cố vấn tự tuân theo, không phải sửa lại ở đây.
+// Ở đây chỉ thêm các chốt chặn thu hẹp hơn: chỉ GET, chỉ các đường dẫn trong danh sách cho phép, và chỉ hồ sơ nằm trong /api/profiles của phiên.
+const http=require('http');
+
+const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
+// Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
+const READ_PATHS=new Set(['/api/profiles','/api/health','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/budgets','/api/group-budget','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills']);
+// POST chỉ-đọc: gửi nội dung dài (sao kê, hồ sơ) để app đối chiếu/kiểm tra mà KHÔNG ghi gì (dùng được trong công cụ của agent).
+const READ_POST_ROUTES=[/^\/api\/cards\/\d+\/audit$/,/^\/api\/insurance\/contracts\/\d+\/values\/preview$/,/^\/api\/insurance\/claims\/preview$/];
+// Đường GHI: chỉ chạy khi người dùng bấm xác nhận một đề xuất (advisor-actions.executeProposal). Công cụ của agent KHÔNG có hàm write.
+const WRITE_ROUTES=[/^\/api\/transactions$/,/^\/api\/cards\/\d+\/(statement|points|entry)$/,/^\/api\/insurance\/contracts\/\d+\/values$/,/^\/api\/insurance\/claims$/];
+const MAX_BYTES=8*1024*1024;
+
+class ReaderError extends Error{
+  constructor(message,status=500,code='error'){super(message);this.status=status;this.code=code}
+}
+
+function cookieValue(header,name){
+  const match=String(header||'').split(';').map(item=>item.trim()).find(item=>item.startsWith(`${name}=`));
+  if(!match)return null;
+  try{return decodeURIComponent(match.slice(name.length+1))}catch{return null}
+}
+const plain=text=>String(text||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();
+
+// Số tài khoản, số thẻ, số điện thoại... không cần cho tư vấn: giữ 4 số cuối để còn phân biệt được tài khoản.
+const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d{5})[A-Za-z0-9]{9,}(?![A-Za-z0-9])/g,value=>`***${value.slice(-4)}`);
+
+function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000}){
+  const token=cookieValue(cookieHeader,SESSION_COOKIE);
+  if(!/^[0-9a-f]{64}$/.test(token||''))throw new ReaderError('Cần đăng nhập.',401,'unauthenticated');
+  const startProfile=cookieValue(cookieHeader,PROFILE_COOKIE)||'';
+  let scopePromise=null;
+  const cache=new Map();
+
+  function request(pathWithQuery,profileId,{method='GET',body}={}){
+    const payload=body===undefined?null:Buffer.from(JSON.stringify(body));
+    return new Promise((resolve,reject)=>{
+      const req=http.request({host:'127.0.0.1',port,path:pathWithQuery,method,timeout:timeoutMs,headers:{
+        Host:hostHeader,Accept:'application/json','Accept-Encoding':'identity',
+        ...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:{}),
+        Cookie:`${SESSION_COOKIE}=${token}; ${PROFILE_COOKIE}=${encodeURIComponent(profileId)}`
+      }},res=>{
+        const chunks=[];let size=0;
+        res.on('data',chunk=>{size+=chunk.length;if(size>MAX_BYTES){req.destroy(new ReaderError('Dữ liệu quá lớn để đọc.',502,'too_large'));return}chunks.push(chunk)});
+        res.on('end',()=>{
+          let body=null;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{}
+          if(res.statusCode>=200&&res.statusCode<300&&body)return resolve(body.data);
+          const message=body?.message||`Máy chủ trả về HTTP ${res.statusCode}.`;
+          if(res.statusCode===401)return reject(new ReaderError('Phiên đăng nhập đã hết hạn.',401,'unauthenticated'));
+          if(res.statusCode===403)return reject(new ReaderError(`Không có quyền xem mục này: ${message}`,403,'forbidden'));
+          reject(new ReaderError(message,res.statusCode,'upstream'));
+        });
+        res.on('error',reject);
+      });
+      req.on('timeout',()=>req.destroy(new ReaderError('Quá thời gian chờ dữ liệu.',504,'timeout')));
+      req.on('error',error=>reject(error instanceof ReaderError?error:new ReaderError(`Không đọc được dữ liệu: ${error.message}`,502,'upstream')));
+      req.end(payload||undefined);
+    });
+  }
+
+  // Danh sách hồ sơ/nhóm mà phiên này được xem — chính danh sách giao diện hiển thị trong ô chọn hồ sơ.
+  function scopes(){
+    if(!scopePromise)scopePromise=request('/api/profiles',startProfile).then(data=>({
+      currentId:data.currentId,
+      list:(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.group?{members:item.members}:{}),readOnly:Boolean(item.group||item.shared)}))
+    }));
+    return scopePromise;
+  }
+
+  async function resolveScope(requested){
+    const {currentId,list}=await scopes();
+    const wanted=String(requested||'').trim();
+    if(!wanted){
+      if(!currentId)throw new ReaderError('Phiên này chưa có hồ sơ nào để xem.',403,'no_scope');
+      return currentId;
+    }
+    const found=list.find(item=>item.id===wanted)||list.filter(item=>plain(item.name)===plain(wanted))[0];
+    if(!found)throw new ReaderError(`Hồ sơ/nhóm "${wanted}" không tồn tại hoặc tài khoản này không được phép xem. Các hồ sơ/nhóm xem được: ${list.map(item=>item.name).join(', ')||'(không có)'}.`,403,'scope_not_allowed');
+    return found.id;
+  }
+
+  async function get(path,params={},scope){
+    if(!READ_PATHS.has(path))throw new ReaderError('Đường dẫn dữ liệu không được phép.',403,'path_not_allowed');
+    const scopeId=path==='/api/profiles'?startProfile:await resolveScope(scope);
+    const query=new URLSearchParams(Object.entries(params).filter(([,value])=>value!==undefined&&value!==null&&value!=='').map(([key,value])=>[key,String(value)])).toString();
+    const target=query?`${path}?${query}`:path,key=`${scopeId}|${target}`;
+    if(!cache.has(key)){
+      const pending=request(target,scopeId);
+      cache.set(key,pending);
+      pending.catch(()=>cache.delete(key));
+    }
+    return cache.get(key);
+  }
+  // POST chỉ-đọc (đối chiếu/xem trước). Không cache vì nội dung gửi lên khác nhau mỗi lần.
+  async function post(path,body,scope){
+    if(!READ_POST_ROUTES.some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn không được phép.',403,'path_not_allowed');
+    return request(path,await resolveScope(scope),{method:'POST',body});
+  }
+  // GHI: chỉ cho hồ sơ không ở chế độ chỉ xem; dùng riêng cho bước xác nhận đề xuất.
+  async function write(path,body,scope){
+    if(!WRITE_ROUTES.some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn ghi không được phép.',403,'path_not_allowed');
+    const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);
+    if(!found||found.readOnly||found.kind==='group')throw new ReaderError('Hồ sơ đang chọn chỉ để xem (nhóm tổng hợp hoặc hồ sơ của thành viên khác). Hãy chọn hồ sơ của chính bạn để ghi.',403,'read_only_scope');
+    return request(path,id,{method:'POST',body});
+  }
+  async function scopeName(scope){const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);return found?.name||id}
+
+  return {scopes,get,post,write,resolveScope,scopeName};
+}
+
+module.exports={createReader,ReaderError,maskIdentifiers,READ_PATHS,cookieValue,plain};

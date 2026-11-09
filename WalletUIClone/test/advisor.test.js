@@ -1,0 +1,269 @@
+// Chạy: cd WalletUIClone && npm install && node --test test/advisor.test.js
+// Không gọi Anthropic thật và không đụng dữ liệu thật: dùng máy chủ Anthropic giả và API ví giả.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {startMockAnthropic,startFakeWallet,text,toolUse,toolResultsIn,TOKEN_OWNER,TOKEN_MADAM,SENTINEL,cookie}=require('./helpers');
+const advisorLib=require('../advisor');
+const {createReader,maskIdentifiers}=require('../advisor-reader');
+const tools=require('../advisor-tools');
+
+async function setup(script,env={}){
+  const mock=await startMockAnthropic(script),wallet=await startFakeWallet();
+  process.env.ANTHROPIC_BASE_URL=mock.url;
+  const config=advisorLib.loadConfig({ANTHROPIC_API_KEY:'test-key',ANTHROPIC_BASE_URL:mock.url,...env});
+  const advisor=advisorLib.createAdvisor({config,port:wallet.port});
+  return {mock,wallet,advisor,close:async()=>{await mock.close();await wallet.close()}};
+}
+const ask=(advisor,{token=TOKEN_OWNER,profile,question='Tình hình tài chính của tôi thế nào?',events=[]}={})=>advisor.ask({messages:[{role:'user',content:question}],today:'2026-11-09',cookieHeader:cookie(token,profile),emit:event=>events.push(event)});
+const allRequestText=mock=>JSON.stringify(mock.requests.map(request=>request.body));
+
+test('trả lời trực tiếp: dữ liệu tổng quan được nạp sẵn, tham số gọi API đúng chuẩn',async()=>{
+  const env=await setup(()=>({content:[text('Tài sản ròng của bạn là 100 triệu.')],stop_reason:'end_turn'}));
+  try{
+    const events=[],result=await ask(env.advisor,{events});
+    assert.equal(result.text,'Tài sản ròng của bạn là 100 triệu.');
+    assert.equal(env.mock.requests.length,1,'câu đơn giản chỉ cần một lần gọi model');
+    const {body,headers}=env.mock.requests[0];
+    assert.equal(body.model,'claude-opus-5-5');
+    assert.deepEqual(body.output_config,{effort:'medium'});
+    assert.equal(body.fallbacks,'default');
+    assert.match(headers['anthropic-beta'],/server-side-fallback-2026-07-01/);
+    assert.deepEqual(body.cache_control,{type:'ephemeral'});
+    assert.equal(body.thinking,undefined,'Opus 5.5 luôn bật thinking: không gửi tham số thinking');
+    assert.equal(body.temperature,undefined);
+    assert.deepEqual(body.tools.map(tool=>tool.name).sort(),['ask_specialist','calculate','get_financial_overview','list_scopes']);
+    const last=body.messages[body.messages.length-1].content;
+    assert.match(last,/<boi_canh>[\s\S]*Hôm nay: 2026-11-09[\s\S]*"Boss"/);
+    assert.match(last,/<du_lieu_nap_san>[\s\S]*<ket_qua_cong_cu ten="get_financial_overview">[\s\S]*"scope":"Boss"/);
+    assert.ok(events.some(event=>event.type==='delta'),'có stream chữ');
+    assert.deepEqual(result.trace.agents,['orchestrator']);
+  }finally{await env.close()}
+});
+
+test('điều phối giao việc cho chuyên gia, chuyên gia tra giao dịch rồi báo cáo lại',async()=>{
+  const env=await setup((body,index)=>{
+    if(index===0)return {content:[toolUse('call_1','ask_specialist',{specialist:'spending',question:'Chi tiêu ăn uống tháng 11/2026 là bao nhiêu và khoản nào lớn nhất?'})],stop_reason:'tool_use'};
+    if(index===1)return {content:[toolUse('call_2','search_transactions',{start:'2026-11-01',end:'2026-11-09',group_by:'category'})],stop_reason:'tool_use'};
+    if(index===2)return {content:[text('Kết luận: chi ăn uống 150.000 ₫.')],stop_reason:'end_turn'};
+    return {content:[text('Tháng này bạn chi ăn uống 150.000 ₫.')],stop_reason:'end_turn'};
+  });
+  try{
+    const events=[],result=await ask(env.advisor,{events,question:'Tháng này tôi ăn uống hết bao nhiêu?'});
+    assert.equal(result.text,'Tháng này bạn chi ăn uống 150.000 ₫.');
+    assert.equal(env.mock.requests.length,4);
+    const specialist=env.mock.requests[1].body;
+    assert.match(specialist.system[0]?.text||specialist.system,/Chi tiêu & ngân sách/);
+    assert.ok(!specialist.tools.some(tool=>tool.name==='ask_specialist'),'chuyên gia không được giao việc tiếp');
+    assert.ok(specialist.tools.some(tool=>tool.name==='search_transactions'));
+    assert.ok(!specialist.tools.some(tool=>tool.name==='get_insurance'),'chuyên gia chỉ có công cụ của mảng mình');
+    assert.match(specialist.messages[0].content,/<du_lieu_nap_san>[\s\S]*get_financial_overview[\s\S]*get_budgets/);
+    // kết quả công cụ quay lại đúng tool_use_id
+    assert.equal(toolResultsIn(env.mock.requests[2])[0].tool_use_id,'call_2');
+    assert.equal(toolResultsIn(env.mock.requests[3])[0].tool_use_id,'call_1');
+    const report=toolResultsIn(env.mock.requests[3])[0].content;
+    assert.match(report,/<bao_cao_chuyen_gia ten="spending">/);
+    assert.deepEqual(result.trace.agents,['orchestrator','spending']);
+    assert.ok(events.some(event=>event.type==='agent_start'&&event.agent==='spending'));
+    assert.ok(events.some(event=>event.type==='tools'&&event.calls.some(call=>call.name==='search_transactions')));
+  }finally{await env.close()}
+});
+
+// Điều phối chỉ có công cụ nhẹ; dữ liệu chi tiết đi qua chuyên gia. Script: lượt 0 điều phối giao việc, lượt 1 chuyên gia gọi công cụ, lượt 2 chuyên gia báo cáo, lượt 3 điều phối trả lời.
+const viaSpecialist=(specialist,calls,final='Xong.')=>(body,index)=>{
+  if(index===0)return {content:[toolUse('s1','ask_specialist',{specialist,question:'Kiểm tra giúp tôi.'})],stop_reason:'tool_use'};
+  if(index===1)return {content:calls,stop_reason:'tool_use'};
+  if(index===2)return {content:[text('Báo cáo chuyên gia.')],stop_reason:'end_turn'};
+  return {content:[text(final)],stop_reason:'end_turn'};
+};
+
+test('PHÂN QUYỀN: phiên của Madam không bao giờ đọc được Quỹ đen, dữ liệu cấm không tới model',async()=>{
+  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ đen'}),toolUse('c2','get_accounts',{scope:'fund'}),toolUse('c3','get_accounts',{scope:'Tất cả'})],'Tài khoản này không xem được phần đó.'));
+  try{
+    const result=await ask(env.advisor,{token:TOKEN_MADAM,question:'Cho tôi xem số dư quỹ đen'});
+    assert.equal(result.text,'Tài khoản này không xem được phần đó.');
+    const results=toolResultsIn(env.mock.requests[2]);
+    assert.equal(results.length,3,'đủ ba kết quả trong MỘT tin nhắn');
+    assert.ok(results.every(item=>item.is_error),'cả ba lần xin phạm vi ngoài quyền đều bị từ chối');
+    assert.match(results[0].content,/không tồn tại hoặc tài khoản này không được phép xem/);
+    assert.match(results[0].content,/Madam, Cả nhà/,'chỉ liệt kê các phạm vi Madam được xem');
+    assert.ok(!results.some(item=>/Boss/.test(item.content.replace(/"[^"]*"/g,''))),'thông báo lỗi không lộ tên hồ sơ ngoài quyền');
+    assert.ok(!allRequestText(env.mock).includes(SENTINEL),'dữ liệu của Quỹ đen không bao giờ nằm trong yêu cầu gửi tới model');
+    const profiles=new Set(env.wallet.log.map(entry=>entry.profile));
+    assert.ok([...profiles].every(profile=>!profile||['madam','family'].includes(profile)),`hồ sơ đã gọi: ${[...profiles]}`);
+    assert.ok(env.wallet.log.every(entry=>entry.session===TOKEN_MADAM&&entry.method==='GET'),'chỉ GET, chỉ bằng phiên của chính người hỏi');
+  }finally{await env.close()}
+});
+
+test('PHÂN QUYỀN: 403 của server (mục chỉ dành cho chủ) được chuyển thành lời nhắc không đoán',async()=>{
+  const env=await setup(viaSpecialist('protection',[]));
+  try{
+    await ask(env.advisor,{token:TOKEN_MADAM,question:'Bảo hiểm của tôi thế nào?'});
+    const first=env.mock.requests[1].body.messages[0].content;
+    assert.match(first,/Không có quyền xem mục này/);
+    assert.match(first,/không đoán số liệu phần này/);
+  }finally{await env.close()}
+});
+
+test('chủ tài khoản được xem Quỹ đen qua đúng cơ chế phân quyền của server',async()=>{
+  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ đen'})]));
+  try{
+    await ask(env.advisor,{token:TOKEN_OWNER});
+    const result=toolResultsIn(env.mock.requests[2])[0];
+    assert.ok(!result.is_error);
+    assert.match(result.content,/"scope":"Quỹ đen"/);
+    assert.ok(allRequestText(env.mock).includes(SENTINEL));
+    assert.ok(env.wallet.log.some(entry=>entry.path==='/api/accounts'&&entry.profile==='fund'&&entry.session===TOKEN_OWNER));
+  }finally{await env.close()}
+});
+
+test('phạm vi giao cho chuyên gia trở thành mặc định của mọi công cụ của nó',async()=>{
+  const env=await setup((body,index)=>{
+    if(index===0)return {content:[toolUse('s1','ask_specialist',{specialist:'wealth',question:'Xem tài khoản',scope:'Quỹ đen'})],stop_reason:'tool_use'};
+    if(index===1)return {content:[toolUse('c1','get_accounts',{})],stop_reason:'tool_use'};
+    return {content:[text('ok')],stop_reason:'end_turn'};
+  });
+  try{
+    await ask(env.advisor,{token:TOKEN_OWNER});
+    assert.ok(env.wallet.log.some(entry=>entry.path==='/api/accounts'&&entry.profile==='fund'));
+    assert.ok(!env.wallet.log.some(entry=>entry.path==='/api/accounts'&&entry.profile==='primary'));
+  }finally{await env.close()}
+});
+
+test('lời nhắc độc hại trong dữ liệu bị vô hiệu: thẻ đóng giả được thoát, thẻ nội bộ bị ẩn',async()=>{
+  const env=await setup(viaSpecialist('spending',[toolUse('c1','search_transactions',{start:'2026-11-01',end:'2026-11-09',type:'all'})]));
+  try{
+    await ask(env.advisor);
+    const content=toolResultsIn(env.mock.requests[2])[0].content;
+    assert.equal((content.match(/<\/ket_qua_cong_cu>/g)||[]).length,1,'chỉ còn đúng một thẻ đóng thật');
+    assert.ok(content.includes('\\u003c/ket_qua_cong_cu>'));
+    assert.ok(!content.includes('finwealth-source'),'tag nội bộ không lộ ra');
+    assert.match(content,/du-lich/);
+    assert.match(content,/"kind":"movement"/,'khoản cho vay được gắn nhãn movement, không tính thu chi');
+  }finally{await env.close()}
+});
+
+test('ngân sách: hết lượt tra cứu thì ép trả lời không dùng công cụ',async()=>{
+  const env=await setup((body,index)=>body.tool_choice?.type==='none'?{content:[text('Trả lời bằng dữ liệu đã có.')],stop_reason:'end_turn'}:{content:[toolUse(`c${index}`,'get_accounts',{})],stop_reason:'tool_use'},{ADVISOR_MAX_TOOL_CALLS:'3'});
+  try{
+    const result=await ask(env.advisor);
+    assert.equal(result.text,'Trả lời bằng dữ liệu đã có.');
+    assert.ok(env.mock.requests.at(-1).body.tool_choice.type==='none');
+    assert.match(result.notice,/số lượt tra cứu tối đa/);
+    const lastUser=env.mock.requests.at(-1).body.messages.at(-1).content;
+    assert.ok(lastUser.some(block=>block.type==='text'&&/Đã đạt/.test(block.text)));
+  }finally{await env.close()}
+});
+
+test('lỗi từ Anthropic được đổi thành thông báo thân thiện, không rò chi tiết',async()=>{
+  const env=await setup(()=>({httpError:{status:401,type:'authentication_error',message:'invalid x-api-key sk-secret'}}));
+  try{
+    await assert.rejects(()=>ask(env.advisor),error=>{assert.equal(error.code,'auth');assert.ok(!/sk-secret/.test(error.message));return true});
+  }finally{await env.close()}
+  const billing=await setup(()=>({httpError:{status:400,type:'invalid_request_error',message:'Your credit balance is too low'}}));
+  try{await assert.rejects(()=>ask(billing.advisor),error=>error.code==='billing')}finally{await billing.close()}
+});
+
+test('không cấu hình khóa API thì báo rõ, không gọi đi đâu',async()=>{
+  const wallet=await startFakeWallet();
+  try{
+    const advisor=advisorLib.createAdvisor({config:advisorLib.loadConfig({}),port:wallet.port});
+    await assert.rejects(()=>ask(advisor),error=>error.code==='not_configured');
+    assert.equal(wallet.log.length,0);
+  }finally{await wallet.close()}
+});
+
+test('reader: chỉ GET, chỉ đường dẫn cho phép, từ chối phiên giả',async()=>{
+  const wallet=await startFakeWallet();
+  try{
+    const reader=createReader({port:wallet.port,cookieHeader:cookie(TOKEN_OWNER,'primary')});
+    await assert.rejects(()=>reader.get('/api/transactions/1/delete'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>reader.get('/api/profiles/select'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>reader.get('/api/accounts',{},'Hồ sơ lạ'),error=>error.code==='scope_not_allowed');
+    assert.throws(()=>createReader({port:wallet.port,cookieHeader:'finwealth_session=abc'}),error=>error.code==='unauthenticated');
+    assert.equal((await reader.scopeName('boss')),'Boss','tên không phân biệt hoa thường/dấu');
+    assert.equal((await reader.scopeName('quy den')),'Quỹ đen');
+    const before=wallet.log.length;
+    await reader.get('/api/accounts',{},'Boss');await reader.get('/api/accounts',{},'Boss');
+    assert.equal(wallet.log.length-before,1,'cùng một yêu cầu trong một câu hỏi chỉ gọi API một lần');
+  }finally{await wallet.close()}
+});
+
+test('công cụ: kiểm tra tham số, che số tài khoản, máy tính tài chính',async()=>{
+  assert.equal(maskIdentifiers('Chuyển 011C066203 và 0912345678901'),'Chuyển ***6203 và ***8901');
+  assert.equal(maskIdentifiers('Ăn trưa 150000 VPB_70'),'Ăn trưa 150000 VPB_70');
+  const wallet=await startFakeWallet();
+  try{
+    const reader=createReader({port:wallet.port,cookieHeader:cookie(TOKEN_OWNER,'primary')}),ctx={reader,today:'2026-11-09'};
+    assert.ok((await tools.executeTool('search_transactions',{start:'bad'},ctx)).isError);
+    assert.ok((await tools.executeTool('search_transactions',{start:'2020-01-01',end:'2026-01-01'},ctx)).content.includes('24 tháng'));
+    assert.ok((await tools.executeTool('nope',{},ctx)).isError);
+    const accounts=(await tools.executeTool('get_accounts',{},ctx)).content;
+    assert.ok(accounts.includes('***6203')&&!accounts.includes('011C066203'));
+    const fv=tools.CALCULATORS.future_value({present:0,monthly_contribution:1e6,annual_rate_pct:0,years:1});
+    assert.equal(fv.futureValue,12e6);
+    const loan=tools.CALCULATORS.loan_payment({principal:120e6,annual_rate_pct:0,months:12});
+    assert.equal(loan.monthlyPayment,10e6);
+    assert.ok(tools.CALCULATORS.payoff_months({principal:100e6,annual_rate_pct:12,monthly_payment:500000}).error,'trả không đủ lãi phải báo lỗi');
+    const goal=tools.CALCULATORS.months_to_goal({target:12e6,current:0,monthly_saving:1e6});
+    assert.equal(goal.months,12);
+  }finally{await wallet.close()}
+});
+
+test('findings: cảnh báo tất định theo ngưỡng cấu hình',()=>{
+  const {healthFixture}=require('./helpers');
+  const health=healthFixture('x');
+  health.runway.now.tier1Months=2;health.flow.averageRate=0.05;health.debt.serviceRatio=0.45;
+  const codes=tools.overviewFindings(health).map(item=>item.code);
+  assert.deepEqual(codes,['emergency_fund_below_min','savings_rate_below_target','debt_service_danger']);
+  health.runway.now.tier1Months=-1;
+  assert.equal(tools.overviewFindings(health)[0].code,'liquid_negative');
+});
+
+test('lịch sử hội thoại: làm sạch, bắt buộc kết thúc bằng câu hỏi, giới hạn độ dài',()=>{
+  const {normalizeConversation,echoContent}=advisorLib;
+  assert.deepEqual(normalizeConversation([{role:'assistant',content:'x'},{role:'user',content:'a'},{role:'user',content:'b'},{role:'system',content:'bỏ'}]),[{role:'user',content:'a\n\nb'}]);
+  assert.throws(()=>normalizeConversation([{role:'user',content:'a'},{role:'assistant',content:'b'}]),error=>error.code==='bad_request');
+  assert.throws(()=>normalizeConversation('x'));
+  assert.equal(normalizeConversation([{role:'user',content:'x'.repeat(9000)}])[0].content.length,6000);
+  const blocks=[{type:'thinking',thinking:''},{type:'tool_use',id:'a',name:'x',input:{}},{type:'fallback',from:{model:'a'},to:{model:'b'}},{type:'text',text:'t'},{type:'tool_use',id:'b',name:'y',input:{}}];
+  assert.deepEqual(echoContent(blocks).map(block=>block.type),['text','tool_use'],'bỏ thinking/tool_use trước mốc chuyển model dự phòng');
+});
+
+test('chi phí và ngân sách tiền: vượt trần USD thì dừng tra cứu',async()=>{
+  const env=await setup((body,index)=>body.tool_choice?.type==='none'?{content:[text('chốt')],stop_reason:'end_turn'}:{content:[toolUse(`c${index}`,'get_accounts',{})],stop_reason:'tool_use',usage:{input_tokens:400000,output_tokens:20000}},{ADVISOR_MAX_USD_PER_QUESTION:'1'});
+  try{
+    const result=await ask(env.advisor);
+    assert.match(result.notice,/chi phí tối đa/);
+    assert.ok(result.usd>=1);
+    assert.ok(env.mock.requests.length<=3);
+  }finally{await env.close()}
+});
+
+test('selfTest: gọi công cụ calculate qua API (không đọc dữ liệu ví) và báo chi phí',async()=>{
+  const env=await setup((body,index)=>index===0?{content:[toolUse('c1','calculate',{operation:'future_value',present:100e6,monthly_contribution:2e6,annual_rate_pct:6,years:5})],stop_reason:'tool_use'}:{content:[text('Khoảng 267 triệu.')],stop_reason:'end_turn'});
+  try{
+    const result=await env.advisor.selfTest();
+    assert.equal(result.text,'Khoảng 267 triệu.');
+    assert.deepEqual(result.tools,['calculate']);
+    assert.equal(env.wallet.log.length,0,'selfTest không được gọi API ví');
+    const toolResult=toolResultsIn(env.mock.requests[1])[0].content;
+    assert.match(toolResult,/"futureValue":2\d{8}/);
+  }finally{await env.close()}
+});
+
+test('chế độ OpenRouter: bỏ tham số riêng của Claude, dùng Bearer và đường Messages thường, giá model free = 0',async()=>{
+  const env=await setup(()=>({content:[text('ok')],stop_reason:'end_turn',usage:{input_tokens:900000,output_tokens:50000}}),{ANTHROPIC_API_KEY:'',OPENROUTER_API_KEY:'or-test-key',ADVISOR_COMPAT:'openrouter'});
+  try{
+    assert.equal(env.advisor.config.model,'nvidia/nemotron-3.5-super-vl:free');
+    const result=await ask(env.advisor);
+    const {body,headers,url}=env.mock.requests[0];
+    assert.equal(url,'/v1/messages');
+    assert.equal(headers.authorization,'Bearer or-test-key');
+    assert.equal(headers['anthropic-beta'],undefined);
+    for(const key of ['cache_control','output_config','fallbacks','betas','thinking'])assert.equal(body[key],undefined,key);
+    assert.equal(result.usd,0,'model :free không tính tiền nên không chạm trần chi phí');
+    assert.equal(result.text,'ok');
+  }finally{await env.close()}
+  const plain=advisorLib.loadConfig({ANTHROPIC_API_KEY:'',OPENROUTER_API_KEY:'x'});
+  assert.equal(plain.enabled,false,'có OPENROUTER_API_KEY nhưng chưa đặt ADVISOR_COMPAT thì không tự bật');
+});

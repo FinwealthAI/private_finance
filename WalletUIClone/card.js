@@ -222,7 +222,7 @@ function buildCard(account,transactions,today,config){
   const fees=total(FEE_KINDS),refunds=total(['feeRefund']),received=total(['reward']),estimated=sum(closed,cycle=>cycle.value);
   return {
     ...base,meta,limit,available:limit>0?limit-debt:null,utilization:limit>0?Math.round(debt/limit*1000)/10:null,
-    cycle:{statementDay:meta.statementDay,dueDay:meta.dueDay||null,dueOffset:meta.dueOffset||null,lastClose,nextClose:upcomingClose,daysToClose:dayDiff(today,upcomingClose),spend:current.spend},
+    cycle:{statementDay:meta.statementDay,dueDay:meta.dueDay||null,dueOffset:meta.dueOffset||null,lastClose,nextClose:upcomingClose,nextDue:dueDate(meta,upcomingClose),daysToClose:dayDiff(today,upcomingClose),spend:current.spend},
     statement:{...latest,status,daysLeft:dayDiff(today,latest.due),daysLate,lateInterest:status==='overdue'&&meta.apr>0?Math.round(latest.remaining*meta.apr/100*daysLate/365):0,lateFee:status==='overdue'&&meta.lateFee?Math.round(Math.min(meta.lateFee.max>0?meta.lateFee.max:Infinity,Math.max(meta.lateFee.min||0,latest.remaining*meta.lateFee.pct/100))):0},
     statements,fee:feeInfo(meta,entries,spending,today),
     reward:meta.reward?{mode:meta.reward.mode,unit:meta.reward.unit||null,pointValue:meta.reward.pointValue||0,current,previous:closed[0],history:closed.map(cycle=>({close:cycle.close,spend:cycle.spend,reward:cycle.reward,value:cycle.value})),points:pointsEstimate(meta,cycles,spending)}:null,
@@ -298,4 +298,46 @@ function cardAlerts(cards,reminderDays){
     .sort((a,b)=>(a.status==='overdue'?-1:0)-(b.status==='overdue'?-1:0)||a.due.localeCompare(b.due));
 }
 
-module.exports={CARD_TAG,ENTRY_TAG,ENTRY_KINDS,FEE_KINDS,parseCardMeta,parseEntry,plainNotes,withMarker,entryKind,entryPlan,cardMetaInput,setPoints,setStatement,buildCard,cardAlerts,closeOnOrBefore,nextClose,prevClose,dueAfter,dueDate,computeReward,auditStatement};
+// ===== Sao kê đọc từ tài liệu (PDF/ảnh): chuẩn hóa và tự kiểm. =====
+// Lỗi định dạng ném 400; lệch số học (các dòng không cộng ra tổng in trên sao kê, sao kê không cân) trả trong warnings để người gọi quyết định có chặn hay không.
+function statementInput(input,today){
+  input=input&&typeof input==='object'?input:{};
+  const text=(value,max)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
+  const date=(value,label,{required=false,future=false}={})=>{
+    const raw=text(value,10);
+    if(!raw){if(required)fail(`${label} là bắt buộc.`);return undefined}
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(raw)||Number.isNaN(Date.parse(`${raw}T00:00:00Z`)))fail(`${label} không hợp lệ (cần dạng YYYY-MM-DD).`);
+    if(!future&&raw>today)fail(`${label} không được ở tương lai.`);
+    return raw;
+  };
+  const money=(value,label,{required=false,signed=false}={})=>{
+    if(value===undefined||value===null||value===''){if(required)fail(`${label} là bắt buộc.`);return undefined}
+    const amount=Number(value);
+    if(!Number.isFinite(amount)||Math.abs(amount)>1e12||(!signed&&amount<0))fail(`${label} không hợp lệ.`);
+    return Math.round(amount);
+  };
+  const statementDate=date(input.statementDate,'Ngày chốt sao kê',{required:true}),endBalance=money(input.endBalance,'Dư nợ cuối kỳ',{required:true,signed:true});
+  const lines=(Array.isArray(input.transactions)?input.transactions:[]).slice(0,300).map((line,index)=>{
+    const at=`dòng ${index+1}`,amount=money(line?.amount,`Số tiền ${at}`,{required:true,signed:true});
+    if(!amount)fail(`Số tiền ${at} bằng 0.`);
+    const lineDate=date(line.date,`Ngày ${at}`,{required:true});
+    return {date:lineDate,postDate:date(line.postDate,`Ngày hạch toán ${at}`)||lineDate,description:text(line.description,200)||'(không có diễn giải)',mcc:text(line.mcc,8)||undefined,amount};
+  });
+  const pointLines=(Array.isArray(input.pointLines)?input.pointLines:[]).slice(0,300).map((line,index)=>({description:text(line?.description,200),amount:money(line?.amount,`Số tiền dòng điểm ${index+1}`,{required:true}),points:money(line?.points,`Điểm dòng ${index+1}`,{required:true})}));
+  const pointInput=input.points&&typeof input.points==='object'?input.points:{};
+  const points={earned:money(pointInput.earned,'Điểm tích trong kỳ'),available:money(pointInput.available,'Điểm còn lại'),expiring:money(pointInput.expiring,'Điểm sắp hết hạn'),date:date(pointInput.date,'Ngày sao kê điểm')};
+  const statement={statementDate,dueDate:date(input.dueDate,'Hạn thanh toán',{future:true}),periodStart:date(input.periodStart,'Ngày đầu kỳ'),endBalance,minPayment:money(input.minPayment,'Thanh toán tối thiểu'),limit:money(input.limit,'Hạn mức'),interestMonthly:input.interestMonthly===undefined||input.interestMonthly===null||input.interestMonthly===''?undefined:bounded(input.interestMonthly,0,20,'Lãi suất tháng',{integer:false}),accountNo:text(input.accountNo,40)||undefined,last4:text(input.last4,8)||undefined,transactions:lines,pointLines,points:Object.fromEntries(Object.entries(points).filter(([,value])=>value!==undefined))};
+  const debits=sum(lines.filter(line=>line.amount>0),line=>line.amount),credits=sum(lines.filter(line=>line.amount<0),line=>-line.amount);
+  const opening=money(input.openingBalance,'Dư nợ đầu kỳ',{signed:true}),totalDebits=money(input.totalDebits,'Tổng phát sinh nợ'),totalCredits=money(input.totalCredits,'Tổng phát sinh có');
+  const warnings=[],fmt=value=>Math.round(value).toLocaleString('vi-VN');
+  if(totalDebits!==undefined&&Math.abs(debits-totalDebits)>1)warnings.push(`Các dòng chi cộng ra ${fmt(debits)} đ nhưng tổng phát sinh nợ in trên sao kê là ${fmt(totalDebits)} đ.`);
+  if(totalCredits!==undefined&&Math.abs(credits-totalCredits)>1)warnings.push(`Các dòng thanh toán/hoàn cộng ra ${fmt(credits)} đ nhưng tổng phát sinh có in trên sao kê là ${fmt(totalCredits)} đ.`);
+  if(opening!==undefined){
+    const expectedEnd=opening+(totalDebits??debits)-(totalCredits??credits);
+    if(Math.abs(expectedEnd-endBalance)>TOLERANCE)warnings.push(`Sao kê không cân: kỳ trước ${fmt(opening)} đ + nợ − có = ${fmt(expectedEnd)} đ, nhưng dư nợ cuối kỳ ghi ${fmt(endBalance)} đ.`);
+  }
+  if(!lines.length)warnings.push('Không có dòng giao dịch nào nên không đối chiếu được từng khoản.');
+  return {statement,warnings};
+}
+
+module.exports={CARD_TAG,ENTRY_TAG,ENTRY_KINDS,FEE_KINDS,parseCardMeta,parseEntry,plainNotes,withMarker,entryKind,entryPlan,cardMetaInput,setPoints,setStatement,buildCard,cardAlerts,closeOnOrBefore,nextClose,prevClose,dueAfter,dueDate,computeReward,auditStatement,statementInput};

@@ -105,7 +105,45 @@
     "staleMonths": 13,
     "coverWarnYears": 3,
     "coverDangerYears": 1,
-    "costGrowth": 0.08
+    "costGrowth": 0.08,
+    "storageOnlyKinds": ["health"]
+  },
+  "socialInsurance": {
+    "checkedAt": "2026-11-05",
+    "retirementAge": { "male": 62, "female": 60 },
+    "roadmapCompleteBirth": { "male": "1966-04", "female": "1976-01" },
+    "minYears": 15,
+    "pensionStartsNextMonth": true,
+    "maxRate": 0.75,
+    "pensionRate": {
+      "male": { "points": [[15, 0.40], [20, 0.45]], "perYearAfter": 0.02 },
+      "female": { "points": [[15, 0.45]], "perYearAfter": 0.02 }
+    },
+    "rates": {
+      "employee": [
+        { "key": "pension", "label": "BHXH (hưu trí, tử tuất)", "rate": 0.08 },
+        { "key": "health", "label": "BHYT", "rate": 0.015 },
+        { "key": "unemployment", "label": "BHTN", "rate": 0.01 }
+      ],
+      "employer": [
+        { "key": "social", "label": "BHXH (hưu trí, tử tuất, ốm đau, thai sản, TNLĐ-BNN)", "rate": 0.175 },
+        { "key": "health", "label": "BHYT", "rate": 0.03 },
+        { "key": "unemployment", "label": "BHTN", "rate": 0.01 }
+      ]
+    },
+    "luongCoSo": [["2024-07", 2340000], ["2026-07", 2530000]],
+    "capTimes": 20,
+    "adjustFactors": {
+      "2015": 1.35, "2016": 1.33, "2017": 1.28, "2018": 1.23, "2019": 1.20, "2020": 1.16,
+      "2021": 1.14, "2022": 1.11, "2023": 1.07, "2024": 1.03, "2025": 1.00
+    },
+    "adjustNote": "Hệ số trượt giá 2019–2025 theo Công văn 340/BHXH-CSXH (2026); 2015–2018 là số nội suy vì nguồn chỉ nêu khoảng 1,36–1,23. Tháng từ nay về sau coi hệ số 1 (giá hôm nay).",
+    "sources": [
+      "Luật BHXH 41/2024/QH15 (hiệu lực 01/07/2025): Điều 64 điều kiện, Điều 66 tỷ lệ hưởng, Điều 72 mức bình quân tiền lương",
+      "Nghị định 135/2020/NĐ-CP: tuổi nghỉ hưu nam 62, nữ 60 sau lộ trình",
+      "Nghị định 161/2026/NĐ-CP: lương cơ sở 2,53 triệu từ 01/07/2026, trần đóng 20 lần",
+      "Số liệu lấy từ báo và trang pháp luật, chưa đối chiếu văn bản gốc; có dự thảo sửa Luật BHXH 2024 ngày 17/06/2026"
+    ]
   },
   "cardFeeCategory": "Chi phí tài chính",
   "cardFeeCategories": [

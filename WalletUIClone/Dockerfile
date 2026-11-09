@@ -1,10 +1,16 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY index.html style.css script.js server.js health.js invest.js db.js topup.js bills.js provision.js insurance.js card.js auth.js capital.js contribution.js subaccount.js budget.js login.html health-config.json category-taxonomy.json ./
+# poppler-utils: pdftotext/pdftoppm để cố vấn đọc sao kê PDF (kể cả PDF có mật khẩu)
+RUN apk add --no-cache poppler-utils
+# Phụ thuộc duy nhất: SDK chính thức của Anthropic cho cố vấn tài chính (khóa phiên bản trong package-lock.json)
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY index.html style.css script.js server.js health.js invest.js db.js topup.js bills.js provision.js insurance.js card.js auth.js capital.js contribution.js subaccount.js budget.js social.js upcoming.js advisor.js advisor-reader.js advisor-tools.js advisor-actions.js advisor-files.js advisor-selftest.js login.html health-config.json category-taxonomy.json ./
 COPY manifest.webmanifest ./
+COPY advisor-skills ./advisor-skills
 COPY vendor ./vendor
 COPY icons ./icons
-RUN node --check server.js && node --check health.js && node --check invest.js && node --check db.js && node --check topup.js && node --check bills.js && node --check provision.js && node --check insurance.js && node --check card.js && node --check auth.js && node --check capital.js && node --check contribution.js && node --check subaccount.js && node --check budget.js && node --check script.js
+RUN node --check server.js && node --check health.js && node --check invest.js && node --check db.js && node --check topup.js && node --check bills.js && node --check provision.js && node --check insurance.js && node --check card.js && node --check auth.js && node --check capital.js && node --check contribution.js && node --check subaccount.js && node --check budget.js && node --check social.js && node --check upcoming.js && node --check advisor.js && node --check advisor-reader.js && node --check advisor-tools.js && node --check advisor-actions.js && node --check advisor-files.js && node --check advisor-selftest.js && node --check script.js
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
 CMD ["node", "server.js"]

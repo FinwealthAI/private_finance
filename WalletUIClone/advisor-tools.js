@@ -1,0 +1,370 @@
+// Công cụ dữ liệu cho cố vấn tài chính. Mỗi công cụ đọc qua advisor-reader (tức qua API của ứng dụng bằng phiên của người hỏi) rồi nén về bản tóm tắt gọn:
+// model không cần và không nên nhìn cả JSON thô hàng trăm KB. Con số nào cũng lấy từ hệ thống; cảnh báo ("findings") và phép tính tài chính do code làm, model chỉ giải thích.
+const {ReaderError,maskIdentifiers,plain}=require('./advisor-reader');
+const actions=require('./advisor-actions');
+
+const MAX_TOOL_CHARS=30_000;
+const num=value=>Number.isFinite(Number(value))?Math.round(Number(value)):0;
+const money2=value=>Number.isFinite(Number(value))?Math.round(Number(value)*100)/100:null;
+const pct=fraction=>Number.isFinite(Number(fraction))&&fraction!==null?Math.round(Number(fraction)*1000)/10:null;
+const day=value=>String(value||'').slice(0,10);
+const text=(value,max=160)=>{const clean=maskIdentifiers(String(value??'').replace(/\[FINWEALTH_[A-Z_]+\]\{.*?\}(?=\s|$)/gs,'').replace(/\s+/g,' ').trim());return clean.length>max?`${clean.slice(0,max)}…`:clean};
+const NOISE_KEYS=new Set(['createdAt','updatedAt','notes','anchorDate','ids','items','monthItems']);
+// Chỉ lấy các trường đơn giản (chuỗi, số, boolean) — chịu được việc API thêm trường, và loại các mảng/đối tượng lồng nhau nặng.
+const scalars=(object,omit=[])=>Object.fromEntries(Object.entries(object||{}).filter(([key,value])=>!NOISE_KEYS.has(key)&&!omit.includes(key)&&(typeof value==='number'||typeof value==='boolean'||(typeof value==='string'&&value!==''))).map(([key,value])=>[key,typeof value==='string'?text(value):value]));
+const topRows=(rows,max,order)=>{const sorted=order?[...rows].sort(order):rows;return {rows:sorted.slice(0,max),omitted:Math.max(0,sorted.length-max)}};
+const ageOf=(birth,today)=>{const born=day(birth);if(!/^\d{4}-\d{2}-\d{2}$/.test(born))return null;let age=Number(today.slice(0,4))-Number(born.slice(0,4));if(today.slice(5)<born.slice(5))age-=1;return age};
+const daysUntil=(date,today)=>Math.round((Date.parse(`${day(date)}T00:00:00Z`)-Date.parse(`${today}T00:00:00Z`))/86400000);
+const finding=(code,severity,message,evidence={})=>({code,severity,text:message,evidence});
+
+// ---- Kiểm tra tham số (tập con JSON Schema đủ cho các công cụ ở đây: chuỗi, số, boolean, enum, mảng và đối tượng lồng nhau) ----
+function validateValue(rule,item,at){
+  if(rule.type==='array'){
+    if(!Array.isArray(item))return {error:`${at} phải là một danh sách.`};
+    if(rule.maxItems&&item.length>rule.maxItems)return {error:`${at} tối đa ${rule.maxItems} phần tử.`};
+    const value=[];
+    for(const [index,element] of item.entries()){const checked=validateValue(rule.items,element,`${at}[${index+1}]`);if(checked.error)return checked;value.push(checked.value)}
+    return {value};
+  }
+  if(rule.type==='object')return validateObject(rule,item,at);
+  if(rule.type==='integer'||rule.type==='number'){
+    const number=Number(item);
+    if(!Number.isFinite(number)||(rule.type==='integer'&&!Number.isInteger(number)))return {error:`${at} phải là số${rule.type==='integer'?' nguyên':''}.`};
+    if(rule.minimum!==undefined&&number<rule.minimum)return {error:`${at} phải ≥ ${rule.minimum}.`};
+    if(rule.maximum!==undefined&&number>rule.maximum)return {error:`${at} phải ≤ ${rule.maximum}.`};
+    return {value:number};
+  }
+  if(rule.type==='boolean'){if(typeof item!=='boolean')return {error:`${at} phải là true/false.`};return {value:item}}
+  const textValue=String(item).normalize('NFC').trim();
+  if(rule.maxLength&&textValue.length>rule.maxLength)return {error:`${at} quá dài.`};
+  if(rule.pattern&&!new RegExp(rule.pattern).test(textValue))return {error:`${at} sai định dạng${rule.format?` (${rule.format})`:''}.`};
+  if(rule.enum&&!rule.enum.includes(textValue))return {error:`${at} phải là một trong: ${rule.enum.join(', ')}.`};
+  return {value:textValue};
+}
+function validateObject(schema,input,at=''){
+  const source=input&&typeof input==='object'&&!Array.isArray(input)?input:{},value={},prefix=at?`${at}.`:'';
+  for(const key of Object.keys(source))if(!schema.properties?.[key])return {error:`Tham số không hợp lệ: ${prefix}${key}.`};
+  for(const key of schema.required||[])if(source[key]===undefined||source[key]===null||source[key]==='')return {error:`Thiếu tham số bắt buộc: ${prefix}${key}.`};
+  for(const [key,rule] of Object.entries(schema.properties||{})){
+    const item=source[key];if(item===undefined||item===null||item==='')continue;
+    const checked=validateValue(rule,item,`${prefix}${key}`);if(checked.error)return checked;
+    value[key]=checked.value;
+  }
+  return {value};
+}
+const validateInput=(schema,input)=>validateObject(schema,input,'');
+
+// ---- Cảnh báo tất định (chỉ phát hiện theo ngưỡng cấu hình, không kết luận nguyên nhân) ----
+function overviewFindings(health){
+  const out=[],runway=health.runway||{},now=runway.now||{},flow=health.flow||{},debt=health.debt||{},budget=health.budget||{};
+  const min=num(runway.min),target=num(runway.target);
+  if(now.tier1Months<0)out.push(finding('liquid_negative','high','Tiền mặt/ngân hàng/tiết kiệm trừ đi dư nợ thẻ đang âm.',{tier1:num(now.tier1),liquid:num(now.liquid)}));
+  else if(min&&now.tier1Months<min)out.push(finding('emergency_fund_below_min','high',`Quỹ khẩn cấp (tiền mặt, ngân hàng, tiết kiệm) chỉ đủ ${money2(now.tier1Months)} tháng sinh hoạt, dưới mức tối thiểu ${min} tháng.`,{months:money2(now.tier1Months),min,target}));
+  else if(target&&now.tier1Months<target)out.push(finding('emergency_fund_below_target','info',`Quỹ khẩn cấp đủ ${money2(now.tier1Months)} tháng, trên mức tối thiểu ${min} nhưng dưới mục tiêu ${target} tháng.`,{months:money2(now.tier1Months),min,target}));
+  if(Number.isFinite(flow.averageRate)&&flow.target&&flow.averageRate*100<flow.target)out.push(finding('savings_rate_below_target','warn',`Tỷ lệ tiết kiệm trung bình ${flow.window||''} tháng là ${pct(flow.averageRate)}%, dưới mục tiêu ${flow.target}%.`,{averageRatePct:pct(flow.averageRate),targetPct:flow.target}));
+  const service=Number.isFinite(debt.serviceRatio)?debt.serviceRatio*100:null;
+  if(service!==null&&debt.danger&&service>=debt.danger)out.push(finding('debt_service_danger','high',`Tiền trả nợ hằng tháng chiếm ${money2(service)}% thu nhập, vượt ngưỡng nguy hiểm ${debt.danger}%.`,{servicePct:money2(service),danger:debt.danger}));
+  else if(service!==null&&debt.warn&&service>=debt.warn)out.push(finding('debt_service_warn','warn',`Tiền trả nợ hằng tháng chiếm ${money2(service)}% thu nhập, vượt ngưỡng cảnh báo ${debt.warn}%.`,{servicePct:money2(service),warn:debt.warn}));
+  if((health.netWorth?.overdrawn||[]).length)out.push(finding('overdrawn_accounts','warn','Có tài khoản tiền đang âm số dư.',{count:health.netWorth.overdrawn.length}));
+  if(budget.limit>0&&budget.percent>=100)out.push(finding('budget_exceeded','warn',`Đã chi ${money2(budget.percent)}% ngân sách tháng này.`,{limit:num(budget.limit),spent:num(budget.spent)}));
+  else if(budget.limit>0&&budget.percent>=80)out.push(finding('budget_near_limit','info',`Đã chi ${money2(budget.percent)}% ngân sách tháng này.`,{limit:num(budget.limit),spent:num(budget.spent)}));
+  if(num(debt.receivablesNet)>0)out.push(finding('receivables_unprovisioned','info','Có khoản cho vay chưa được trích dự phòng đủ.',{net:num(debt.receivablesNet)}));
+  return out;
+}
+
+function overviewDigest(health,months=6){
+  const groupLabels=new Map((health.categories?.groups||[]).map(item=>[item.key,item.label]));
+  const flow=health.flow||{},runway=health.runway||{},now=runway.now||{},debt=health.debt||{},budget=health.budget||{},netWorth=health.netWorth||{},investments=health.investments||{};
+  const monthRow=row=>({month:row.month,income:num(row.income),expense:num(row.expense),livingExpense:num(row.livingExpense),savingsExemptExpense:num(row.exemptExpense),debtRepaid:num(row.repay),saved:num(row.saved),savingRatePct:pct(row.rate),expenseByGroup:Object.fromEntries(Object.entries(row.groups||{}).map(([key,value])=>[groupLabels.get(key)||key,num(value)]))});
+  return {
+    asOf:health.asOf,currentMonth:health.month,currency:'VND',
+    glossary:{savingRate:'(thu − chi + chi thuộc nhóm miễn trừ như đầu tư/bảo hiểm/khấu hao) / thu',runway:'số tháng sinh hoạt trang trải được: tier1 = tiền mặt + ngân hàng + tiết kiệm − dư nợ thẻ; tier2 = tier1 + đầu tư; tier3 = tier2 + tài sản khác',debtService:'trung bình tiền trả nợ mỗi tháng / thu nhập trung bình'},
+    netWorth:{current:num(netWorth.current),assets:num(netWorth.assets),debt:num(netWorth.debt),composition:(netWorth.composition||[]).map(item=>({label:item.label,value:num(item.value)})),seriesNote:'monthlySeries: giá trị cuối mỗi tháng, điểm cuối cùng là hôm nay',monthlySeries:(netWorth.series||[]).slice(-13).map(item=>({date:item.date,value:num(item.value)}))},
+    cashflow:{currentMonthSoFar:flow.currentMonth?monthRow(flow.currentMonth):null,recentMonths:(flow.rows||[]).slice(-months).map(monthRow),targetSavingRatePct:flow.target,averageSavingRatePct:pct(flow.averageRate),averageWindowMonths:flow.window,savingsExemptLabels:flow.exemptLabels},
+    runway:{livingCostPerMonth:num(runway.livingCost),windowMonths:runway.window,liquid:num(now.liquid),savings:num(now.savings),investments:num(now.investments),otherAssets:num(now.others),monthsTier1:money2(now.tier1Months),monthsTier2:money2(now.tier2Months),monthsTier3:money2(now.tier3Months),minMonths:runway.min,targetMonths:runway.target},
+    debt:{total:num(debt.total),items:(debt.rows||[]).map(item=>({name:text(item.name,60),amount:num(item.amount),kind:item.kind})),receivablesLent:num(debt.receivables),receivablesAllowance:num(debt.allowance),debtToAssetsPct:pct(debt.toAssets),debtToYearIncomePct:pct(debt.toIncome),serviceRatioPct:pct(debt.serviceRatio),monthlyRepay:num(debt.monthlyRepay),monthlyIncomeAvg:num(debt.monthlyIncome),warnAtPct:debt.warn,dangerAtPct:debt.danger},
+    budget:{limit:num(budget.limit),spent:num(budget.spent),percent:money2(budget.percent),categoriesWithoutBudget:budget.unbudgetedCount},
+    investments:{savingsPrincipal:num(investments.savings?.principal),savingsRatePct:investments.savings?.rate==null?null:money2(investments.savings.rate),realizedInterest12m:num(investments.savings?.realized12m),securities:(investments.securities||[]).map(item=>({name:text(item.name,60),value:num(item.balance),totalProfit:num(item.totalProfit)})),gold:(investments.gold||[]).map(item=>({name:text(item.name,60),value:num(item.value??item.balance)})),forex:(investments.forex||[]).map(item=>({name:text(item.name,60),value:num(item.value),unrealized:num(item.unrealized),unrealizedPct:money2(item.unrealizedPct)}))},
+    findings:overviewFindings(health),
+    findingsNote:'Cảnh báo tính tự động theo ngưỡng cấu hình của ứng dụng; chỉ nêu dấu hiệu, chưa nói nguyên nhân.'
+  };
+}
+
+function accountsDigest(list,kind){
+  const live=list.filter(item=>item.active!==false||num(item.balance)!==0);
+  const groups={};for(const item of live)if(item.includeNetWorth!==false){const key=item.group||item.typeLabel||item.type;groups[key]=(groups[key]||0)+num(item.balance)}
+  const {rows,omitted}=topRows(live,70,(a,b)=>Math.abs(num(b.balance))-Math.abs(num(a.balance)));
+  return {kind,count:live.length,totalsByGroup:groups,accounts:rows.map(item=>({id:item.id,name:text(item.name,60),group:item.group||item.typeLabel,balance:num(item.balance),active:item.active!==false,countsInNetWorth:item.includeNetWorth!==false,...(item.interest?{interestPct:item.interest,interestPeriod:item.interestPeriod}:{}),...(item.savingMeta?{saving:scalars(item.savingMeta,['settledTo'])}:{}),...(item.subOf?{subOf:item.subOf}:{}),...(item.profileName?{profile:item.profileName}:{})})),omitted,
+    note:'balance âm ở tài khoản tài sản = đang âm/thấu chi; ở tài khoản nợ = số dư nợ. Số tài khoản/thẻ được che, chỉ giữ 4 số cuối.'};
+}
+
+// ---- Giao dịch ----
+const INTERNAL_TAG=/^(finwealth-|wallet-ui:)/;
+const MOVEMENT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','finwealth-provision']);
+function classify(item,groupOf){
+  if(item.capital||(item.tags||[]).some(tag=>MOVEMENT_TAGS.has(String(tag)))||groupOf(item.category)==='debt')return {kind:'movement',movement:item.capital?'internal':'debt'};
+  if(item.type==='deposit')return {kind:'income'};
+  if(item.type==='withdrawal')return {kind:'expense'};
+  return {kind:'transfer'};
+}
+function transactionsDigest(rows,{categoryMap={},groupLabels=new Map(),filters={},top=15,groupBy='none'}){
+  const groupOf=name=>categoryMap[name]||'other',needle=plain(filters.text),cat=plain(filters.category),acct=plain(filters.account),min=Number(filters.min_amount)||0;
+  const all=rows.map(item=>({item,...classify(item,groupOf)}));
+  const wanted=filters.type||'default';
+  const kindKept=kind=>wanted==='all'||(wanted==='default'?kind==='income'||kind==='expense'||(kind==='movement'&&Boolean(filters.include_movements)):kind===wanted);
+  const items=all.filter(({item,kind})=>{
+    if(!kindKept(kind))return false;
+    if(cat&&!plain(`${item.category} ${item.subcategory}`).includes(cat))return false;
+    if(needle&&!plain(item.description).includes(needle))return false;
+    if(acct&&!(String(item.sourceId)===acct||String(item.destinationId)===acct||plain(`${item.sourceName} ${item.destinationName}`).includes(acct)))return false;
+    return Math.abs(Number(item.amount)||0)>=min;
+  });
+  const bucketOf=kind=>kind==='income'?'income':kind==='expense'?'expense':'other';
+  const totals={income:0,expense:0,other:0,incomeCount:0,expenseCount:0,otherCount:0};
+  for(const {item,kind} of items){const bucket=bucketOf(kind);totals[bucket]+=num(item.amount);totals[`${bucket}Count`]++}
+  const keyOf={category:({item})=>item.category||'(chưa phân loại)',subcategory:({item})=>`${item.category||'(chưa phân loại)'} › ${item.subcategory||'(không có)'}`,month:({item})=>day(item.date).slice(0,7),account:({item,kind})=>text(kind==='income'?item.destinationName:item.sourceName,60),type:({kind})=>kind,group:({item})=>groupLabels.get(groupOf(item.category))||groupOf(item.category)}[groupBy];
+  let breakdown=null;
+  if(keyOf){
+    const buckets=new Map();
+    for(const entry of items){const key=keyOf(entry),bucket=buckets.get(key)||{key,income:0,expense:0,other:0,count:0};bucket[bucketOf(entry.kind)]+=num(entry.item.amount);bucket.count++;buckets.set(key,bucket)}
+    const list=[...buckets.values()];
+    list.sort(groupBy==='month'?(a,b)=>a.key.localeCompare(b.key):(a,b)=>(b.expense+b.income+b.other)-(a.expense+a.income+a.other));
+    breakdown={by:groupBy,...topRows(list,30)};
+  }
+  const biggest=topRows(items,top,(a,b)=>Math.abs(Number(b.item.amount))-Math.abs(Number(a.item.amount)));
+  const hidden=wanted==='default'&&!filters.include_movements?all.filter(entry=>entry.kind==='movement'):[];
+  return {
+    totals:{income:totals.income,expense:totals.expense,net:totals.income-totals.expense,incomeCount:totals.incomeCount,expenseCount:totals.expenseCount,...(totals.otherCount?{other:totals.other,otherCount:totals.otherCount}:{})},
+    breakdown,
+    transactions:biggest.rows.map(({item,kind,movement})=>({id:item.id,date:day(item.date),kind,...(movement?{movement}:{}),amount:num(item.amount),category:item.category||'',subcategory:item.subcategory||'',description:text(item.description,100),from:text(item.sourceName,40),to:text(item.destinationName,40),tags:(item.tags||[]).filter(tag=>!INTERNAL_TAG.test(String(tag))).slice(0,4),...(item.profileName?{profile:item.profileName}:{})})),
+    matched:items.length,notListed:biggest.omitted,
+    excludedMovements:wanted==='default'&&!filters.include_movements?{count:hidden.length,total:hidden.reduce((sum,{item})=>sum+num(item.amount),0),note:'Chuyển nội bộ, vay/cho vay/thu nợ/trả nợ, góp vốn: không tính là thu/chi (giống báo cáo của ứng dụng).'}:undefined
+  };
+}
+
+// ---- Nợ, thẻ, đầu tư, bảo hiểm, sắp tới ----
+function debtsDigest(report,health){
+  const lending=report?.lending||{},owing=report?.owing||{};
+  const side=part=>({outstanding:num(part.outstanding),issued:num(part.issued),settled:num(part.settled),progressPct:money2(part.progress)});
+  const byBalance=(a,b)=>num(b.balance)-num(a.balance);
+  const owingRows=topRows(owing.rows||[],20,byBalance),lendingRows=topRows(lending.rows||[],25,byBalance);
+  return {
+    iOwe:{total:num(health.debt?.total),items:(health.debt?.rows||[]).map(item=>({name:text(item.name,60),amount:num(item.amount),kind:item.kind})),debtToAssetsPct:pct(health.debt?.toAssets),serviceRatioPct:pct(health.debt?.serviceRatio),monthlyRepay:num(health.debt?.monthlyRepay),warnAtPct:health.debt?.warn,dangerAtPct:health.debt?.danger,
+      borrowedFromPeople:{...side(owing),rows:owingRows.rows.map(row=>({name:text(row.name,60),balance:num(row.balance)})),omitted:owingRows.omitted}},
+    owedToMe:{...side(lending),provisionRequired:num(lending.provision),provisionBooked:num(lending.booked),byRecoveryLevel:lending.byLevel,policy:lending.policy?scalars(lending.policy):null,policyRates:lending.policy?.rates,
+      rows:lendingRows.rows.map(row=>({name:text(row.name,60),balance:num(row.balance),issued:num(row.issued),settled:num(row.settled),recoveryLevel:row.level,oldest:day(row.oldest),provision:num(row.provision)})),omitted:lendingRows.omitted},
+    glossary:'recoveryLevel: nhóm thu hồi 1 (tốt) → 2 → 3 → 5 (khó/không thể thu hồi); provision = dự phòng nợ phải thu khó đòi theo chính sách.'
+  };
+}
+
+function cardsDigest(data){
+  const cards=(data.cards||[]).map(card=>{
+    const utilization=Number(card.utilization),statement=card.statement||{},fee=card.fee||{},reward=card.reward||{};
+    return {id:card.id,name:text(card.name,60),active:card.active,configured:card.configured,debt:num(card.debt),limit:num(card.limit),available:num(card.available),utilizationPct:Number.isFinite(utilization)?utilization:null,
+      terms:card.meta?scalars({bank:card.meta.bank,apr:card.meta.apr,minPayPct:card.meta.minPayPct,lateFee:card.meta.lateFee,annualFee:card.meta.annualFee,statementDay:card.meta.statementDay,dueOffset:card.meta.dueOffset,limitGroup:card.meta.limitGroup}):null,
+      cycle:card.cycle?scalars(card.cycle):null,statement:scalars(statement),recentStatements:(card.statements||[]).slice(-4).map(item=>scalars(item)),annualFee:scalars(fee),reward:scalars(reward),payFrom:card.payFrom?{name:text(card.payFrom.name,50),balance:num(card.payFrom.balance)}:null,sharedLimit:card.limitShared?scalars(card.limitShared):null,
+      recentEntries:(card.entries||[]).slice(0,8).map(entry=>({date:day(entry.date),kind:entry.kind,amount:num(entry.amount),description:text(entry.description,60)})),
+      findings:[...(utilization>=70?[finding('card_utilization_high','warn',`Đang dùng ${utilization}% hạn mức thẻ.`,{utilization})]:utilization>=30?[finding('card_utilization_moderate','info',`Đang dùng ${utilization}% hạn mức thẻ (mức thường được khuyến nghị là dưới 30%).`,{utilization})]:[]),...(statement.daysLate>0?[finding('card_payment_late','high','Sao kê đã quá hạn thanh toán.',{daysLate:statement.daysLate})]:[])]};
+  });
+  return {asOf:data.asOf,cards,alerts:(data.alerts||[]).slice(0,10).map(alert=>typeof alert==='string'?text(alert,200):scalars(alert)),note:'utilizationPct tính theo hạn mức riêng của từng thẻ; thẻ chung hạn mức xem sharedLimit.'};
+}
+
+function investmentsDigest(data,health){
+  const holding=item=>({id:item.id,name:text(item.name,60),kind:item.kind,bookBalance:num(item.balance),...scalars(item,['id','name','kind','balance','defaultKey','configured','years','entries','moves','trades','pendingYear']),...(item.lots?{lots:item.lots.slice(0,12).map(lot=>scalars(lot))}:{}),...(item.moves?{recentMoves:item.moves.slice(0,3).map(move=>({date:move.date,amount:num(move.amount),description:text(move.description,60)}))}:{})});
+  const holdings=data.holdings||{},savings=health.investments?.savings||{};
+  return {
+    asOf:data.asOf,
+    prices:{gold:data.prices?.gold?scalars(data.prices.gold):null,fx:data.prices?.fx?{date:data.prices.fx.date,rates:Object.fromEntries(Object.entries(data.prices.fx.rates||{}).slice(0,12))}:null},
+    securities:(holdings.securities||[]).map(holding),gold:(holdings.gold||[]).map(holding),forex:(holdings.forex||[]).map(holding),realEstate:(holdings.realEstate||[]).map(holding),
+    termDeposits:{principal:num(savings.principal),avgRatePct:savings.rate==null?null:money2(savings.rate),accruedInterest:num(savings.accrued),interestPerYear:num(savings.yearly),realizedInterest12m:num(savings.realized12m),items:(savings.rows||[]).slice(0,20).map(row=>scalars(row))},
+    note:'Giá vàng/ngoại tệ là giá tham chiếu cập nhật theo nguồn ghi kèm, không phải giá khớp lệnh. Đây là số liệu ghi sổ của người dùng, không dự báo thị trường.'
+  };
+}
+
+const insuranceRow=(contract,today)=>({...scalars(contract,['policyNo','insuredBirth','beneficiary','accountId','graceDays','bookGap','valueGap','recordedFees','expensed','openingCost','assumedRate','adminFeeMonth','mandatoryYears','projectionAssumesPremiums','benefitsText']),policyNo:contract.policyNo?text(contract.policyNo,40):undefined,insuredAge:ageOf(contract.insuredBirth,today),latestValue:contract.latestValue?scalars(contract.latestValue):undefined,due:contract.due?scalars(contract.due):undefined,cover:contract.cover?scalars(contract.cover):undefined,claimTotals:contract.claimTotals,benefitCount:(contract.benefits||[]).length,attention:(contract.attention||[]).slice(0,5).map(item=>scalars(item)),note:contract.notes?text(contract.notes,300):undefined});
+function insuranceDigest(data,today){
+  return {
+    asOf:data.asOf,scopeNote:data.group?'Nhóm: gồm hợp đồng của các thành viên mà tài khoản này được xem.':undefined,
+    summary:{...scalars(data.summary),attention:(data.summary?.attention||[]).slice(0,10).map(item=>scalars(item))},
+    contracts:(data.contracts||[]).map(contract=>insuranceRow(contract,today)),
+    coverageByPerson:(data.coverage||[]).map(item=>({insured:text(item.insured,60),totals:item.totals,contracts:(item.contracts||[]).map(name=>text(name,60))})),
+    warnings:(data.warnings||[]).slice(0,10).map(item=>typeof item==='string'?text(item,200):scalars(item)),
+    note:'Hợp đồng loại "health" chỉ lưu thông tin, không tính vào tài sản/báo cáo chi phí. Xem chi tiết quyền lợi bằng get_insurance_contract.'
+  };
+}
+function insuranceContractDigest(contract,today){
+  return {...insuranceRow(contract,today),note:contract.notes?text(contract.notes,1500):undefined,
+    benefits:(contract.benefits||[]).slice(0,45).map(benefit=>({product:text(benefit.product,60),category:benefit.category,name:text(benefit.name,100),amount:benefit.amount,basis:text(benefit.basis,140),conditions:text(benefit.conditions,140),waitingDays:benefit.waitingDays,endDate:day(benefit.endDate)})),
+    claims:(contract.claims||[]).slice(0,25).map(claim=>scalars(claim)),statements:(contract.statements||[]).slice(-3).map(item=>scalars(item)),audit:(contract.audit||[]).slice(0,5).map(item=>scalars(item))};
+}
+
+function socialDigest(data,today){
+  return {available:data.available,group:data.group,people:(data.people||[]).map(person=>({profile:person.profileName,configured:person.configured,age:ageOf(person.person?.birth,today),sex:person.person?.sex,paid:person.paid?scalars(person.paid):null,conditions:person.conditions?scalars(person.conditions):null,pension:person.pension?scalars(person.pension):null,contribution:person.contribution?scalars(person.contribution):null,salaryHistory:(person.salaries||[]).slice(-6).map(item=>scalars(item)),params:person.params?scalars(person.params,['sources']):null,notes:(person.notes||[]).slice(0,5).map(item=>text(typeof item==='string'?item:JSON.stringify(item),200))})),
+    note:'Ước tính lương hưu BHXH theo quy định đã cấu hình trong ứng dụng; không phải xác nhận của cơ quan BHXH.'};
+}
+
+function upcomingDigest(data,health){
+  const liquid=num(health.runway?.now?.liquid),out=num(data.summary?.out);
+  return {asOf:data.asOf,days:data.days,summary:scalars(data.summary),liquidNow:liquid,
+    items:(data.items||[]).slice(0,40).map(item=>({date:item.date,daysLeft:item.daysLeft,status:item.status,kind:item.kind,direction:item.direction,title:text(item.title,80),detail:text(item.detail,100),amount:num(item.amount),estimated:Boolean(item.estimated),who:item.who||undefined})),
+    findings:[...(out>0&&out>liquid?[finding('upcoming_outflow_exceeds_liquid','warn',`Khoản phải chi trong ${data.days} ngày (${out.toLocaleString('vi-VN')}₫) lớn hơn tiền mặt/ngân hàng hiện có sau khi trừ dư nợ thẻ (${liquid.toLocaleString('vi-VN')}₫).`,{out,liquid})]:[]),...((data.summary?.overdue||0)>0?[finding('overdue_items','high',`Có ${data.summary.overdue} khoản đã quá hạn.`,{overdue:data.summary.overdue})]:[])],
+    errors:(data.errors||[]).slice(0,5).map(item=>text(typeof item==='string'?item:JSON.stringify(item),160))};
+}
+
+function billsDigest(data){
+  return {month:data.month,summary:scalars(data.summary),bills:(data.rows||[]).filter(row=>row.active!==false).slice(0,40).map(row=>({name:text(row.name,60),amount:num(row.amountAvg),frequency:row.repeatLabel,nextDate:row.nextDate,paidThisMonth:Boolean(row.paid),autoPosted:Boolean(row.rule?.auto),category:row.rule?.category||undefined,from:text(row.rule?.accountName,40)||undefined,to:text(row.rule?.targetName,40)||undefined}))};
+}
+
+function budgetsDigest(data,groupData){
+  if(groupData){
+    const part=item=>item?scalars(item):null;
+    return {group:groupData.groupName,month:groupData.month,hasBudget:groupData.hasBudget,living:part(groupData.living)&&{...part(groupData.living),byMember:groupData.living?.members},bigOneOffYear:part(groupData.big),spentByMember:groupData.byMember,suggestedLivingBudget:groupData.suggested?.living,categoriesSuggested:groupData.suggested?.categories,note:'Ngân sách chung của nhóm: percent = đã chi / hạn mức, projected = ước tính cuối tháng theo nhịp chi hiện tại, level ok/warn/over.'};
+  }
+  const rows=(data.rows||[]).filter(row=>num(row.limit)>0||num(row.spent)>0);
+  return {month:data.month,totals:scalars(data.totals),budgets:topRows(rows,40,(a,b)=>num(b.spent)-num(a.spent)).rows.map(row=>({name:text(row.name,60),limit:num(row.limit),spent:num(row.spent),remaining:num(row.remaining),percent:money2(row.percent)})),note:'Chỉ liệt kê ngân sách có hạn mức hoặc đã phát sinh chi.'};
+}
+
+function categoriesDigest(categories,taxonomy){
+  const kids=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),(item.children||[]).map(child=>child.name)]));
+  const rows=(categories||[]).filter(item=>!item.capital).map(item=>({name:item.name,types:item.types,children:kids.get(plain(item.name))||[]}));
+  const known=new Set(rows.map(item=>plain(item.name)));
+  for(const item of taxonomy.categories||[])if(!known.has(plain(item.name)))rows.push({name:item.name,types:[],children:(item.children||[]).map(child=>child.name)});
+  return {categories:rows.slice(0,120),note:'Chỉ dùng đúng các tên này cho category/subcategory khi ghi sổ (types rỗng = hạng mục chưa dùng lần nào). Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn) không ghi bằng propose_transactions.'};
+}
+function cardAuditDigest(result,parsedWarnings){
+  const audit=result.audit||{},line=item=>({date:item.date,postDate:item.postDate,description:text(item.description,70),amount:num(item.amount),status:item.status,...(item.ledger?{ledger:{id:item.ledger.id,date:item.ledger.date,amount:num(item.ledger.amount),description:text(item.ledger.description,50)}}:{}),...(item.diff?{diff:num(item.diff)}:{})});
+  const problems=list=>(list||[]).filter(item=>item.status!=='ok').slice(0,40).map(line);
+  return {card:result.card,statement:result.statement,inputWarnings:[...new Set([...(parsedWarnings||[]),...(result.warnings||[])])],
+    totals:audit.totals,findings:(audit.findings||[]).slice(0,30).map(item=>({level:item.level,text:item.text})),
+    spendLinesWithProblems:problems(audit.spend),feeLinesWithProblems:problems(audit.fees),paymentsWithProblems:problems(audit.payments),
+    inLedgerButNotOnStatement:(audit.extras||[]).slice(0,25).map(row=>({id:row.id,date:row.date,amount:num(row.amount),description:text(row.description,60),maybePreviousCycle:Boolean(row.maybePrevious)})),
+    counts:{spend:(audit.spend||[]).length,fees:(audit.fees||[]).length,payments:(audit.payments||[]).length,matchedSpend:(audit.spend||[]).filter(item=>item.status==='ok').length},
+    points:audit.points?{reported:audit.points.reported,expectedByCardRules:audit.points.expected,diff:audit.points.diff,available:audit.points.available,expiring:audit.points.expiring}:null};
+}
+
+// ---- Máy tính tài chính tất định: model gọi thay vì tự tính nhẩm ----
+const CALCULATORS={
+  future_value({present=0,monthly_contribution=0,annual_rate_pct,years}){const r=annual_rate_pct/100/12,n=Math.round(years*12),growth=Math.pow(1+r,n),value=present*growth+(r===0?monthly_contribution*n:monthly_contribution*((growth-1)/r)),principal=present+monthly_contribution*n;return {futureValue:Math.round(value),totalPrincipal:Math.round(principal),interestEarned:Math.round(value-principal),assumptions:'lãi ghép hằng tháng, góp cuối mỗi tháng, lãi suất không đổi, chưa tính lạm phát/thuế'}},
+  loan_payment({principal,annual_rate_pct,months}){const r=annual_rate_pct/100/12,payment=r===0?principal/months:principal*r/(1-Math.pow(1+r,-months));return {monthlyPayment:Math.round(payment),totalPaid:Math.round(payment*months),totalInterest:Math.round(payment*months-principal),assumptions:'trả đều gốc+lãi hằng tháng (annuity), lãi suất không đổi'}},
+  payoff_months({principal,annual_rate_pct,monthly_payment}){const r=annual_rate_pct/100/12;if(monthly_payment<=principal*r)return {error:'Khoản trả hằng tháng không đủ trả lãi, dư nợ sẽ không giảm.',monthlyInterestOnly:Math.round(principal*r)};const months=r===0?principal/monthly_payment:-Math.log(1-principal*r/monthly_payment)/Math.log(1+r);return {months:Math.ceil(months),years:money2(months/12),totalInterest:Math.round(monthly_payment*months-principal),assumptions:'lãi tính hằng tháng trên dư nợ còn lại, trả cố định mỗi tháng'}},
+  months_to_goal({target,current=0,monthly_saving,annual_rate_pct=0}){if(current>=target)return {months:0};const r=annual_rate_pct/100/12;if(monthly_saving<=0&&(r===0||current<=0))return {error:'Không có khoản tiết kiệm hằng tháng nên không bao giờ đạt mục tiêu.'};const months=r===0?(target-current)/monthly_saving:Math.log((target*r+monthly_saving)/(current*r+monthly_saving))/Math.log(1+r);return {months:Math.ceil(months),years:money2(months/12),assumptions:'góp cuối mỗi tháng, lãi ghép hằng tháng, lãi suất không đổi'}},
+  required_monthly_saving({target,current=0,years,annual_rate_pct=0}){const r=annual_rate_pct/100/12,n=Math.round(years*12),growth=Math.pow(1+r,n),need=target-current*growth;if(need<=0)return {monthlySaving:0,note:'Số dư hiện tại tự tăng đã đủ đạt mục tiêu theo giả định lãi suất.'};return {monthlySaving:Math.round(r===0?need/n:need*r/(growth-1)),assumptions:'góp cuối mỗi tháng, lãi ghép hằng tháng, lãi suất không đổi'}},
+  inflation_adjust({amount,inflation_pct,years}){const factor=Math.pow(1+inflation_pct/100,years);return {futureCostOfSameBasket:Math.round(amount*factor),todayValueOfFutureAmount:Math.round(amount/factor),factor:Math.round(factor*10000)/10000}},
+  percent_change({from,to}){if(from===0)return {error:'Giá trị gốc bằng 0 nên không tính được phần trăm thay đổi.'};return {change:Math.round(to-from),changePct:money2((to-from)/Math.abs(from)*100)}}
+};
+const rate={type:'number',minimum:0,maximum:100,description:'Lãi suất/năm theo %, ví dụ 6.5'},money={type:'number',minimum:0,maximum:1e13};
+
+// ---- Danh mục công cụ ----
+const scopeProp={type:'string',maxLength:80,description:'Tùy chọn. Tên hoặc id hồ sơ/nhóm cần xem (lấy từ list_scopes). Bỏ trống = hồ sơ/nhóm người dùng đang xem.'};
+const monthProp={type:'string',pattern:'^\\d{4}-\\d{2}$',format:'YYYY-MM',description:'Tháng dạng YYYY-MM. Bỏ trống = tháng hiện tại.'};
+const dateProp=description=>({type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}$',format:'YYYY-MM-DD',description});
+const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
+
+const signedMoney={type:'number',minimum:-1e12,maximum:1e12};
+const statementProps={
+  card:{type:'string',maxLength:80,description:'Id hoặc tên thẻ (bỏ trống để tự nhận theo số thẻ trên sao kê).'},
+  statementDate:dateProp('Ngày chốt sao kê.'),dueDate:{type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}$',format:'YYYY-MM-DD',description:'Hạn thanh toán.'},periodStart:dateProp('Ngày đầu kỳ (nếu có).'),
+  openingBalance:{...signedMoney,description:'Dư nợ kỳ trước (đầu kỳ).'},endBalance:{...signedMoney,description:'Dư nợ cuối kỳ.'},totalDebits:{type:'number',minimum:0,maximum:1e12,description:'Tổng phát sinh nợ in trên sao kê.'},totalCredits:{type:'number',minimum:0,maximum:1e12,description:'Tổng phát sinh có in trên sao kê.'},
+  minPayment:{type:'number',minimum:0,maximum:1e12},limit:{type:'number',minimum:0,maximum:1e12},interestMonthly:{type:'number',minimum:0,maximum:20,description:'Lãi suất mỗi tháng theo %.'},accountNo:{type:'string',maxLength:40},last4:{type:'string',maxLength:8},
+  transactions:{type:'array',maxItems:300,description:'Từng dòng giao dịch: amount dương là chi/phí/lãi, âm là thanh toán/hoàn tiền.',items:{type:'object',properties:{date:dateProp('Ngày giao dịch.'),postDate:dateProp('Ngày hạch toán.'),description:{type:'string',maxLength:200},mcc:{type:'string',maxLength:8},amount:signedMoney},required:['date','description','amount']}},
+  points:{type:'object',properties:{earned:{type:'number',minimum:0,maximum:1e9},available:{type:'number',minimum:0,maximum:1e9},expiring:{type:'number',minimum:0,maximum:1e9},date:dateProp('Ngày sao kê điểm.')}},
+  pointLines:{type:'array',maxItems:300,items:{type:'object',properties:{description:{type:'string',maxLength:200},amount:{type:'number',minimum:0,maximum:1e12},points:{type:'number',minimum:0,maximum:1e9}},required:['amount','points']}}
+};
+const valueProps={contract:{type:'string',maxLength:80,description:'Id, số hợp đồng hoặc tên hợp đồng/người được bảo hiểm.'},asOf:dateProp('Ngày cuối kỳ/ngày kỷ niệm.'),periodStart:dateProp('Ngày đầu kỳ.'),value:{type:'number',minimum:0,maximum:1e13},opening:{type:'number',minimum:0,maximum:1e13},premium:{type:'number',minimum:0,maximum:1e13},initialFee:{type:'number',minimum:0,maximum:1e13},allocated:{type:'number',minimum:0,maximum:1e13},riskCost:{type:'number',minimum:0,maximum:1e13},adminCost:{type:'number',minimum:0,maximum:1e13},chargesYear:{type:'number',minimum:0,maximum:1e13},creditedYear:{type:'number',minimum:0,maximum:1e13},unpaid:{type:'number',minimum:0,maximum:1e13},note:{type:'string',maxLength:200}};
+const claimProps={contract:{type:'string',maxLength:80,description:'Id hợp đồng sức khỏe hoặc tên người được bảo hiểm.'},claimNo:{type:'string',maxLength:60},treatmentDate:dateProp('Ngày khám hoặc nhập viện.'),endDate:dateProp('Ngày ra viện.'),approvedDate:dateProp('Ngày duyệt.'),facility:{type:'string',maxLength:120},diagnosis:{type:'string',maxLength:200},claimed:{type:'number',minimum:0,maximum:1e13},approved:{type:'number',minimum:0,maximum:1e13},status:{type:'string',enum:['approved','partial','rejected','pending']},note:{type:'string',maxLength:800},source:{type:'string',maxLength:200},lines:{type:'array',maxItems:40,items:{type:'object',properties:{benefit:{type:'string',maxLength:200,description:'Tên hoặc #id quyền lợi.'},amount:{type:'number',minimum:0,maximum:1e13},days:{type:'integer',minimum:0,maximum:366},note:{type:'string',maxLength:200}},required:['benefit','amount']}}};
+
+const TOOLS=[
+  {name:'list_scopes',description:'Liệt kê hồ sơ và nhóm mà người đang hỏi ĐƯỢC PHÉP xem, cùng hồ sơ đang xem và ngày hôm nay. Không trả số liệu tài chính.',input_schema:schema({}),
+    async run({reader,today}){const {currentId,list}=await reader.scopes();return {today,current:list.find(item=>item.id===currentId)||null,available:list,note:'Chỉ được dùng dữ liệu của các hồ sơ/nhóm trong danh sách này. Nhóm (kind=group) là số liệu gộp của các thành viên.'}}},
+  {name:'get_financial_overview',description:'Bức tranh tài chính: tài sản ròng và cơ cấu, thu chi và tỷ lệ tiết kiệm các tháng gần đây (kèm chi theo nhóm hạng mục), số tháng sinh hoạt trang trải được (quỹ khẩn cấp), nợ và tỷ lệ trả nợ, ngân sách tháng, đầu tư, cùng các cảnh báo tính sẵn (findings). Nên gọi đầu tiên cho câu hỏi tổng quan.',
+    input_schema:schema({scope:scopeProp,months:{type:'integer',minimum:1,maximum:12,description:'Số tháng thu chi gần nhất, mặc định 6.'}}),
+    async run({input,health}){return overviewDigest(await health(input.scope),input.months||6)}},
+  {name:'get_networth_history',description:'Tài sản ròng theo thời gian (điểm cuối mỗi tháng) kèm cơ cấu ở điểm mới nhất.',input_schema:schema({scope:scopeProp,months:{type:'integer',minimum:2,maximum:120,description:'Số tháng gần nhất, mặc định 24.'}}),
+    async run({input,health}){const data=await health(input.scope),history=data.netWorth?.history||{},points=(history.points||[]).slice(-(input.months||24));return {asOf:data.asOf,parts:history.parts,points:points.map((point,index)=>({date:point.date,value:num(point.value),...(index===points.length-1?{parts:point.parts}:{})}))}}},
+  {name:'get_accounts',description:'Danh sách tài khoản (tiền mặt, ngân hàng, tiết kiệm, chứng khoán, vàng/ngoại tệ, bất động sản, thẻ, khoản nợ) với số dư hiện tại, nhóm và lãi suất.',input_schema:schema({scope:scopeProp,kind:{type:'string',enum:['assets','liabilities'],description:'assets (mặc định) hoặc liabilities (tài khoản nợ).'}}),
+    async run({reader,input}){const kind=input.kind==='liabilities'?'liabilities':'assets';return accountsDigest(await reader.get('/api/accounts',kind==='liabilities'?{type:'liabilities'}:{},input.scope),kind)}},
+  {name:'search_transactions',description:'Tra cứu và tổng hợp giao dịch trong một khoảng ngày (tối đa 24 tháng): tổng thu/chi, phân rã theo hạng mục/tháng/tài khoản/nhóm, và các giao dịch lớn nhất. Mặc định loại chuyển nội bộ/vay nợ/góp vốn khỏi thu chi như báo cáo của ứng dụng.',
+    input_schema:schema({scope:scopeProp,start:dateProp('Ngày bắt đầu. Mặc định 30 ngày trước.'),end:dateProp('Ngày kết thúc. Mặc định hôm nay.'),type:{type:'string',enum:['all','income','expense','transfer','movement'],description:'Lọc loại giao dịch. Mặc định chỉ thu và chi.'},category:{type:'string',maxLength:80,description:'Lọc theo hạng mục hoặc hạng mục con (khớp một phần, không phân biệt dấu).'},text:{type:'string',maxLength:80,description:'Từ khóa trong diễn giải.'},account:{type:'string',maxLength:80,description:'Tên hoặc id tài khoản.'},min_amount:{type:'number',minimum:0},group_by:{type:'string',enum:['none','category','subcategory','month','account','type','group'],description:'Cách phân rã tổng. Mặc định none.'},top:{type:'integer',minimum:0,maximum:50,description:'Số giao dịch lớn nhất cần liệt kê, mặc định 15.'},include_movements:{type:'boolean',description:'true = tính cả chuyển nội bộ/vay nợ/góp vốn.'}}),
+    async run({reader,input,today,health}){
+      const end=input.end||today,startDefault=new Date(`${end}T00:00:00Z`);startDefault.setUTCDate(startDefault.getUTCDate()-29);
+      const start=input.start||startDefault.toISOString().slice(0,10);
+      if(start>end)throw new ReaderError('Ngày bắt đầu phải trước ngày kết thúc.',400,'bad_input');
+      if((Date.parse(end)-Date.parse(start))/86400000>731)throw new ReaderError('Khoảng ngày tối đa 24 tháng; hãy chia nhỏ hoặc dùng group_by=month.',400,'bad_input');
+      const [rows,data]=await Promise.all([reader.get('/api/transactions',{start,end},input.scope),health(input.scope)]);
+      const groupLabels=new Map((data.categories?.groups||[]).map(item=>[item.key,item.label]));
+      return {start,end,...transactionsDigest(rows,{categoryMap:data.categories?.map||{},groupLabels,filters:input,top:input.top??15,groupBy:input.group_by||'none'})};
+    }},
+  {name:'get_budgets',description:'Ngân sách: hồ sơ cá nhân → hạn mức/đã chi từng hạng mục trong tháng; nhóm (như "Cả nhà") → ngân sách chung sinh hoạt và chi lớn, chi theo thành viên, mức đề xuất.',input_schema:schema({scope:scopeProp,month:monthProp}),
+    async run({reader,input}){const id=await reader.resolveScope(input.scope),kind=(await reader.scopes()).list.find(item=>item.id===id)?.kind;return kind==='group'?budgetsDigest(null,await reader.get('/api/group-budget',{month:input.month},input.scope)):budgetsDigest(await reader.get('/api/budgets',{month:input.month},input.scope))}},
+  {name:'get_debts',description:'Nợ: khoản mình đang nợ (thẻ, vay, ...) với tỷ lệ nợ/tài sản và tỷ lệ trả nợ/thu nhập; khoản cho vay người khác với nhóm thu hồi và dự phòng.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input,health}){const [report,data]=await Promise.all([reader.get('/api/debt-report',{period:'all'},input.scope),health(input.scope)]);return debtsDigest(report,data)}},
+  {name:'get_credit_cards',description:'Thẻ tín dụng: dư nợ, hạn mức, tỷ lệ sử dụng, sao kê gần nhất (ngày chốt, hạn thanh toán, số phải trả, tối thiểu), phí thường niên, điểm thưởng, giao dịch gần đây.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input}){return cardsDigest(await reader.get('/api/cards',{},input.scope))}},
+  {name:'get_investments',description:'Đầu tư: chứng khoán/quỹ, vàng, ngoại tệ, bất động sản (giá vốn, giá trị thị trường, lãi lỗ), tiền gửi có kỳ hạn (lãi suất, lãi tích lũy), giá vàng và tỷ giá tham chiếu.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input,health}){const [data,overview]=await Promise.all([reader.get('/api/investments',{},input.scope),health(input.scope)]);return investmentsDigest(data,overview)}},
+  {name:'get_insurance',description:'Bảo hiểm: các hợp đồng (nhân thọ, liên kết, sức khỏe...), phí đóng, giá trị tài khoản, mức bảo vệ theo người được bảo hiểm, cảnh báo.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input,today}){return insuranceDigest(await reader.get('/api/insurance',{},input.scope),today)}},
+  {name:'get_insurance_contract',description:'Chi tiết một hợp đồng bảo hiểm: quyền lợi và hạn mức, điều kiện/thời gian chờ, hồ sơ bồi thường, sao kê, đối chiếu.',input_schema:schema({scope:scopeProp,contract_id:{type:'integer',minimum:1,description:'id hợp đồng lấy từ get_insurance.'}},['contract_id']),
+    async run({reader,input,today}){const data=await reader.get('/api/insurance',{},input.scope),contract=(data.contracts||[]).find(item=>Number(item.id)===input.contract_id);if(!contract)throw new ReaderError(`Không thấy hợp đồng ${input.contract_id} trong phạm vi được xem.`,404,'not_found');return insuranceContractDigest(contract,today)}},
+  {name:'get_social_insurance',description:'Ước tính lương hưu BHXH: số tháng đã đóng, điều kiện hưởng, mức lương hưu ước tính, mức đóng hiện tại.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input,today}){return socialDigest(await reader.get('/api/social-insurance',{},input.scope),today)}},
+  {name:'get_upcoming',description:'Các khoản sắp đến hạn (thanh toán thẻ, hóa đơn định kỳ, phí bảo hiểm, tiết kiệm đáo hạn...) trong N ngày tới.',input_schema:schema({scope:scopeProp,days:{type:'integer',minimum:7,maximum:180,description:'Số ngày tới, mặc định 30.'}}),
+    async run({reader,input,health}){const [data,overview]=await Promise.all([reader.get('/api/upcoming',{days:input.days||30},input.scope),health(input.scope)]);return upcomingDigest(data,overview)}},
+  {name:'get_recurring_bills',description:'Hóa đơn/khoản chi định kỳ đã khai báo: số tiền, tần suất, ngày tới hạn, đã trả tháng này chưa.',input_schema:schema({scope:scopeProp,month:monthProp}),
+    async run({reader,input}){return billsDigest(await reader.get('/api/bills',{month:input.month},input.scope))}},
+  {name:'calculate',description:'Máy tính tài chính chính xác (không tự tính nhẩm các phép lãi ghép/trả góp): future_value, loan_payment, payoff_months, months_to_goal, required_monthly_saving, inflation_adjust, percent_change. Trả kèm giả định.',
+    input_schema:schema({operation:{type:'string',enum:Object.keys(CALCULATORS)},present:money,monthly_contribution:money,annual_rate_pct:rate,years:{type:'number',minimum:0,maximum:80},principal:{type:'number',minimum:1,maximum:1e13},months:{type:'integer',minimum:1,maximum:960},monthly_payment:money,target:{type:'number',minimum:0,maximum:1e13},current:money,monthly_saving:money,amount:money,inflation_pct:{type:'number',minimum:-50,maximum:200},from:{type:'number'},to:{type:'number'}},['operation']),
+    async run({input}){
+      const needs={future_value:['annual_rate_pct','years'],loan_payment:['principal','annual_rate_pct','months'],payoff_months:['principal','annual_rate_pct','monthly_payment'],months_to_goal:['target','monthly_saving'],required_monthly_saving:['target','years'],inflation_adjust:['amount','inflation_pct','years'],percent_change:['from','to']}[input.operation];
+      const missing=needs.filter(key=>input[key]===undefined);if(missing.length)throw new ReaderError(`${input.operation} cần thêm: ${missing.join(', ')}.`,400,'bad_input');
+      return {operation:input.operation,inputs:input,...CALCULATORS[input.operation](input)};
+    },local:true},
+  {name:'get_categories',description:'Danh sách hạng mục thu/chi và hạng mục con hợp lệ của hồ sơ (dùng khi ghi sổ; không được tạo hạng mục mới).',input_schema:schema({scope:scopeProp}),
+    async run({reader,input}){const [categories,taxonomy]=await Promise.all([reader.get('/api/categories',{},input.scope),reader.get('/api/category-taxonomy',{},input.scope)]);return categoriesDigest(categories,taxonomy)}},
+  {name:'audit_card_statement',description:'Đối chiếu một sao kê thẻ tín dụng (số liệu bạn đọc từ tài liệu đính kèm) với sổ: dòng thiếu/lệch, khoản chỉ có trong sổ, dư nợ cuối kỳ, điểm thưởng so với quy tắc của thẻ. Chỉ đọc, không ghi gì. Công cụ tự kiểm các dòng có cộng ra đúng tổng và sao kê có cân không.',
+    input_schema:schema({scope:scopeProp,...statementProps},['statementDate','endBalance']),
+    async run({reader,input,today}){const {parsed,result}=await actions.auditCardStatement({reader,today,input});return cardAuditDigest(result,parsed.warnings)}},
+  {name:'propose_transactions',description:'LẬP ĐỀ XUẤT ghi các giao dịch vào sổ (chưa ghi gì). Người dùng xem bảng đề xuất và bấm "Ghi vào sổ" thì app mới ghi. Tối đa 60 khoản; khoản nghi trùng sổ được bỏ chọn sẵn. Hạng mục phải có sẵn (get_categories), tài khoản phải có thật (get_accounts). Không dùng cho chuyển nội bộ giữa hồ sơ/góp vốn.',
+    input_schema:schema({scope:scopeProp,entries:{type:'array',maxItems:actions.MAX_ITEMS,items:{type:'object',properties:{date:dateProp('Ngày giao dịch (không ở tương lai).'),amount:{type:'number',minimum:1,maximum:1e12,description:'Số tiền VND, số nguyên dương.'},uiType:{type:'string',enum:actions.UI_TYPES},description:{type:'string',maxLength:255},category:{type:'string',maxLength:80},subcategory:{type:'string',maxLength:80},source:{type:'string',maxLength:80,description:'Tên hoặc id tài khoản nguồn.'},destination:{type:'string',maxLength:80,description:'Tên hoặc id tài khoản nhận/đích.'},note:{type:'string',maxLength:200}},required:['date','amount','uiType']}}},['entries']),
+    async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeTransactions({reader,today,input,email:proposals?.email}))}},
+  {name:'propose_card_statement',description:'LẬP ĐỀ XUẤT cập nhật thẻ tín dụng theo sao kê: lưu sao kê thực tế (dư nợ, thanh toán tối thiểu), mốc điểm thưởng và các khoản phí còn thiếu trong sổ (chưa ghi gì; người dùng bấm "Ghi vào sổ"). Thẻ phải đã thiết lập trong app. Số liệu không khớp (các dòng không cộng ra tổng, sao kê không cân) sẽ bị từ chối để bạn đọc lại.',
+    input_schema:schema({scope:scopeProp,...statementProps,acknowledge_mismatch:{type:'boolean',description:'Chỉ đặt true sau khi đã đọc lại và chắc số trên sao kê đúng như vậy dù không khớp.'}},['statementDate','endBalance']),
+    async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeCardStatement({reader,today,input,email:proposals?.email}))}},
+  {name:'propose_insurance_value',description:'LẬP ĐỀ XUẤT lưu sao kê giá trị tài khoản của một hợp đồng bảo hiểm (chưa ghi; chỉ chủ tài khoản mới ghi được). Kết quả kèm đối chiếu với điều khoản hợp đồng.',
+    input_schema:schema({scope:scopeProp,...valueProps},['contract','asOf','value']),
+    async run({reader,input,proposals}){return propose(proposals,await actions.proposeInsuranceValue({reader,input,email:proposals?.email}))}},
+  {name:'propose_insurance_claim',description:'LẬP ĐỀ XUẤT ghi một hồ sơ bồi thường bảo hiểm sức khỏe và tính hạn mức còn lại (chưa ghi; chỉ chủ tài khoản mới ghi được). Phân bổ số được duyệt vào quyền lợi qua lines.',
+    input_schema:schema({scope:scopeProp,...claimProps},['contract','treatmentDate','approved']),
+    async run({reader,input,proposals}){return propose(proposals,await actions.proposeInsuranceClaim({reader,input,email:proposals?.email}))}}
+];
+// Lưu đề xuất vào kho và trả cho model biết mã; bản xem trước đi tiếp tới giao diện qua proposals.list.
+function propose(proposals,built){
+  if(!proposals)throw new ReaderError('Không lập được đề xuất ở đây.',500,'internal');
+  const id=proposals.store.add(built.proposal),saved={...built.proposal,id};
+  proposals.list.push(actions.publicView({...saved,createdAt:Date.now(),status:'pending'}));
+  return {proposalId:id,pending:true,message:built.text};
+}
+const BY_NAME=new Map(TOOLS.map(tool=>[tool.name,tool]));
+const toolDefinitions=names=>names.map(name=>{const {description,input_schema}=BY_NAME.get(name);return {name,description,input_schema}});
+
+// Chạy một công cụ: kiểm tham số → chạy → bọc kết quả là DỮ LIỆU (không phải chỉ thị) và ghi rõ thuộc hồ sơ/nhóm nào. Lỗi (kể cả 403) trả về dạng văn bản để model nói lại cho người dùng.
+async function executeTool(name,rawInput,{reader,today,proposals}){
+  const tool=BY_NAME.get(name);
+  if(!tool)return {isError:true,content:`Không có công cụ "${name}".`};
+  const checked=validateInput(tool.input_schema,rawInput);
+  if(checked.error)return {isError:true,content:checked.error};
+  const health=scope=>reader.get('/api/health',{},scope);
+  try{
+    const result=await tool.run({reader,input:checked.value,today,health,proposals});
+    const scopeName=tool.local||name==='list_scopes'?undefined:await reader.scopeName(checked.value.scope);
+    const body=JSON.stringify(scopeName?{scope:scopeName,...result}:result).replace(/</g,'\\u003c');
+    if(body.length>MAX_TOOL_CHARS)return {isError:true,content:`Kết quả quá lớn (${body.length} ký tự). Hãy thu hẹp khoảng thời gian, thêm bộ lọc hoặc giảm top.`};
+    return {isError:false,content:`<ket_qua_cong_cu ten="${name}">\n${body}\n</ket_qua_cong_cu>`,scopeName};
+  }catch(error){
+    if(error instanceof ReaderError)return {isError:true,content:`${error.message}${error.code==='forbidden'||error.code==='scope_not_allowed'?' (Đây là giới hạn quyền xem của tài khoản đang hỏi: không đoán số liệu phần này.)':''}`,code:error.code};
+    console.error(`advisor tool ${name}: ${error.message}`);
+    return {isError:true,content:'Công cụ gặp lỗi khi đọc dữ liệu. Có thể thử lại hoặc báo người dùng chưa lấy được phần này.'};
+  }
+}
+
+module.exports={TOOLS,BY_NAME,toolDefinitions,executeTool,validateInput,overviewDigest,overviewFindings,transactionsDigest,cardsDigest,accountsDigest,upcomingDigest,CALCULATORS,scalars,text};
