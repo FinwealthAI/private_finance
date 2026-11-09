@@ -2848,6 +2848,39 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#advisorStop').addEventListener('click',()=>advisor.controller?.abort());
   $('#advisorReset').addEventListener('click',()=>{advisorNewChat();$('#advisorInput').focus()});
 
+  // Điện thoại: bảng số liệu (.health-table-wrap) hiển thị thành thẻ thay vì kéo ngang. Bảng nào cũng được gắn nhãn cột (data-label) mỗi lần
+  // vẽ lại; CSS trong @media (max-width:860px) mới là nơi quyết định hiển thị. Bảng có thead nhiều dòng / colspan hoặc dưới 3 cột giữ nguyên.
+  const labelTables=()=>$$('.health-table-wrap table').forEach(table=>{
+    if(table.classList.contains('ins-periods'))return;
+    const headRows=table.querySelectorAll('thead tr');
+    if(headRows.length!==1)return;
+    const heads=[...headRows[0].children];
+    if(heads.length<3||heads.some(h=>h.colSpan>1))return;
+    const labels=heads.map(h=>{const c=h.cloneNode(true);c.querySelectorAll('.info-tip').forEach(n=>n.remove());return c.textContent.trim()});
+    table.classList.add('m-cards');
+    table.querySelectorAll('tbody tr:not([data-mc]),tfoot tr:not([data-mc])').forEach(row=>{
+      row.dataset.mc='1';
+      const cells=[...row.children];
+      if(cells.length!==labels.length)return;
+      cells.forEach((cell,i)=>{
+        if(labels[i])cell.dataset.label=labels[i];
+        const text=cell.textContent.trim();
+        if(!text&&!cell.querySelector('button,a,input,select'))cell.classList.add('m-empty');
+        else if(cell.querySelector('select,input:not([type=checkbox]):not([type=radio])'))cell.classList.add('m-wide');
+        else if(cell.querySelector('button')&&!labels[i])cell.classList.add('m-actions');
+        else if(i>0&&text.length>26)cell.classList.add('m-wide');
+      });
+    });
+  });
+  let labelTablesQueued=false;
+  new MutationObserver(()=>{if(labelTablesQueued)return;labelTablesQueued=true;requestAnimationFrame(()=>{labelTablesQueued=false;labelTables()})}).observe(document.body,{childList:true,subtree:true});
+  labelTables();
+
+  // Dải tab Tài khoản cuộn ngang: đưa tab đang chọn vào giữa để luôn thấy mình đang ở tab nào (Bảo hiểm, Đầu tư... nằm ngoài khung nhìn)
+  const centerWalletTab=tab=>{const strip=tab.parentElement;if(!strip||strip.scrollWidth<=strip.clientWidth+1)return;const a=tab.getBoundingClientRect(),b=strip.getBoundingClientRect();strip.scrollTo({left:strip.scrollLeft+(a.left+a.width/2)-(b.left+b.width/2),behavior:'smooth'})};
+  $$('.w-tab').forEach(tab=>tab.addEventListener('click',()=>centerWalletTab(tab)));
+  $$('[data-page="wallet"]').forEach(link=>link.addEventListener('click',()=>requestAnimationFrame(()=>{const active=$('#page-wallet .w-tab.active');if(active)centerWalletTab(active)})));
+
   const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+|-social-[\w-]+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports','advisor'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
   if(initialPage==='add-transaction'){$('#nav-transactions')?.click();selectType('expense');$('#addTxnModal').classList.add('open');ensureCategories()}
   $('#txnDate').addEventListener('blur',()=>{const parsed=parseVietnamDateTime($('#txnDate').value);if(parsed)$('#txnDate').value=parsed.display});

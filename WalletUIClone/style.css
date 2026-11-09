@@ -2543,3 +2543,68 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   .advisor-proposal-actions button { flex:1; }
   .advisor-proposal-items { max-height:300px; }
 }
+
+/* ===== Điện thoại — vòng rà soát 2026-11-09: bảng thành thẻ, bớt hộp lồng nhau, bộ lọc gọn, KPI hai cột ===== */
+@media (max-width:860px) {
+  /* Bảng số liệu (.health-table-wrap, script.js gắn data-label + class m-cards): mỗi dòng là một thẻ.
+     Ô đầu = tiêu đề thẻ, các ô còn lại xếp 2 cột "NHÃN / giá trị"; ô văn bản dài (m-wide) và ô nhập liệu chiếm trọn hàng. */
+  .health-table-wrap table.m-cards, .health-table-wrap table.m-cards tbody, .health-table-wrap table.m-cards tfoot { display:block; width:100%; min-width:0; }
+  .health-table-wrap table.m-cards thead { display:none; }
+  .health-table-wrap table.m-cards tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 14px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--border-light); border-radius:10px; background:var(--surface-hover); }
+  .health-table-wrap table.m-cards tr:last-child { margin-bottom:0; }
+  .health-table-wrap table.m-cards td, .health-table-wrap table.m-cards th { display:block; min-width:0; width:auto; max-width:none; padding:0; border:0; position:static; box-shadow:none; background:none; white-space:normal; text-align:left; overflow-wrap:anywhere; font-size:13px; line-height:1.4; }
+  .health-table-wrap table.m-cards td:first-child { grid-column:1 / -1; color:var(--text-h); font-size:14px; font-weight:700; }
+  .health-table-wrap table.m-cards td[data-label]:not(:first-child)::before { content:attr(data-label); display:block; margin-bottom:1px; color:var(--text-muted); font-size:10.5px; font-weight:600; letter-spacing:.3px; text-transform:uppercase; }
+  .health-table-wrap table.m-cards td.m-wide, .health-table-wrap table.m-cards td[colspan] { grid-column:1 / -1; }
+  .health-table-wrap table.m-cards td.m-empty { display:none; }
+  .health-table-wrap table.m-cards td.m-actions { grid-column:1 / -1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+  .health-table-wrap table.m-cards td select, .health-table-wrap table.m-cards td input:not([type=checkbox]):not([type=radio]) { width:100%; min-width:0; max-width:100%; }
+  .health-table-wrap table.m-cards tr.invest-row-link:hover td { background:none; }
+  .health-table-wrap table.m-cards td:first-child small { display:block; margin-top:2px; font-size:11.5px; font-weight:400; }
+
+  /* Bớt hộp lồng nhau: trang → tab → panel thẻ → mục → chi tiết từng chiếm 12–20px mỗi bên, bảng chỉ còn ~200px */
+  .w-tab-content { padding:12px; }
+  .card-panel { padding:12px; border-radius:14px; gap:12px; }
+  .invest-detail-section { padding:14px; }
+  .card-details { padding:10px; }
+  .report-chart-card, .report-ranking-card { padding:14px; }
+  .wallet-tabs { padding:0 8px; }
+  .w-tab { padding:14px 14px; }
+
+  /* Thẻ KPI: hai cột thay vì mỗi thẻ một hàng */
+  .report-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+  .report-metric { padding:10px 12px; gap:3px; min-width:0; }
+  .report-metric span { font-size:11px; letter-spacing:.2px; }
+  .report-metric strong { font-size:15px; overflow-wrap:break-word; }
+  .savings-summary, .sav-sum-card { min-width:0; }
+  .sav-sum-card { padding:12px; gap:8px; }
+  .sav-sum-card > :first-child:not(:last-child) { flex:none; }
+
+  .card-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .card-metric { padding:10px; }
+
+  /* Ghi chép: ô tìm kiếm + nút làm mới một hàng, các bộ lọc xếp 2 cột với nhãn nhỏ phía trên */
+  #page-transactions .txn-filter-bar { display:flex; flex-wrap:wrap; gap:10px; }
+  #page-transactions .txn-filter-bar .w-search { order:0; flex:0 0 calc(100% - 58px); width:calc(100% - 58px); }
+  #page-transactions .txn-filters-right .icon-action-btn { order:1; flex:0 0 48px; grid-column:auto; grid-row:auto; }
+  #page-transactions .txn-filter-bar .w-select { order:2; flex:1 1 calc(50% - 5px); width:auto; min-width:0; grid-column:auto; height:auto; min-height:52px; flex-direction:column; align-items:stretch; justify-content:center; gap:1px; padding:6px 30px 6px 12px; position:relative; }
+  #page-transactions .w-select > span { font-size:11px; line-height:1.2; }
+  #page-transactions .w-select select { width:100%; min-width:0; padding:0; text-overflow:ellipsis; font-weight:600; color:var(--text-h); }
+  #page-transactions .w-select > i, #page-transactions .w-select > svg { position:absolute; right:10px; top:50%; margin-top:-7px; }
+
+  /* Modal Thêm ghi chép: 7 loại ghi chép xếp 2 hàng (trước đây phải kéo ngang), nút chân modal gọn trong một hàng */
+  #addTxnModal .modal-header { padding:14px 16px 6px; }
+  #addTxnModal .modal-header h3 { font-size:20px; }
+  #addTxnModal .modal-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:6px 12px 10px; overflow:visible; }
+  #addTxnModal .m-tab { min-width:0; padding:9px 2px; font-size:13px; line-height:1.2; text-align:center; white-space:normal; border-radius:10px; background:var(--surface-hover); }
+  #addTxnModal .m-tab.active { background:#dff4fd; color:#0098d7; font-weight:700; box-shadow:inset 0 0 0 1.5px #0098d7; }
+  #addTxnModal .modal-body { margin:0 8px; padding:14px; border-radius:16px; gap:12px; }
+  #addTxnModal .modal-footer { grid-template-columns:auto minmax(0,1fr) minmax(0,1fr); gap:8px; padding:10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  #addTxnModal .btn-save { grid-column:auto; }
+
+  /* Hóa đơn định kỳ: tên + mô tả chiếm trọn chiều ngang; số tiền/trạng thái bên trái, nút thao tác bên phải */
+  .bill-row { grid-template-columns:38px minmax(0,1fr) auto; grid-template-areas:"icon info info" ". amount status" ". actions actions"; row-gap:8px; }
+  .bill-amount { text-align:left; font-size:16px; }
+  .bill-status { justify-self:end; }
+  .bill-actions { justify-self:end; }
+}
