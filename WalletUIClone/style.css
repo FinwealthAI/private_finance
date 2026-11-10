@@ -2608,3 +2608,17 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   .bill-status { justify-self:end; }
   .bill-actions { justify-self:end; }
 }
+
+/* Trang chi tiết (hợp đồng bảo hiểm, tài khoản đầu tư): chip trạng thái xuống hàng riêng, tiêu đề không bị ép thành cột hẹp */
+@media (max-width:860px) {
+  .invest-detail-title { flex-wrap:wrap; }
+  .invest-detail-title h2 { font-size:18px; overflow-wrap:anywhere; }
+  .invest-detail-title .ins-chips { margin-left:0; width:100%; justify-content:flex-start; }
+  /* Hồ sơ bồi thường: ngày + trạng thái + nút xóa một hàng, tên cơ sở y tế xuống hàng riêng (trước bị ép còn ~40px) */
+  .ins-claim-head .soc-del { margin-left:auto; }
+  .ins-claim-head .ins-claim-place { order:5; flex:1 1 100%; }
+  /* Số tiền ở tiêu đề thẻ báo cáo không rớt chữ "đ" xuống dòng riêng; phần tên thẻ co lại thay vào đó */
+  .report-card-heading > strong { flex:none; white-space:nowrap; }
+  /* Menu hồ sơ nằm trong header (z-index 100): nút nổi Cố vấn (140) đang đè lên nút "Mọi thiết bị"; header chỉ cần cao hơn nút nổi, không chạm thanh tab đáy */
+  .top-header { z-index:160; }
+}
