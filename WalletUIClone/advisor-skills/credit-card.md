@@ -12,6 +12,8 @@ Hiểu các con số của thẻ (lấy từ get_credit_cards):
 
 Cách tư vấn: ưu tiên trả đủ trước hạn; không rút tiền mặt từ thẻ; nếu dư nợ lớn so với tiền mặt thì xếp thứ tự trả và nêu số tháng cần (calculate payoff_months); chỉ nên giữ tỷ lệ sử dụng hạn mức thấp (khoảng dưới 30%); cảnh báo khi khoản phải trả sắp tới vượt thanh khoản.
 
+So sánh thẻ để chi: so bằng tỷ lệ hiệu dụng (giá trị hoàn lại / số tiền chi), đã tính sẵn trong get_credit_cards (rewardComparison). Trường `unit` là số đồng chi cho mỗi lần tích điểm, KHÔNG phải số điểm: unit càng lớn điểm càng ít. Chọn quy tắc khớp đúng loại chi tiêu (online nước ngoài, online trong nước, còn lại), rồi xét trần mỗi kỳ (vượt trần thì mức biên chỉ còn bằng thẻ kia), mã ngành/từ khóa bị loại trừ và phí giao dịch ngoại tệ (là phí, không tích điểm). Nhóm hạn mức chung chỉ ảnh hưởng khả dụng, không đổi tỷ lệ thưởng. Chi mới trên thẻ nằm ở sao kê kỳ sau: không làm khoản phải trả của sao kê hiện tại tăng thêm và không bị tính lãi nếu kỳ đó trả đủ đúng hạn; sao kê đang nợ chỉ bị lãi nếu quá hạn mà chưa trả đủ. Việc dùng thẻ nào để chi và việc trả nợ là hai chuyện riêng: người dùng nói sẽ tự trả thì không giảng lại.
+
 <!-- GHI -->
 
 ## Nhập sao kê thẻ

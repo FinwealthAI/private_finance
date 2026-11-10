@@ -267,3 +267,81 @@ test('chế độ OpenRouter: bỏ tham số riêng của Claude, dùng Bearer v
   const plain=advisorLib.loadConfig({ANTHROPIC_API_KEY:'',OPENROUTER_API_KEY:'x'});
   assert.equal(plain.enabled,false,'có OPENROUTER_API_KEY nhưng chưa đặt ADVISOR_COMPAT thì không tự bật');
 });
+
+// ---- Thẻ tín dụng: quy tắc điểm phải đến được agent và so sánh được giữa các thẻ ----
+const CARD_FIXTURE=()=>({asOf:'2026-11-10',cards:[
+  {id:'7',name:'VIB Online',active:true,configured:true,debt:43756103,limit:147000000,available:103243897,utilization:29.8,
+    meta:{bank:'VIB',apr:30.48,statementDay:27,dueOffset:25,limitGroup:'VIB',reward:{mode:'points',unit:100,pointValue:1,minSpend:0,cap:600000,excludedMcc:['4900'],excludedKeywords:['tiền điện'],rules:[
+      {name:'Trực tuyến nước ngoài (5%)',categories:[],keywords:['openai','netflix'],rate:5,cap:0},
+      {name:'Trực tuyến còn lại (3%)',categories:[],keywords:['shopee'],rate:3,cap:0},
+      {name:'Chi tiêu khác (0,1%)',categories:[],keywords:[],rate:0.1,cap:0}]}},
+    statement:{close:'2026-10-27',due:'2026-11-21',amount:36952146,paid:0,remaining:36952146,status:'due',daysLeft:11,daysLate:0,lateInterest:0},
+    reward:{mode:'points',unit:100,pointValue:1,current:{open:'2026-10-27',close:'2026-11-27',spend:6779000,reward:6604,value:6604,eligible:true,excludedSpend:175000,rows:[{name:'Chi tiêu khác (0,1%)',spend:6604000,reward:6604},{name:'Trực tuyến nước ngoài (5%)',spend:0,reward:0}]},points:{asOf:'2026-10-27',balance:190086,pending:6604,expiring:0,value:190086,stale:false}}},
+  {id:'136',name:'VIB Max',active:true,configured:true,debt:0,limit:147000000,utilization:0,
+    meta:{bank:'VIB',apr:30.48,reward:{mode:'points',unit:1000,pointValue:1,cap:500000,rules:[{name:'Chi tiêu (0,1%)',categories:[],keywords:[],rate:1,cap:0}]}},
+    statement:{status:'clear',amount:0,daysLeft:14,daysLate:0},reward:{mode:'points',unit:1000,pointValue:1}}]});
+
+test('digest thẻ: quy tắc điểm có tỷ lệ hiệu dụng và so sánh đúng thẻ nào cao hơn',()=>{
+  const digest=tools.cardsDigest(CARD_FIXTURE()),[online,max]=digest.cards;
+  assert.deepEqual(online.reward.rules.map(rule=>rule.effectiveRatePct),[5,3,0.1]);
+  assert.deepEqual(max.reward.rules.map(rule=>rule.effectiveRatePct),[0.1],'1 điểm/1.000 ₫ = 0,1%, không phải "1000 điểm"');
+  assert.equal(online.reward.bestRatePct,5);
+  assert.deepEqual(online.reward.rules[0].appliesTo.keywords,['openai','netflix']);
+  assert.equal(online.reward.rules[2].appliesTo,'mọi chi tiêu còn lại (mức mặc định)');
+  assert.equal(online.reward.cardCapPerCycle,600000);
+  assert.equal(online.reward.spendToReachCapAtBestRate,12000000,'trần 600.000 điểm ở mức 5% = 12 triệu chi');
+  assert.deepEqual(online.reward.excludedMcc,['4900']);
+  assert.equal(online.reward.currentCycle.spend,6779000);
+  assert.deepEqual(online.reward.currentCycle.byRule,[{name:'Chi tiêu khác (0,1%)',spend:6604000,reward:6604}],'chỉ liệt kê quy tắc có chi tiêu');
+  assert.equal(online.reward.points.balance,190086);
+  assert.equal(online.reward.currentCycle.capRemaining,593396,'trần còn lại tính theo điểm thưởng đã nhận, không theo tổng chi');
+  assert.equal(online.reward.currentCycle.spendLeftBeforeCapAtBestRate,11867920,'còn ~11,87 triệu chi ở mức 5% trước khi chạm trần (6,8 triệu đã chi ở mức 0,1%)');
+  assert.match(online.reward.unitMeaning,/100 ₫ chi được 1 lần tích điểm/);
+  assert.equal(digest.rewardComparison[0].card,'VIB Online');
+  assert.equal(digest.rewardComparison[0].effectiveRatePct,5);
+  assert.equal(digest.rewardComparison.at(-1).effectiveRatePct,0.1);
+  assert.ok(max.reward.currentCycle===null&&max.reward.points===null,'thiếu dữ liệu kỳ/điểm thì để null, không bịa');
+});
+
+test('digest thẻ: sao kê còn hạn không bị gọi là quá hạn',()=>{
+  const [online,max]=tools.cardsDigest(CARD_FIXTURE()).cards;
+  assert.match(online.statement.statusText,/Chưa đến hạn \(còn 11 ngày\).*chưa bị tính lãi/);
+  assert.equal(online.findings.some(item=>item.code==='card_payment_late'),false);
+  assert.match(max.statement.statusText,/không có dư nợ/);
+  const late=CARD_FIXTURE();late.cards[0].statement={...late.cards[0].statement,status:'overdue',daysLate:3,daysLeft:-3,lateInterest:12000};
+  const lateCard=tools.cardsDigest(late).cards[0];
+  assert.match(lateCard.statement.statusText,/QUÁ HẠN 3 ngày/);
+  assert.equal(lateCard.findings.some(item=>item.code==='card_payment_late'),true);
+});
+
+test('digest thẻ: hoàn tiền theo % và thẻ chưa cấu hình điểm không làm lỗi',()=>{
+  const data={cards:[{id:'1',name:'Cashback',active:true,configured:true,meta:{reward:{mode:'cashback',cap:300000,rules:[{name:'Online',keywords:['shopee'],rate:5},{name:'Khác',rate:0.5}]}},reward:{mode:'cashback'}},{id:'2',name:'Trống',active:true,configured:false,meta:null,reward:null},{id:'3',name:'Điểm không giá trị',active:true,configured:true,meta:{reward:{mode:'points',unit:10000,pointValue:0,rules:[{name:'Tất cả',rate:1}]}},reward:{mode:'points'}}]};
+  const [cash,empty,noValue]=tools.cardsDigest(data).cards;
+  assert.deepEqual(cash.reward.rules.map(rule=>rule.effectiveRatePct),[5,0.5]);
+  assert.equal(cash.reward.spendToReachCapAtBestRate,6000000);
+  assert.equal(empty.reward,null);
+  assert.equal(noValue.reward.rules[0].effectiveRatePct,null,'điểm chưa có giá trị quy đổi thì không bịa tỷ lệ');
+  assert.equal(noValue.reward.bestRatePct,null);
+});
+
+test('câu giao việc cho chuyên gia chạy sẵn: giữ nguyên câu hỏi hiện tại và mang theo câu trả lời trước',()=>{
+  const question=advisorLib.specialistQuestion([
+    {role:'user',content:'thanh toán quốc tế online nên dùng thẻ nào lợi nhất'},
+    {role:'assistant',content:'**Kết luận:** dùng **VIB Max**.\n| a | b |\n|---|---|\n'+'x'.repeat(2000)},
+    {role:'user',content:'cái nào tặng điểm cao hơn, chứ nợ thì tôi trả lúc nào cũng được'}]);
+  assert.ok(question.length<=1500,'không vượt giới hạn của ask_specialist');
+  assert.ok(question.endsWith('Câu hỏi hiện tại của người dùng: cái nào tặng điểm cao hơn, chứ nợ thì tôi trả lúc nào cũng được'));
+  assert.match(question,/quốc tế online/);
+  assert.match(question,/VIB Max/);
+  assert.ok(!question.includes('|'),'bỏ ký hiệu bảng markdown');
+  assert.equal(advisorLib.specialistQuestion([{role:'user',content:'chào'}]),'Câu hỏi hiện tại của người dùng: chào');
+  const long=advisorLib.specialistQuestion([{role:'user',content:'a'.repeat(6000)}]);
+  assert.ok(long.length<=1500);
+});
+
+test('prompt: chuyên gia nợ biết chọn thẻ theo tỷ lệ hiệu dụng và router thấy chủ đề điểm thưởng',()=>{
+  assert.match(advisorLib.SPECIALISTS.debt.when,/điểm thưởng\/hoàn tiền, nên dùng thẻ nào để chi/);
+  assert.match(advisorLib.SPECIALISTS.debt.playbook,/effectiveRatePct/);
+  assert.match(advisorLib.COMMON_RULES,/Không suy diễn tình trạng/);
+  assert.match(advisorLib.ORCHESTRATOR_PROMPT,/tiền đề/);
+});

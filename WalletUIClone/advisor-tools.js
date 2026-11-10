@@ -157,16 +157,57 @@ function debtsDigest(report,health){
   };
 }
 
+// Điểm thưởng/hoàn tiền của thẻ: quy tắc từng loại chi tiêu kèm TỶ LỆ HIỆU DỤNG do code tính sẵn (giá trị hoàn lại trên mỗi đồng chi), để model so thẻ mà không phải đoán ý nghĩa của `unit` (số đồng chi cho mỗi lần tích điểm: unit càng lớn thì điểm càng ít).
+const effectiveRatePct=(reward,rate)=>{
+  const value=Number(rate)||0;
+  if(reward.mode!=='points')return Math.round(value*1000)/1000;
+  const unit=Number(reward.unit)||0,pointValue=Number(reward.pointValue)||0;
+  return unit>0&&pointValue>0?Math.round(value*pointValue/unit*100*1000)/1000:null;
+};
+function rewardDigest(card){
+  const config=card.meta?.reward,api=card.reward;
+  if(!config&&!api)return null;
+  const reward={...(api||{}),...(config||{}),mode:config?.mode||api?.mode,unit:config?.unit??api?.unit,pointValue:config?.pointValue??api?.pointValue};
+  const points=reward.mode==='points',unitName=points?'điểm':'₫',valueOfCap=points?Number(reward.pointValue)||0:1;
+  const rules=(config?.rules||[]).map(rule=>{
+    const matcher=(rule.keywords||[]).length>0||(rule.categories||[]).length>0;
+    return {name:text(rule.name,60),effectiveRatePct:effectiveRatePct(reward,rule.rate),appliesTo:matcher?{keywords:(rule.keywords||[]).slice(0,30).map(item=>text(item,30)),categories:(rule.categories||[]).slice(0,10).map(item=>text(item,40))}:'mọi chi tiêu còn lại (mức mặc định)',...(rule.cap>0?{capPerCycle:num(rule.cap),capUnit:unitName}:{})};
+  });
+  const rates=rules.map(rule=>rule.effectiveRatePct).filter(rate=>rate!==null),best=rates.length?Math.max(...rates):null;
+  const capValue=num(config?.cap)>0&&valueOfCap>0?num(config.cap)*valueOfCap:0;
+  const current=api?.current,previous=api?.previous,pointsInfo=api?.points;
+  return {
+    mode:reward.mode,
+    unitMeaning:points?`Mỗi ${num(reward.unit)} ₫ chi được 1 lần tích điểm (không phải số điểm); 1 điểm ≈ ${money2(reward.pointValue)} ₫.`:'Hoàn tiền theo % giá trị giao dịch.',
+    rules,bestRatePct:best,
+    ...(config?{cardCapPerCycle:num(config.cap)||null,capUnit:unitName,...(capValue&&best?{spendToReachCapAtBestRate:Math.round(capValue/(best/100))}:{}),minSpendPerCycle:num(config.minSpend)||null,excludedMcc:(config.excludedMcc||[]).slice(0,20),excludedKeywords:(config.excludedKeywords||[]).slice(0,20).map(item=>text(item,30)),excludedCategories:(config.excluded||[]).slice(0,10).map(item=>text(item,40))}:{}),
+    currentCycle:current?{open:day(current.open),close:day(current.close),spend:num(current.spend),reward:num(current.reward),rewardValueVnd:num(current.value),eligible:current.eligible,excludedSpend:num(current.excludedSpend),...(capValue?{capRemaining:Math.max(0,num(config.cap)-num(current.reward)),capUnit:unitName,...(best?{spendLeftBeforeCapAtBestRate:Math.max(0,Math.round((capValue-num(current.reward)*valueOfCap)/(best/100)))}:{})}:{}),byRule:(current.rows||[]).filter(row=>num(row.spend)>0).map(row=>({name:text(row.name,60),spend:num(row.spend),reward:num(row.reward)}))}:null,
+    previousCycle:previous?{close:day(previous.close),spend:num(previous.spend),reward:num(previous.reward),rewardValueVnd:num(previous.value)}:null,
+    points:pointsInfo?{asOf:day(pointsInfo.asOf),balance:num(pointsInfo.balance),pendingThisCycle:num(pointsInfo.pending),expiringWithin30Days:num(pointsInfo.expiring),valueVnd:num(pointsInfo.value),stale:Boolean(pointsInfo.stale)}:null,
+    caveat:'Quy tắc nhận diện chi tiêu theo từ khóa/hạng mục trong sổ (sổ không có mã ngành của đơn vị chấp nhận thẻ), nên tỷ lệ thực tế do ngân hàng tính theo loại giao dịch có thể khác. Trần tính theo số điểm/tiền THƯỞNG đã nhận (reward), không phải theo tổng chi: chi ở mức 0,1% chỉ tốn rất ít trần. Tỷ lệ phí giao dịch ngoại tệ không có trong cấu hình thẻ.'
+  };
+}
+// Nhãn trạng thái sao kê bằng lời, để model không hiểu "due" (còn trong hạn) thành "quá hạn".
+function statementStatusText(statement){
+  const days=Number(statement.daysLeft);
+  if(statement.status==='clear')return 'Sao kê không có dư nợ phải trả.';
+  if(statement.status==='paid')return 'Đã trả đủ sao kê.';
+  if(statement.status==='overdue')return `QUÁ HẠN ${num(statement.daysLate)} ngày, chưa trả đủ.`;
+  if(statement.status==='due')return days>0?`Chưa đến hạn (còn ${days} ngày), chưa trả đủ; chưa bị tính lãi hay phí phạt.`:days===0?'Hạn thanh toán là hôm nay, chưa trả đủ.':'';
+  return '';
+}
 function cardsDigest(data){
   const cards=(data.cards||[]).map(card=>{
-    const utilization=Number(card.utilization),statement=card.statement||{},fee=card.fee||{},reward=card.reward||{};
+    const utilization=Number(card.utilization),statement=card.statement||{},fee=card.fee||{};
     return {id:card.id,name:text(card.name,60),active:card.active,configured:card.configured,debt:num(card.debt),limit:num(card.limit),available:num(card.available),utilizationPct:Number.isFinite(utilization)?utilization:null,
       terms:card.meta?scalars({bank:card.meta.bank,apr:card.meta.apr,minPayPct:card.meta.minPayPct,lateFee:card.meta.lateFee,annualFee:card.meta.annualFee,statementDay:card.meta.statementDay,dueOffset:card.meta.dueOffset,limitGroup:card.meta.limitGroup}):null,
-      cycle:card.cycle?scalars(card.cycle):null,statement:scalars(statement),recentStatements:(card.statements||[]).slice(-4).map(item=>scalars(item)),annualFee:scalars(fee),reward:scalars(reward),payFrom:card.payFrom?{name:text(card.payFrom.name,50),balance:num(card.payFrom.balance)}:null,sharedLimit:card.limitShared?scalars(card.limitShared):null,
+      cycle:card.cycle?scalars(card.cycle):null,statement:{...scalars(statement),statusText:statementStatusText(statement)},recentStatements:(card.statements||[]).slice(-4).map(item=>scalars(item)),annualFee:scalars(fee),reward:rewardDigest(card),payFrom:card.payFrom?{name:text(card.payFrom.name,50),balance:num(card.payFrom.balance)}:null,sharedLimit:card.limitShared?scalars(card.limitShared):null,
       recentEntries:(card.entries||[]).slice(0,8).map(entry=>({date:day(entry.date),kind:entry.kind,amount:num(entry.amount),description:text(entry.description,60)})),
       findings:[...(utilization>=70?[finding('card_utilization_high','warn',`Đang dùng ${utilization}% hạn mức thẻ.`,{utilization})]:utilization>=30?[finding('card_utilization_moderate','info',`Đang dùng ${utilization}% hạn mức thẻ (mức thường được khuyến nghị là dưới 30%).`,{utilization})]:[]),...(statement.daysLate>0?[finding('card_payment_late','high','Sao kê đã quá hạn thanh toán.',{daysLate:statement.daysLate})]:[])]};
   });
-  return {asOf:data.asOf,cards,alerts:(data.alerts||[]).slice(0,10).map(alert=>typeof alert==='string'?text(alert,200):scalars(alert)),note:'utilizationPct tính theo hạn mức riêng của từng thẻ; thẻ chung hạn mức xem sharedLimit.'};
+  // So thẻ nào cho điểm/hoàn tiền cao hơn: mọi quy tắc của mọi thẻ xếp theo tỷ lệ hiệu dụng (cùng một thang, không phụ thuộc cách mỗi thẻ khai `unit`).
+  const rewardComparison=cards.flatMap(card=>(card.reward?.rules||[]).filter(rule=>rule.effectiveRatePct!==null).map(rule=>({card:card.name,rule:rule.name,effectiveRatePct:rule.effectiveRatePct,appliesTo:rule.appliesTo,...(rule.capPerCycle?{capPerCycle:rule.capPerCycle,capUnit:rule.capUnit}:{})}))).sort((a,b)=>b.effectiveRatePct-a.effectiveRatePct).slice(0,12);
+  return {asOf:data.asOf,cards,...(rewardComparison.length?{rewardComparison}:{}),alerts:(data.alerts||[]).slice(0,10).map(alert=>typeof alert==='string'?text(alert,200):scalars(alert)),note:'utilizationPct tính theo hạn mức riêng của từng thẻ; thẻ chung hạn mức xem sharedLimit. So điểm/hoàn tiền giữa các thẻ bằng effectiveRatePct (rewardComparison), không so trực tiếp `unit`.'};
 }
 
 function investmentsDigest(data,health){
