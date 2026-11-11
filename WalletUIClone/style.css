@@ -2622,3 +2622,102 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   /* Menu hồ sơ nằm trong header (z-index 100): nút nổi Cố vấn (140) đang đè lên nút "Mọi thiết bị"; header chỉ cần cao hơn nút nổi, không chạm thanh tab đáy */
   .top-header { z-index:160; }
 }
+
+/* Điện thoại: đổi hồ sơ phải dễ thấy. Chữ "Đang kết nối <hồ sơ>" thành nút có mũi tên; ngăn kéo có mục "Đang xem hồ sơ" ở đầu. */
+.nav-profile-switch { display:none; }
+.greeting { cursor:default; }
+@media (max-width:860px) {
+  .greeting { position:relative; display:flex; flex-direction:column; justify-content:center; min-height:42px; max-width:100%; padding:3px 30px 3px 12px; border:1px solid var(--border); border-radius:11px; background:var(--surface-hover); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .greeting::after { content:''; position:absolute; right:12px; top:50%; width:7px; height:7px; margin-top:-6px; border-right:2px solid var(--text-muted); border-bottom:2px solid var(--text-muted); transform:rotate(45deg); }
+  .greeting:active { background:var(--border-light); }
+  .greeting:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+  .nav-profile-switch { display:flex; align-items:center; gap:10px; width:100%; min-height:54px; margin-bottom:12px; padding:8px 12px; border:1px solid rgba(255,255,255,.22); border-radius:12px; background:rgba(255,255,255,.07); color:#fff; font-family:inherit; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .nav-profile-switch:active { background:rgba(255,255,255,.14); }
+  .nav-profile-avatar { flex:none; display:flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,var(--primary),var(--accent)); font-size:12px; font-weight:700; }
+  .nav-profile-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .nav-profile-text small { color:rgba(255,255,255,.65); font-size:11px; }
+  .nav-profile-text strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+  .nav-profile-change { flex:none; display:flex; align-items:center; gap:2px; color:rgba(255,255,255,.8); font-size:12.5px; font-weight:600; }
+  .nav-profile-change i, .nav-profile-change svg { width:16px; height:16px; }
+}
+
+/* ===== Điện thoại — rà soát 2026-11-10: cỡ icon, tên tài khoản, thanh tab dưới ở hồ sơ chỉ xem ===== */
+/* Gốc rễ "icon quá lớn": thư viện icon đổi <i data-lucide> thành <svg> khi vẽ, nên mọi quy tắc cỡ viết cho `X i` ở trên không bao giờ áp dụng và icon rơi về 24px.
+   Khối này là bản sao `svg` của các quy tắc cỡ đó (sinh từ các quy tắc `i` có width/height ≤ 24px), chỉ áp trên điện thoại. Viết quy tắc mới thì viết cả `svg`. */
+.acc-text { display:contents; }
+@media (max-width:860px) {
+  .add-note-btn svg { width:18px; height:18px }
+  #page-wallet .w-select > svg { width:20px; height:20px }
+  .wallet-account-icon svg { width:22px; height:22px }
+  .wallet-row-actions svg { width:20px; height:20px }
+  .wallet-page-controls button svg { width:22px; height:22px }
+  .menu-item svg { width:18px; height:18px }
+  .report-subitem svg { width:15px; height:15px }
+  .collapse-btn svg { width:18px; height:18px }
+  .profile-item>svg { width:17px; height:17px }
+  .profile-edit-btn svg { width:16px; height:16px }
+  .profile-add-btn svg { width:16px; height:16px }
+  .profile-logout-btn svg { width:15px; height:15px }
+  .profile-security-note svg { width:18px; height:18px }
+  .primary-action-btn svg { width:16px; height:16px }
+  .acc-icon svg { width:18px; height:18px }
+  .txn-icon svg { width:18px; height:18px }
+  .w-search svg { width:16px; height:16px }
+  .w-select svg { width:14px; height:14px }
+  .wallet-table th svg { width:12px; height:12px }
+  .txn-table th svg { width:12px; height:12px }
+  .btn-save svg { width:16px; height:16px }
+  .sav-sum-icon svg { width:24px; height:24px }
+  .sav-icon svg { width:20px; height:20px }
+  .sav-btn-secondary svg { width:14px; height:14px }
+  .sav-btn-danger svg { width:14px; height:14px }
+  .report-period-filter svg { width:16px; height:16px }
+  .debt-time-filter svg { width:14px; height:14px }
+  .debt-list-header svg { width:16px; height:16px }
+  .debt-quick-action svg { width:15px; height:15px }
+  .debt-more svg { width:16px; height:16px }
+  #page-transactions .w-select>svg { width:20px; height:20px }
+  .txn-category-icon svg { width:20px; height:20px }
+  #page-transactions .mini-acc svg { width:20px; height:20px }
+  .txn-row-actions svg { width:20px; height:20px }
+  .bill-icon svg { width:19px; height:19px }
+  .bill-actions button svg { width:15px; height:15px }
+  .budget-row-actions button svg { width:14px; height:14px }
+  .txn-search-banner svg { width:16px; height:16px }
+  .txn-search-pager button svg { width:14px; height:14px }
+  .cat-icon svg { width:14px; height:14px }
+  .budget-icon svg { width:16px; height:16px }
+  .health-link-btn svg { width:14px; height:14px }
+  .invest-icon svg { width:20px; height:20px }
+  .invest-actions .btn-save svg { width:15px; height:15px }
+  .invest-actions .btn-save-outline svg { width:15px; height:15px }
+  .invest-row-del svg { width:14px; height:14px }
+  .invest-menu .account-menu-trigger svg { width:16px; height:16px }
+  .invest-menu .account-menu-popover button svg { width:16px; height:16px }
+  .txn-invest-note>svg { width:18px; height:18px }
+  .wallet-row-actions .wallet-activate-btn svg { width:15px; height:15px }
+  .settings-nav-item svg { width:17px; height:17px }
+  #page-transactions .mini-acc svg { width:16px; height:16px }
+
+  /* Cỡ gọn hơn cho icon thao tác (vùng chạm vẫn 36–38px) */
+  .wallet-row-actions svg, .txn-row-actions svg { width:18px; height:18px; }
+  .wallet-account-icon svg { width:20px; height:20px; }
+  .wallet-page-controls button svg { width:20px; height:20px; }
+  .w-search svg, #page-wallet .w-search svg, #page-transactions .w-search svg { width:18px; height:18px; }
+  .w-select svg, #page-wallet .w-select > svg, #page-transactions .w-select > svg { width:16px; height:16px; }
+
+  /* Danh sách tài khoản: tên ở trên, nhãn thành viên (hồ sơ nhóm) ngay dưới; không cắt tên còn "C…", bỏ mũi tên chiếm chỗ */
+  #page-wallet .acc-cell { width:100%; gap:10px; text-align:left; }
+  #page-wallet .acc-cell .acc-text { display:flex; flex-direction:column; align-items:flex-start; gap:3px; flex:1 1 auto; min-width:0; overflow:visible; }
+  #page-wallet .acc-cell .acc-title { min-width:0; max-width:100%; overflow:visible; text-overflow:clip; white-space:normal; overflow-wrap:anywhere; line-height:1.3; }
+  #page-wallet .acc-cell .member-chip { margin-left:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:15px; padding:2px 8px; border-radius:9px; text-align:left; }
+  #page-wallet .acc-cell .account-link-arrow { display:none; }
+
+  /* Hồ sơ chỉ xem (Cả nhà, hồ sơ thành viên khác) ẩn nút ＋: thanh tab còn 4 mục thì chia 4 cột, không dồn lệch trái */
+  .group-readonly .mobile-tabbar { grid-template-columns:repeat(4,minmax(0,1fr)); }
+
+  /* Nút làm mới trong ô 48px, mũi tên Tổng thu/Tổng chi (thiết kế là ẩn, quy tắc ẩn viết cho `i`), ô tổng quan tiết kiệm */
+  #page-wallet .icon-action-btn svg, #page-transactions .icon-action-btn svg { width:20px; height:20px; }
+  #page-transactions .strip-card > svg { display:none; }
+  .sav-sum-icon svg { width:22px; height:22px; }
+}

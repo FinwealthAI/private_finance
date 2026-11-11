@@ -32,6 +32,13 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-top">
 
+                <!-- Điện thoại: lối vào đổi hồ sơ ngay trong ngăn kéo (trên máy tính dùng ô tròn ở góc phải header) -->
+                <button class="nav-profile-switch" id="navProfileSwitch" type="button" aria-haspopup="true">
+                    <span class="nav-profile-avatar" id="navProfileInitials">FF</span>
+                    <span class="nav-profile-text"><small>Đang xem hồ sơ</small><strong id="navProfileName">Firefly</strong></span>
+                    <span class="nav-profile-change">Đổi <i data-lucide="chevron-down"></i></span>
+                </button>
+
                 <!-- Add Note Button -->
                 <div class="add-note-wrapper">
                     <button class="add-note-btn" id="addNoteBtn">
@@ -137,14 +144,14 @@
                         </svg>
                         <span>Finwealth</span>
                     </div>
-                    <p class="greeting">Đang kết nối <strong id="currentProfileName">Firefly</strong></p>
+                    <p class="greeting" id="greetingSwitch" role="button" tabindex="0" aria-haspopup="true" aria-label="Chuyển hồ sơ">Đang kết nối <strong id="currentProfileName">Firefly</strong></p>
                 </div>
                 <div class="header-right">
                     <a class="icon-action-btn header-settings" id="nav-settings" data-page="settings" href="#settings" title="Cài đặt" aria-label="Cài đặt"><i data-lucide="settings"></i></a>
                     <div class="profile-switcher">
                         <button class="user-avatar" id="userBtn" title="Chuyển kết nối Firefly"><span id="currentProfileInitials">FF</span></button>
                         <div class="profile-menu" id="profileMenu">
-                            <div class="profile-menu-title">Kết nối Firefly</div>
+                            <div class="profile-menu-title">Chuyển hồ sơ · kết nối Firefly</div>
                             <div class="profile-list" id="profileList"><div class="profile-loading">Đang tải...</div></div>
                             <button class="profile-add-btn" id="openAddProfile"><i data-lucide="plus"></i> Thêm kết nối</button>
                             <div class="profile-session">
