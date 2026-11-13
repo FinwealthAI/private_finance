@@ -69,14 +69,43 @@ function addMonths(day,months){
   return `${String(y).padStart(4,'0')}-${String(m+1).padStart(2,'0')}-${String(Math.min(date,last)).padStart(2,'0')}`;
 }
 
-// Số tiền mục tiêu tiết kiệm theo giá lúc đạt: số tiền người dùng nhập là giá ở ngày làm mốc (priceDate, mặc định ngày bắt đầu), nhân với lạm phát %/năm đến hạn.
-// Các loại khác không điều chỉnh. Làm tròn đến nghìn đồng cho gọn.
-function inflatedTarget(goal){
-  const base=num(goal.target),rate=num(goal.inflation);
-  if(goal.kind!=='save'||!(rate>0)||!isDay(goal.targetDate))return base;
+// ----- Lạm phát: các mốc cấu hình CHUNG trong Cài đặt, mục tiêu chỉ chọn có tính hay không (mọi mục tiêu cùng một giả định) -----
+// steps: [{from: năm, rate: %/năm}] tăng dần theo năm. Mỗi mốc áp dụng từ 1/1 của năm đó tới mốc kế tiếp; các năm trước mốc đầu dùng mức của mốc đầu.
+const INFLATION_MAX_STEPS=20,INFLATION_MAX_RATE=30;
+function cleanInflationSteps(raw){
+  if(!Array.isArray(raw))throw bad('Danh sách mốc lạm phát không hợp lệ.');
+  if(raw.length>INFLATION_MAX_STEPS)throw bad(`Tối đa ${INFLATION_MAX_STEPS} mốc lạm phát.`);
+  const seen=new Set(),steps=[];
+  for(const item of raw){
+    const from=Math.round(Number(item?.from)),rate=Math.round(Number(item?.rate)*100)/100;
+    if(!Number.isInteger(from)||from<2000||from>2100)throw bad('Năm của mốc lạm phát phải từ 2000 đến 2100.');
+    if(!Number.isFinite(rate)||rate<0||rate>INFLATION_MAX_RATE)throw bad(`Lạm phát phải từ 0 đến ${INFLATION_MAX_RATE} %/năm.`);
+    if(seen.has(from))throw bad(`Năm ${from} có hai mốc lạm phát.`);
+    seen.add(from);steps.push({from,rate});
+  }
+  return steps.sort((a,b)=>a.from-b.from);
+}
+function inflationRateFor(steps,year){let rate=steps[0].rate;for(const step of steps)if(step.from<=year)rate=step.rate;return rate}
+// Hệ số giá từ ngày `from` tới ngày `to`: ghép từng đoạn trong năm theo mức lạm phát của năm đó. Không có mốc thì 1.
+function inflationFactor(steps,from,to){
+  if(!steps?.length||!isDay(from)||!isDay(to)||to<=from)return 1;
+  let factor=1,cursor=from;
+  while(cursor<to){
+    const year=Number(cursor.slice(0,4)),next=`${String(year+1).padStart(4,'0')}-01-01`,end=next<to?next:to;
+    factor*=Math.pow(1+inflationRateFor(steps,year)/100,dayDiff(cursor,end)/365);cursor=end;
+  }
+  return factor;
+}
+// Mức bình quân %/năm tương đương của hệ số trên cả đoạn (để nói gọn "bình quân 4,2%/năm").
+const averageInflation=(steps,from,to)=>{const days=isDay(from)&&isDay(to)?dayDiff(from,to):0;return days>0?Math.round((Math.pow(inflationFactor(steps,from,to),365/days)-1)*10000)/100:null};
+// Số tiền mục tiêu tiết kiệm theo giá lúc đạt: số tiền người dùng nhập là giá ở ngày làm mốc (priceDate, mặc định ngày bắt đầu), nhân hệ số lạm phát theo các mốc tới hạn.
+// Chỉ khi mục tiêu bật "Tính lạm phát" (goal.inflation). Các loại khác không điều chỉnh. Làm tròn đến nghìn đồng cho gọn.
+function inflatedTarget(goal,steps){
+  const base=num(goal.target);
+  if(goal.kind!=='save'||!goal.inflation||!steps?.length||!isDay(goal.targetDate))return base;
   const from=isDay(goal.priceDate)?goal.priceDate:isDay(goal.startDate)?goal.startDate:null;
   if(!from||goal.targetDate<=from)return base;
-  return Math.round(base*Math.pow(1+rate/100,dayDiff(from,goal.targetDate)/365)/ROUND_STEP)*ROUND_STEP;
+  return Math.round(base*inflationFactor(steps,from,goal.targetDate)/ROUND_STEP)*ROUND_STEP;
 }
 
 // ----- Toán tài chính (góp cuối mỗi tháng, lãi kỳ vọng ghép theo tháng) -----
@@ -134,7 +163,7 @@ function paceOf(series,current,today){
 
 // ----- Đánh giá một mục tiêu -----
 // goal: bản ghi đã chuẩn hóa (kind, target, startValue, startDate, targetDate, monthlyPlan, annualRate, status, links).
-// input: {entries:[{date,amount}], linked (tổng tiền các tài khoản gắn, loại save), debt (dư nợ hiện tại, loại debt), netWorth (loại networth), snapshots:[{day,amount}]}
+// input: {entries:[{date,amount}], linked (tổng tiền các tài khoản gắn, loại save), debt (dư nợ hiện tại, loại debt), netWorth (loại networth), snapshots:[{day,amount}], inflationSteps (mốc lạm phát trong Cài đặt)}
 function evaluate(goal,input,today){
   const entries=input.entries||[],kind=goal.kind;
   const runway=kind==='runway',living=runway?Math.max(num(input.livingCost),0):0,toMoney=units=>runway?(living>0?Math.round(units*living):null):units;
@@ -142,8 +171,9 @@ function evaluate(goal,input,today){
   if(runway){current=num(input.runwayMonths);goalAmount=num(goal.target)}
   else if(kind==='debt'){debt=Math.max(num(input.debt),0);goalAmount=Math.max(num(goal.startValue)-num(goal.target),0);current=num(goal.startValue)-debt}
   else if(kind==='networth'){current=num(input.netWorth);goalAmount=num(goal.target)}
-  else{current=sum(entries.map(entry=>entry.amount))+num(input.linked);goalAmount=inflatedTarget(goal)}
-  const inflationRate=kind==='save'?num(goal.inflation):0,inflationInfo=inflationRate>0&&goalAmount>num(goal.target)?{rate:inflationRate,priceDate:isDay(goal.priceDate)?goal.priceDate:goal.startDate,baseAmount:num(goal.target),extra:goalAmount-num(goal.target)}:null;
+  else{current=sum(entries.map(entry=>entry.amount))+num(input.linked);goalAmount=inflatedTarget(goal,input.inflationSteps)}
+  const priceFrom=isDay(goal.priceDate)?goal.priceDate:goal.startDate;
+  const inflationInfo=kind==='save'&&goal.inflation&&goalAmount>num(goal.target)?{rate:averageInflation(input.inflationSteps,priceFrom,goal.targetDate),priceDate:priceFrom,baseAmount:num(goal.target),extra:goalAmount-num(goal.target)}:null;
   const remaining=Math.max(goalAmount-current,0),achieved=goalAmount>0&&current>=goalAmount;
   const percentRaw=goalAmount>0?current/goalAmount*100:0,percent=clamp(percentRaw,0,100);
   const series=buildSeries({goal,entries,snapshots:input.snapshots||[],current,today});
@@ -303,7 +333,7 @@ const amountField=(value,label,{min=0,allowZero=false}={})=>{
   return amount;
 };
 // Chuẩn hóa dữ liệu tạo/sửa. existing = bản ghi hiện có khi sửa (không đổi được loại mục tiêu). startValue do máy chủ tính khi tạo (số đang có), người dùng chỉ ghi đè khi sửa.
-function clean(input,{existing=null,today}){
+function clean(input,{existing=null,today,inflationSteps=[]}){
   const source={...(existing||{}),...input},kind=existing?existing.kind:String(source.kind||'save');
   if(!KINDS[kind])throw bad('Loại mục tiêu không hợp lệ.');
   if(existing&&input.kind&&input.kind!==existing.kind)throw bad('Không đổi được loại của mục tiêu đã tạo. Hãy tạo mục tiêu mới.');
@@ -331,15 +361,17 @@ function clean(input,{existing=null,today}){
   if(!Number.isFinite(planRaw)||planRaw<0||planRaw>1e11)throw bad('Số tiền góp mỗi tháng không hợp lệ.');
   const rateRaw=source.annualRate===''||source.annualRate===undefined||source.annualRate===null?0:Number(source.annualRate);
   if(!Number.isFinite(rateRaw)||rateRaw<0||rateRaw>30)throw bad('Lãi kỳ vọng phải từ 0 đến 30 %/năm.');
-  const inflationRaw=source.inflation===''||source.inflation===undefined||source.inflation===null?0:Number(source.inflation);
-  if(!Number.isFinite(inflationRaw)||inflationRaw<0||inflationRaw>30)throw bad('Lạm phát phải từ 0 đến 30 %/năm.');
-  const inflation=kind==='save'&&inflationRaw>0?Math.round(inflationRaw*100)/100:null;
+  // Tính lạm phát: bật/tắt (mức lạm phát là các mốc chung trong Cài đặt). Bản ghi cũ lưu một mức %/năm riêng: số dương nghĩa là đang bật.
+  const wanted=source.inflation===true||source.inflation==='true'||source.inflation==='1'||Number(source.inflation)>0;
+  const inflation=kind==='save'&&wanted?1:null;
   if(inflation&&targetDate===null)throw bad('Đặt hạn hoàn thành để tính lạm phát.');
-  // Mốc giá: số tiền mục tiêu tính theo giá hôm nay mỗi khi bạn đổi số tiền hoặc mức lạm phát; sửa các thứ khác thì giữ mốc cũ.
-  const sameBasis=existing&&existing.priceDate&&isDay(existing.priceDate)&&Number(existing.target)===target&&Number(existing.inflation||0)===Number(inflation||0);
+  // Chỉ chặn lúc BẬT mới: mục tiêu đã bật mà sau đó Cài đặt bị xóa hết mốc vẫn sửa/đổi trạng thái được (khi đó tạm không nhân lạm phát).
+  if(inflation&&!existing?.inflation&&!inflationSteps?.length)throw bad('Chưa đặt mốc lạm phát: vào Cài đặt › Lạm phát để đặt trước.');
+  // Mốc giá: số tiền mục tiêu tính theo giá hôm nay mỗi khi bạn đổi số tiền hoặc bật/tắt lạm phát; sửa các thứ khác thì giữ mốc cũ.
+  const sameBasis=existing&&existing.priceDate&&isDay(existing.priceDate)&&Number(existing.target)===target&&Boolean(existing.inflation)===Boolean(inflation);
   const priceDate=inflation?(sameBasis?existing.priceDate:today):null;
   // So với số tiền mục tiêu theo giá lúc đạt (đã nhân lạm phát), cùng cách tính tiến độ: có sẵn bằng giá hôm nay nhưng chưa đủ khi tới hạn thì vẫn là mục tiêu hợp lệ.
-  if(kind!=='debt'&&existing&&startValue>=inflatedTarget({kind,target,inflation,priceDate,startDate,targetDate}))throw bad('Giá trị lúc bắt đầu phải nhỏ hơn mục tiêu.');
+  if(kind!=='debt'&&existing&&startValue>=inflatedTarget({kind,target,inflation,priceDate,startDate,targetDate},inflationSteps))throw bad('Giá trị lúc bắt đầu phải nhỏ hơn mục tiêu.');
   const priority=Math.round(Number(source.priority)||2);
   if(![1,2,3].includes(priority))throw bad('Mức ưu tiên không hợp lệ.');
   const status=existing?String(source.status||existing.status):'active';
@@ -479,5 +511,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

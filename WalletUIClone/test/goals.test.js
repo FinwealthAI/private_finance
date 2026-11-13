@@ -374,35 +374,58 @@ test('dueSoon: mục tiêu đang theo đuổi có hạn trong 5 ngày tới, đ�
   assert.deepEqual(goals.dueSoon(rows,TODAY,0).map(item=>item.goal.name),['quá hạn','hôm nay']);
 });
 
-test('lạm phát: số tiền mục tiêu tiết kiệm nhân theo %/năm đến hạn; mốc giá đổi khi sửa số tiền hoặc mức lạm phát',()=>{
+test('lạm phát: mục tiêu chỉ bật/tắt, số tiền nhân theo các mốc chung trong Cài đặt; mốc giá đổi khi sửa số tiền hoặc bật/tắt',()=>{
+  const steps=[{from:2026,rate:10}];
   // 100 triệu theo giá 13/11/2026, hạn đúng 2 năm sau, lạm phát 10%/năm → 121 triệu
-  const goal=save({target:100_000_000,startDate:TODAY,priceDate:TODAY,targetDate:'2028-11-13',inflation:10});
-  const nominal=goals.inflatedTarget(goal);
+  const goal=save({target:100_000_000,startDate:TODAY,priceDate:TODAY,targetDate:'2028-11-13',inflation:1});
+  const nominal=goals.inflatedTarget(goal,steps);
   assert.ok(Math.abs(nominal-121_000_000)<=100_000,`${nominal}`);
-  const view=goals.evaluate(goal,{entries:[],linked:0},TODAY);
+  const view=goals.evaluate(goal,{entries:[],linked:0,inflationSteps:steps},TODAY);
   assert.equal(view.goalAmount,nominal);
   assert.equal(view.inflation.baseAmount,100_000_000);
   assert.equal(view.inflation.extra,nominal-100_000_000);
+  near(view.inflation.rate,10,0.05);
   // cần góp nhiều hơn khi tính lạm phát
-  const flat=goals.evaluate({...goal,inflation:null},{entries:[],linked:0},TODAY);
+  const flat=goals.evaluate({...goal,inflation:null},{entries:[],linked:0,inflationSteps:steps},TODAY);
   assert.ok(view.requiredMonthly>flat.requiredMonthly);
   assert.equal(flat.inflation,null);
-  // chỉ áp dụng cho mục tiêu tiết kiệm có hạn
-  assert.equal(goals.inflatedTarget({...goal,kind:'lend'}),100_000_000);
-  assert.equal(goals.inflatedTarget({...goal,targetDate:null}),100_000_000);
-  // clean: kiểm tra giá trị, cần hạn, mốc giá
-  assert.throws(()=>goals.clean({name:'a',target:1e6,inflation:31,targetDate:'2030-01-01'},{today:TODAY}),/Lạm phát/);
-  assert.throws(()=>goals.clean({name:'a',target:1e6,inflation:5},{today:TODAY}),/hạn/);
-  const created=goals.clean({name:'Học phí',target:1e9,inflation:8,targetDate:'2040-01-01'},{today:TODAY});
-  assert.equal(created.inflation,8);assert.equal(created.priceDate,TODAY);
-  const later='2027-03-01';
-  const sameBasis=goals.clean({name:'Học phí mới'},{existing:{...created,kind:'save',startValue:0,status:'active'},today:later});
-  assert.equal(sameBasis.priceDate,TODAY,'sửa tên giữ mốc giá cũ');
-  const newAmount=goals.clean({target:1.2e9},{existing:{...created,kind:'save',startValue:0,status:'active'},today:later});
+  // chỉ áp dụng cho mục tiêu tiết kiệm có hạn, và khi Cài đặt có mốc
+  assert.equal(goals.inflatedTarget({...goal,kind:'lend'},steps),100_000_000);
+  assert.equal(goals.inflatedTarget({...goal,targetDate:null},steps),100_000_000);
+  assert.equal(goals.inflatedTarget(goal,[]),100_000_000);
+  // clean: bật cần hạn và cần có mốc; lưu cờ (1), không lưu mức riêng
+  assert.throws(()=>goals.clean({name:'a',target:1e6,inflation:true},{today:TODAY,inflationSteps:steps}),/hạn/);
+  assert.throws(()=>goals.clean({name:'a',target:1e6,inflation:true,targetDate:'2030-01-01'},{today:TODAY,inflationSteps:[]}),/Cài đặt/);
+  const created=goals.clean({name:'Học phí',target:1e9,inflation:true,targetDate:'2040-01-01'},{today:TODAY,inflationSteps:steps});
+  assert.equal(created.inflation,1);assert.equal(created.priceDate,TODAY);
+  const later='2027-03-01',existing={...created,kind:'save',startValue:0,status:'active'};
+  const sameBasis=goals.clean({name:'Học phí mới'},{existing,today:later,inflationSteps:steps});
+  assert.equal(sameBasis.priceDate,TODAY,'sửa tên giữ mốc giá cũ');assert.equal(sameBasis.inflation,1,'không gửi inflation thì giữ nguyên');
+  const newAmount=goals.clean({target:1.2e9},{existing,today:later,inflationSteps:steps});
   assert.equal(newAmount.priceDate,later,'đổi số tiền: tính lại theo giá hôm nay');
-  const noInflation=goals.clean({inflation:''},{existing:{...created,kind:'save',startValue:0,status:'active'},today:later});
+  const noInflation=goals.clean({inflation:false},{existing,today:later,inflationSteps:steps});
   assert.equal(noInflation.inflation,null);assert.equal(noInflation.priceDate,null);
-  assert.equal(goals.clean({kind:'lend',name:'x',target:1e6,inflation:5,targetDate:'2030-01-01'},{today:TODAY}).inflation,null);
+  // Cài đặt bị xóa hết mốc: mục tiêu đã bật vẫn sửa được (tạm không nhân), bản ghi cũ lưu mức % riêng vẫn hiểu là đang bật
+  assert.equal(goals.clean({status:'paused'},{existing,today:later,inflationSteps:[]}).inflation,1);
+  assert.equal(goals.clean({name:'Cũ'},{existing:{...existing,inflation:6},today:later,inflationSteps:steps}).inflation,1);
+  assert.equal(goals.clean({kind:'lend',name:'x',target:1e6,inflation:true,targetDate:'2030-01-01'},{today:TODAY,inflationSteps:steps}).inflation,null);
+});
+
+test('mốc lạm phát: kiểm tra, sắp xếp, ghép theo từng năm; năm trước mốc đầu dùng mức của mốc đầu',()=>{
+  assert.deepEqual(goals.cleanInflationSteps([{from:2030,rate:'3.5'},{from:2026,rate:4.444}]),[{from:2026,rate:4.44},{from:2030,rate:3.5}]);
+  assert.throws(()=>goals.cleanInflationSteps([{from:2026,rate:4},{from:2026,rate:5}]),/hai mốc/);
+  assert.throws(()=>goals.cleanInflationSteps([{from:2026,rate:31}]),/30/);
+  assert.throws(()=>goals.cleanInflationSteps([{from:1999,rate:3}]),/2000/);
+  assert.throws(()=>goals.cleanInflationSteps('x'),/không hợp lệ/);
+  const steps=goals.cleanInflationSteps([{from:2026,rate:4},{from:2028,rate:2}]);
+  // 2026→2028: 4%/năm; 2028→2030: 2%/năm
+  near(goals.inflationFactor(steps,'2026-01-01','2030-01-01'),1.04**2*1.02**2,0.001);
+  // trước mốc đầu dùng mức của mốc đầu
+  near(goals.inflationFactor(steps,'2024-01-01','2026-01-01'),1.04**2,0.001);
+  assert.equal(goals.inflationFactor(steps,'2030-01-01','2029-01-01'),1);
+  assert.equal(goals.inflationFactor([],'2026-01-01','2030-01-01'),1);
+  const average=goals.averageInflation(steps,'2026-01-01','2030-01-01');
+  assert.ok(average>2&&average<4,`${average}`);
 });
 
 const planRow=(id,name,priority,required,extra={},viewExtra={})=>({goal:{id,name,kind:'save',priority,targetDate:'2027-11-13',status:'active',annualRate:null,monthlyPlan:1_000_000,...extra},view:{requiredMonthly:required,current:0,goalAmount:required*12,achieved:false,daysLeft:365,monthsLeft:365/goals.MONTH_DAYS,unit:'money',...viewExtra}});
@@ -519,12 +542,13 @@ test('góp tự động: kiểm tra cấu hình, ngày góp kế tiếp',()=>{
 });
 
 test('sửa mục tiêu có lạm phát: số có lúc bắt đầu so với số tiền khi tới hạn (đã nhân lạm phát), không với giá hôm nay',()=>{
-  const existing={...save({target:100_000_000,inflation:6,priceDate:'2026-05-13',startDate:'2026-05-13',targetDate:'2031-05-13'}),id:1,priority:2,icon:'car',color:'teal',note:''};
-  const due=goals.inflatedTarget(existing);
+  const steps=[{from:2026,rate:6}];
+  const existing={...save({target:100_000_000,inflation:1,priceDate:'2026-05-13',startDate:'2026-05-13',targetDate:'2031-05-13'}),id:1,priority:2,icon:'car',color:'teal',note:''};
+  const due=goals.inflatedTarget(existing,steps);
   assert.ok(due>110_000_000);
   // Đã có 105 triệu: đủ theo giá hôm nay nhưng chưa đủ khi tới hạn → vẫn sửa được.
-  assert.equal(goals.clean({startValue:105_000_000},{existing,today:TODAY}).startValue,105_000_000);
-  assert.throws(()=>goals.clean({startValue:due},{existing,today:TODAY}),/nhỏ hơn mục tiêu/);
+  assert.equal(goals.clean({startValue:105_000_000},{existing,today:TODAY,inflationSteps:steps}).startValue,105_000_000);
+  assert.throws(()=>goals.clean({startValue:due},{existing,today:TODAY,inflationSteps:steps}),/nhỏ hơn mục tiêu/);
 });
 
 test('biểu tượng bắt tay của mục tiêu cho vay chọn được và giữ khi sửa',()=>{

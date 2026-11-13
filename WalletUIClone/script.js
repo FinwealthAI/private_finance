@@ -711,10 +711,14 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#reportExpenseGroupTotal').textContent=money(expenseTotal);
     $('#reportExpenseGroups').innerHTML=groups.map(group=>`<div class="health-composition-row"><span>${esc(group.label)}${exempt.has(group.key)?'<small>không trừ khi tính tỷ lệ tiết kiệm</small>':''}</span><div class="health-bar thin"><span style="width:${expenseTotal?group.amount/expenseTotal*100:0}%"></span></div><strong>${money(group.amount)}</strong><em>${pctText(expenseTotal?group.amount/expenseTotal:null)}</em></div>`).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
     if(state.reportView!=='expense'||typeof Chart==='undefined')return;
+    renderExpenseMonthly(expense,expenseCategories);
     if(state.reportOverviewChart)state.reportOverviewChart.destroy();
-    const top=expenseCategories.slice(0,8),colors=['#4f46e5','#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#64748b'],rgba=(hex,alpha)=>{const value=parseInt(hex.slice(1),16);return `rgba(${value>>16},${value>>8&255},${value&255},${alpha})`},children=[];
-    top.forEach((parent,parentIndex)=>{const childTotal=parent.children.reduce((sum,item)=>sum+item.amount,0);parent.children.forEach((child,childIndex)=>children.push({parent:parent.name,name:child.name,amount:child.amount,color:rgba(colors[parentIndex],Math.max(.5,.88-childIndex*.08))}));const unclassified=Math.max(0,parent.amount-childTotal);if(unclassified>.001)children.push({parent:parent.name,name:'Chưa phân loại',amount:unclassified,color:rgba(colors[parentIndex],.3)})});
-    $('#reportNestedLegend').innerHTML=`<div class="report-legend-section"><div class="report-legend-title">Vòng ngoài · Hạng mục cha</div>${top.map((item,index)=>`<button class="report-legend-item" data-report-category-filter="${esc(transactionCategoryValue(item.name))}"><span class="report-legend-dot" style="background:${colors[index]}"></span><span class="report-legend-name">${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div><div class="report-legend-section"><div class="report-legend-title">Vòng trong · Hạng mục con</div>${children.map(item=>`<button class="report-legend-item report-legend-child" data-report-category-filter="${esc(transactionCategoryValue(item.parent,item.name==='Chưa phân loại'?'':item.name))}"><span class="report-legend-dot" style="background:${item.color}"></span><span class="report-legend-name">${esc(item.parent)} › ${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div>`;
+    // 7 hạng mục lớn nhất mang màu riêng (cùng màu với biểu đồ theo tháng), phần còn lại gộp "Khác" để vòng ngoài cộng đúng tổng chi.
+    const named=expenseCategories.slice(0,EXPENSE_COLORS.length),rest=expenseCategories.slice(EXPENSE_COLORS.length).reduce((sum,item)=>sum+item.amount,0);
+    const colorOf=expenseColorMap(named.map(item=>item.name));
+    const top=[...named,...(rest>0.5?[{name:EXPENSE_OTHER,amount:rest,children:[],other:true}]:[])],colors=top.map(item=>item.other?EXPENSE_OTHER_COLOR:colorOf(item.name)),rgba=(hex,alpha)=>{const value=parseInt(hex.slice(1),16);return `rgba(${value>>16},${value>>8&255},${value&255},${alpha})`},children=[];
+    top.forEach((parent,parentIndex)=>{if(parent.other){children.push({parent:EXPENSE_OTHER,name:'',amount:parent.amount,color:rgba(EXPENSE_OTHER_COLOR,.55),other:true});return}const childTotal=parent.children.reduce((sum,item)=>sum+item.amount,0);parent.children.forEach((child,childIndex)=>children.push({parent:parent.name,name:child.name,amount:child.amount,color:rgba(colors[parentIndex],Math.max(.5,.88-childIndex*.08))}));const unclassified=Math.max(0,parent.amount-childTotal);if(unclassified>.001)children.push({parent:parent.name,name:'Chưa phân loại',amount:unclassified,color:rgba(colors[parentIndex],.3)})});
+    $('#reportNestedLegend').innerHTML=`<div class="report-legend-section"><div class="report-legend-title">Vòng ngoài · Hạng mục cha</div>${top.map((item,index)=>`<button class="report-legend-item" ${item.other?`disabled title="${expenseCategories.length-named.length} hạng mục nhỏ hơn"`:`data-report-category-filter="${esc(transactionCategoryValue(item.name))}"`}><span class="report-legend-dot" style="background:${colors[index]}"></span><span class="report-legend-name">${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div><div class="report-legend-section"><div class="report-legend-title">Vòng trong · Hạng mục con</div>${children.filter(item=>!item.other).map(item=>`<button class="report-legend-item report-legend-child" data-report-category-filter="${esc(transactionCategoryValue(item.parent,item.name==='Chưa phân loại'?'':item.name))}"><span class="report-legend-dot" style="background:${item.color}"></span><span class="report-legend-name">${esc(item.parent)} › ${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div>`;
     state.reportOverviewChart=new Chart($('#reportOverviewChart'),{
       type:'doughnut',
       data:{labels:[],datasets:[
@@ -723,14 +727,87 @@ document.addEventListener('DOMContentLoaded', () => {
       ]},
       options:{
         responsive:true,maintainAspectRatio:false,cutout:'34%',
-        onClick:(_,elements)=>{const element=elements[0];if(!element)return;if(element.datasetIndex===0){const parent=top[element.index];if(parent)openReportHistory(parent.name)}else{const child=children[element.index];if(child)openReportHistory(child.parent,child.name==='Chưa phân loại'?'':child.name)}},
+        onClick:(_,elements)=>{const element=elements[0];if(!element)return;if(element.datasetIndex===0){const parent=top[element.index];if(parent&&!parent.other)openReportHistory(parent.name)}else{const child=children[element.index];if(child&&!child.other)openReportHistory(child.parent,child.name==='Chưa phân loại'?'':child.name)}},
         onHover:(event,elements)=>{if(event.native?.target)event.native.target.style.cursor=elements.length?'pointer':'default'},
         plugins:{
           legend:{display:false},
-          tooltip:{callbacks:{title:items=>{const context=items[0];if(!context)return '';const item=context.datasetIndex===0?top[context.dataIndex]:children[context.dataIndex];return context.datasetIndex===0?item.name:`${item.parent} › ${item.name}`},label:context=>money(context.raw)}}
+          tooltip:{callbacks:{title:items=>{const context=items[0];if(!context)return '';const item=context.datasetIndex===0?top[context.dataIndex]:children[context.dataIndex];return context.datasetIndex===0||item.other?(item.other?`${EXPENSE_OTHER} (${expenseCategories.length-named.length} hạng mục)`:item.name):`${item.parent} › ${item.name}`},label:context=>money(context.raw)}}
         }
       }
     });
+  }
+  // ----- Chi tiêu theo tháng: cột chồng theo hạng mục cha (hoặc theo nhóm) -----
+  // Màu theo THỰC THỂ, dùng chung với biểu đồ cha – con: 7 hạng mục lớn nhất của kỳ có màu riêng, còn lại gộp "Khác" (xám). Màu của một hạng mục giữ nguyên
+  // trong phiên khi đổi kỳ (đổi bộ lọc không tô lại hạng mục còn trên biểu đồ). Đã kiểm bằng validate_palette (dataviz): 7 màu qua ngưỡng phân biệt kể cả mù màu
+  // cho hai đoạn kề nhau theo thứ tự này; xám "Khác" tách được khỏi cả 7. Ba màu nhạt dưới 3:1 so với nền nên luôn có bảng số đi kèm ("Xem bảng").
+  const EXPENSE_COLORS=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#6250d6'],EXPENSE_OTHER_COLOR='#c3c2b7',EXPENSE_OTHER='Khác';
+  const expenseColorSlots=new Map();
+  // names: các hạng mục được tô màu lần này (tối đa 7). Hạng mục đã có ô màu giữ ô đó; hạng mục mới lấy ô trống đầu tiên. Trả hàm tên → màu và ô (để xếp chồng theo thứ tự ô).
+  function expenseColorMap(names){
+    const slots=new Map(),used=new Set();
+    for(const name of names){const slot=expenseColorSlots.get(name);if(slot!==undefined&&!used.has(slot)){slots.set(name,slot);used.add(slot)}}
+    for(const name of names){if(slots.has(name))continue;const slot=EXPENSE_COLORS.findIndex((_,index)=>!used.has(index));slots.set(name,slot);used.add(slot);expenseColorSlots.set(name,slot)}
+    const colorOf=name=>EXPENSE_COLORS[slots.get(name)];colorOf.slot=name=>slots.get(name);return colorOf;
+  }
+  const monthKey=date=>String(date||'').slice(0,7);
+  function monthSpan(from,to){const out=[];let [year,month]=from.split('-').map(Number);const [endYear,endMonth]=to.split('-').map(Number);while(year<endYear||(year===endYear&&month<=endMonth)){out.push(`${year}-${String(month).padStart(2,'0')}`);month++;if(month>12){month=1;year++}}return out}
+  state.expenseBreakdown='category';
+  // Số liệu cho biểu đồ và bảng: các tháng liên tục trong kỳ (tháng không chi vẫn có cột 0), mỗi chuỗi một hạng mục cha hoặc một nhóm.
+  function expenseMonthlyData(expense,expenseCategories){
+    const range=generalReportRange(),period=$('#reportPeriod')?.value||'year',today=range.end;
+    const firstSpent=expense.reduce((min,item)=>{const key=monthKey(item.date);return key&&(!min||key<min)?key:min},null);
+    const startMonth=period==='all'?(firstSpent||monthKey(today)):monthKey(range.start),months=monthSpan(startMonth,monthKey(today));
+    const byGroup=state.expenseBreakdown==='group';
+    let series;
+    if(byGroup){
+      // Nhóm theo thứ tự trong Cài đặt (ổn định giữa các kỳ), mỗi nhóm một ô màu cố định theo thứ tự đó.
+      const totals=new Map();for(const item of expense){const key=expenseGroupOf(item);totals.set(key,(totals.get(key)||0)+Number(item.amount||0))}
+      const groups=(state.health?.categories?.groups||[{key:'living',label:'Chi phí sinh hoạt'}]).filter(group=>totals.get(group.key)>0);
+      series=groups.slice(0,EXPENSE_COLORS.length).map((group,index)=>({key:group.key,label:group.label,color:EXPENSE_COLORS[index],slot:index}));
+      const named=new Set(series.map(item=>item.key));
+      series.keyOf=item=>{const key=expenseGroupOf(item);return named.has(key)?key:EXPENSE_OTHER};
+      if(groups.length>series.length)series.push({key:EXPENSE_OTHER,label:EXPENSE_OTHER,color:EXPENSE_OTHER_COLOR,slot:99,other:true});
+    }else{
+      const named=expenseCategories.slice(0,EXPENSE_COLORS.length).map(item=>item.name),colorOf=expenseColorMap(named),set=new Set(named);
+      series=named.map(name=>({key:name,label:name,color:colorOf(name),slot:colorOf.slot(name)}));
+      series.keyOf=item=>{const name=transactionCategoryPath(item).category;return set.has(name)?name:EXPENSE_OTHER};
+      if(expenseCategories.length>named.length)series.push({key:EXPENSE_OTHER,label:EXPENSE_OTHER,color:EXPENSE_OTHER_COLOR,slot:99,other:true});
+    }
+    // Xếp chồng theo thứ tự ô màu (từ đáy lên), "Khác" trên cùng: hai đoạn kề nhau luôn là cặp màu đã kiểm.
+    const keyOf=series.keyOf;series=[...series].sort((a,b)=>a.slot-b.slot);
+    const index=new Map(months.map((month,position)=>[month,position])),values=new Map(series.map(item=>[item.key,months.map(()=>0)]));
+    for(const item of expense){const position=index.get(monthKey(item.date));if(position===undefined)continue;const row=values.get(keyOf(item));if(row)row[position]+=Number(item.amount||0)}
+    const totals=months.map((_,position)=>series.reduce((sum,item)=>sum+values.get(item.key)[position],0));
+    // Tháng dở: tháng đầu khi kỳ bắt đầu giữa tháng, và tháng hiện tại (tính đến hôm nay). Không đưa vào trung bình tháng.
+    const partialFirst=period!=='all'&&period!=='year'&&range.start.slice(8)!=='01',partialLast=true;
+    const full=months.map((_,position)=>!(position===0&&partialFirst)&&!(position===months.length-1&&partialLast));
+    const fullTotals=totals.filter((_,position)=>full[position]);
+    return {months,series,values,totals,full,today,average:fullTotals.length?fullTotals.reduce((a,b)=>a+b,0)/fullTotals.length:null,fullCount:fullTotals.length,byGroup};
+  }
+  const monthTitle=month=>{const [year,value]=month.split('-');return `Tháng ${Number(value)}/${year}`};
+  function renderExpenseMonthly(expense,expenseCategories){
+    const canvas=$('#reportExpenseMonthlyChart');if(!canvas)return;
+    const data=expenseMonthlyData(expense,expenseCategories),{months,series,values,totals,full,today}=data;
+    $$('[data-expense-breakdown]').forEach(button=>button.classList.toggle('active',button.dataset.expenseBreakdown===state.expenseBreakdown));
+    const partialNote=`tháng ${monthLabel(months.at(-1))} tính đến ${formatDay(today)}${!full[0]&&months.length>1?`, tháng ${monthLabel(months[0])} chỉ tính từ đầu kỳ`:''}`;
+    $('#reportExpenseMonthlyNote').textContent=`Cột chồng theo ${data.byGroup?'nhóm':'hạng mục cha (7 hạng mục lớn nhất, còn lại gộp “Khác”)'}${data.average!==null?` · trung bình ${money(Math.round(data.average))}/tháng (${data.fullCount} tháng đủ)`:''} · ${partialNote}${data.byGroup?'':' · bấm một đoạn cột để xem ghi chép'}`;
+    canvas.setAttribute('aria-label',`Chi tiêu theo tháng, cột chồng theo ${data.byGroup?'nhóm':'hạng mục'}; xem số liệu ở nút Xem bảng`);
+    // Bảng số (luôn có, vì vài màu nhạt dưới 3:1 so với nền): tháng × chuỗi + tổng.
+    const cell=value=>value>0.5?money(value):'<span class="muted">—</span>';
+    $('#reportExpenseMonthlyTable').innerHTML=months.length?`<table class="invest-table"><thead><tr><th>Tháng</th>${series.map(item=>`<th class="num-col"><span class="report-series-swatch" style="background:${item.color}"></span>${esc(item.label)}</th>`).join('')}<th class="num-col">Tổng</th></tr></thead><tbody>${[...months].map((month,position)=>({month,position})).reverse().map(({month,position})=>`<tr><td>${esc(monthLabel(month))}${full[position]?'':' <small class="muted">(chưa đủ tháng)</small>'}</td>${series.map(item=>`<td class="num-col">${cell(values.get(item.key)[position])}</td>`).join('')}<td class="num-col"><b>${money(totals[position])}</b></td></tr>`).join('')}</tbody></table>`:'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
+    if(typeof Chart==='undefined')return;
+    state.reportExpenseMonthlyChart?.destroy();
+    // Bo góc 4px chỉ ở đầu cột (đoạn trên cùng có số liệu của tháng đó); các đoạn cách nhau 2px màu nền.
+    const topOf=months.map((_,position)=>{for(let index=series.length-1;index>=0;index--)if(values.get(series[index].key)[position]>0.5)return index;return -1});
+    state.reportExpenseMonthlyChart=new Chart(canvas,{type:'bar',
+      data:{labels:months.map(monthLabel),datasets:series.map((item,datasetIndex)=>({label:item.label,data:values.get(item.key),backgroundColor:item.color,hoverBackgroundColor:item.color,borderColor:'#ffffff',borderWidth:{top:2,right:0,bottom:0,left:0},borderSkipped:'start',
+        borderRadius:context=>context.dataIndex!==undefined&&topOf[context.dataIndex]===datasetIndex?{topLeft:4,topRight:4,bottomLeft:0,bottomRight:0}:0,maxBarThickness:46,categoryPercentage:.72,barPercentage:.9}))},
+      options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+        onClick:(_,elements)=>{if(data.byGroup)return;const element=elements.find(item=>item.element&&item.element.$context?.raw>0)||elements[0];const item=element&&series[element.datasetIndex];if(item&&!item.other)openReportHistory(item.key)},
+        onHover:(event,elements)=>{if(event.native?.target)event.native.target.style.cursor=!data.byGroup&&elements.length?'pointer':'default'},
+        plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,useBorderRadius:true,borderRadius:3,color:'#374151',font:{size:11}}},
+          tooltip:{itemSort:(a,b)=>b.raw-a.raw,filter:item=>item.raw>0.5,callbacks:{title:items=>{const position=items[0]?.dataIndex;return position===undefined?'':`${monthTitle(months[position])}${full[position]?'':` (chưa đủ tháng)`}`},label:context=>`${context.dataset.label}: ${money(context.raw)} · ${pctText(totals[context.dataIndex]?context.raw/totals[context.dataIndex]:null)}`,footer:items=>{const position=items[0]?.dataIndex;return position===undefined?'':`Tổng: ${money(totals[position])}`}}}},
+        scales:{x:{stacked:true,grid:{display:false},ticks:{color:'#6b7280'}},y:{stacked:true,...moneyAxis(totals),grid:{color:'#eef0f3'},ticks:{callback:axisMillions,maxTicksLimit:7,color:'#6b7280'}}}}});
   }
   // Báo cáo con (tổng quan sức khỏe tài chính nằm ở Trang chủ, mỗi thẻ ở đó mở một báo cáo con). period: dùng bộ lọc thời gian; health: cần số liệu /api/health.
   const REPORT_VIEWS={
@@ -1509,7 +1586,7 @@ document.addEventListener('DOMContentLoaded', () => {
       goalMetric('Bắt đầu',formatDay(goal.startDate),goal.targetDate?`hạn ${formatDay(goal.targetDate)}`:'không đặt hạn')
     ];
     const gapNote=view.planGap!==null&&view.planGap>0&&goal.monthlyPlan?`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Mức dự định góp ${money(goal.monthlyPlan)}/tháng thấp hơn mức cần ${money(view.requiredMonthly)}/tháng để kịp hạn. Tăng mức góp, kéo dài hạn hoặc giảm số tiền mục tiêu.</span></div>`:'';
-    const inflationNote=view.inflation?`<div class="goal-alert info"><i data-lucide="trending-up"></i><span>Số tiền mục tiêu <b>${money(view.inflation.baseAmount)}</b> tính theo giá ngày ${formatDay(view.inflation.priceDate)}. Với lạm phát <b>${goal.inflation}%/năm</b>, đến hạn ${formatDay(goal.targetDate)} cần khoảng <b>${money(view.goalAmount)}</b> (thêm ${money(view.inflation.extra)}). Mọi con số tiến độ ở đây đã tính theo số tiền đó.</span></div>`:'';
+    const inflationNote=view.inflation?`<div class="goal-alert info"><i data-lucide="trending-up"></i><span>Số tiền mục tiêu <b>${money(view.inflation.baseAmount)}</b> tính theo giá ngày ${formatDay(view.inflation.priceDate)}. Với lạm phát theo các mốc ở Cài đặt (bình quân <b>${numberText(view.inflation.rate,2)}%/năm</b>), đến hạn ${formatDay(goal.targetDate)} cần khoảng <b>${money(view.goalAmount)}</b> (thêm ${money(view.inflation.extra)}). Mọi con số tiến độ ở đây đã tính theo số tiền đó.</span></div>`:'';
     const whatIfInitial=goal.monthlyPlan||view.requiredMonthly||(view.paceMoney>0?Math.round(view.paceMoney):'');
     const whatIf=['active','paused'].includes(status)&&!view.achieved?`<section class="health-section goal-whatif"><div class="health-section-head"><h2>Thử mức góp</h2><p>Chỉ để xem trước, không lưu.</p></div><div class="goal-whatif-row"><label for="goalWhatIf">Nếu góp mỗi tháng</label><input type="number" class="form-input" id="goalWhatIf" min="0" step="100000" inputmode="numeric" value="${whatIfInitial}"><span>đ</span></div><p class="goal-whatif-out" id="goalWhatIfOut">${goalWhatIf(goal,Number(whatIfInitial)||0)}</p></section>`:'';
     box.innerHTML=`<div class="goal-detail-head"><button type="button" class="health-link-btn goal-back" data-goal-action="back"><i data-lucide="arrow-left"></i> Tất cả mục tiêu</button></div>`
@@ -1543,7 +1620,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function goalReadForm(){
     const modal=state.goalModal,kind=modal.kind;
     const links=$$('#goalLinks .goal-link-row').filter(row=>$('input[type=checkbox]',row).checked).map(row=>({profileId:row.dataset.profile,accountId:row.dataset.account,mode:kind==='debt'?'all':$('select',row).value,amount:Number($('input[type=number]',row).value)||0}));
-    return {kind,name:$('#goalName').value,target:$('#goalTarget').value===''?'':Number($('#goalTarget').value),targetDate:$('#goalTargetDate').value||null,monthlyPlan:$('#goalPlan').value===''?null:Number($('#goalPlan').value),annualRate:$('#goalRate').value===''?null:Number($('#goalRate').value),inflation:kind==='save'?($('#goalInflation').value===''?null:Number($('#goalInflation').value)):null,tier:kind==='runway'?$('#goalTier').value:undefined,priority:Number($('#goalPriority').value),icon:modal.icon,color:modal.color,note:$('#goalNote').value,links};
+    return {kind,name:$('#goalName').value,target:$('#goalTarget').value===''?'':Number($('#goalTarget').value),targetDate:$('#goalTargetDate').value||null,monthlyPlan:$('#goalPlan').value===''?null:Number($('#goalPlan').value),annualRate:$('#goalRate').value===''?null:Number($('#goalRate').value),inflation:kind==='save'&&$('#goalInflation').checked,tier:kind==='runway'?$('#goalTier').value:undefined,priority:Number($('#goalPriority').value),icon:modal.icon,color:modal.color,note:$('#goalNote').value,links};
   }
   // Số đang có ước tính trong hộp thoại để gợi ý "cần góp mỗi tháng": số đã có + phần các tài khoản gắn kèm sẽ đóng góp.
   function goalFormCurrent(){
@@ -1559,11 +1636,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return total;
   }
   // Số tiền mục tiêu theo giá lúc đạt, cùng quy tắc máy chủ: mốc giá là hôm nay, trừ khi đang sửa mục tiêu mà không đổi số tiền và mức lạm phát.
+  // Các mốc lạm phát chung (Cài đặt › Lạm phát), máy chủ gửi kèm danh sách mục tiêu / trang chọn tài khoản.
+  const goalInflationSteps=()=>state.goalOptions?.meta?.inflation?.steps||state.goals?.meta?.inflation?.steps||[];
+  const inflationStepsText=steps=>steps.map((step,index)=>`${numberText(step.rate,2)}%/năm ${index===0?(steps.length>1?`tới hết ${steps[1].from-1}`:''):`từ ${step.from}`}`.trim()).join(', ');
   function goalFormNominal(target,date,inflation){
     const modal=state.goalModal,today=state.goals?.today||isoDate();
-    if(modal.kind!=='save'||!(inflation>0)||!date||goalDiff(today,date)<=0)return target;
-    const same=modal.id&&modal.priceDate&&Number(modal.target)===target&&Number(modal.inflation||0)===inflation,from=same?modal.priceDate:today;
-    return GOALS.inflatedTarget({kind:modal.kind,target,inflation,priceDate:from,startDate:from,targetDate:date});
+    if(modal.kind!=='save'||!inflation||!date||goalDiff(today,date)<=0)return target;
+    const same=modal.id&&modal.priceDate&&Number(modal.target)===target&&Boolean(modal.inflation)===Boolean(inflation),from=same?modal.priceDate:today;
+    return GOALS.inflatedTarget({kind:modal.kind,target,inflation:1,priceDate:from,startDate:from,targetDate:date},goalInflationSteps());
   }
   function goalFormHints(){
     const modal=state.goalModal;if(!modal)return;
@@ -1591,8 +1671,11 @@ document.addEventListener('DOMContentLoaded', () => {
       else hint.textContent=debt!==null?`Dư nợ đang chọn: ${money(debt)}.`:'';
       return;
     }
-    const inflation=modal.kind==='save'?Number($('#goalInflation').value)||0:0,nominal=goalFormNominal(target,date,inflation);
-    $('#goalInflationHint').textContent=inflation>0?(date?(nominal>target?`${money(target)} theo giá hôm nay ≈ ${money(nominal)} khi tới hạn ${formatDay(date)}.`:''):'Đặt hạn hoàn thành để tính lạm phát.'):'';
+    const inflation=modal.kind==='save'&&$('#goalInflation').checked,nominal=goalFormNominal(target,date,inflation),steps=goalInflationSteps();
+    const average=inflation&&date?GOALS.averageInflation(steps,modal.id&&modal.priceDate&&Number(modal.target)===target&&modal.inflation?modal.priceDate:today,date):null;
+    $('#goalInflationHint').innerHTML=!steps.length?'Chưa đặt mốc lạm phát. Đặt ở <a href="#settings-inflation" data-open-settings="inflation" class="card-link">Cài đặt › Lạm phát</a> rồi bật cho mục tiêu này.'
+      :inflation?(date?(nominal>target?`${money(target)} theo giá hôm nay ≈ <b>${money(nominal)}</b> khi tới hạn ${formatDay(date)} (bình quân ${numberText(average,2)}%/năm).`:''):'Đặt hạn hoàn thành để tính lạm phát.')
+      :`Mốc hiện tại: ${esc(inflationStepsText(steps))}.`;
     if(current===null){hint.textContent='';return}
     if(nominal>0&&current>=nominal){hint.textContent='Số đang có đã đạt mục tiêu.';return}
     if(!(nominal>0)||!date||goalDiff(today,date)<=0){hint.textContent=nominal>0&&current>0?`Đang có ${money(current)} (${Math.round(current/nominal*100)}% mục tiêu).`:'';return}
@@ -1667,7 +1750,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.goalOptions=options.data;
       const goal=detail?.data||null,today=state.goals?.today||isoDate();
       const manual=goal?(goal.entries||[]).reduce((total,entry)=>total+entry.amount,0):0;
-      state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name}))||[],manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:goal?.inflation||0};
+      state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name}))||[],manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
       $('#goalModalTitle').textContent=goal?'Sửa mục tiêu':goalsGroupView()?'Thêm mục tiêu chung của nhóm':'Thêm mục tiêu';
       $('#goalKind').innerHTML=Object.entries(goalKinds()).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('');
       $('#goalKind').value=state.goalModal.kind;$('#goalKind').disabled=Boolean(goal);
@@ -1677,7 +1760,7 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#goalIcons').innerHTML=state.goalOptions.meta.icons.map(name=>`<button type="button" class="goal-icon-pick" data-goal-icon="${name}" aria-label="Biểu tượng ${name}"><i data-lucide="${name}"></i></button>`).join('');
       $('#goalQuickDates').innerHTML=[[6,'6 tháng'],[12,'1 năm'],[24,'2 năm'],[36,'3 năm'],[60,'5 năm'],[120,'10 năm']].map(([months,label])=>`<button type="button" class="chart-btn" data-goal-months="${months}">+${label}</button>`).join('');
       $('#goalName').value=goal?.name||'';$('#goalTarget').value=goal?goal.target:'';$('#goalInitial').value='';
-      $('#goalTargetDate').value=goal?.targetDate||'';$('#goalPlan').value=goal?.monthlyPlan||'';$('#goalRate').value=goal?.annualRate||'';$('#goalInflation').value=goal?.inflation||'';
+      $('#goalTargetDate').value=goal?.targetDate||'';$('#goalPlan').value=goal?.monthlyPlan||'';$('#goalRate').value=goal?.annualRate||'';$('#goalInflation').checked=Boolean(goal?.inflation);$('#goalInflation').disabled=!goalInflationSteps().length&&!goal?.inflation;
       $('#goalTier').innerHTML=Object.entries(state.goalOptions.meta.tiers||{}).map(([key,label])=>`<option value="${key}">${esc(label)}</option>`).join('');$('#goalTier').value=goal?.tier||'tier1';
       $('#goalPriority').value=String(goal?.priority||2);$('#goalNote').value=goal?.note||'';
       $('#goalAdvancedBox').hidden=!goal;$('#goalStartDate').value=goal?.startDate||'';$('#goalStartValue').value=goal?goal.startValue:'';
@@ -1889,6 +1972,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#goalQuickDates').addEventListener('click',event=>{const button=event.target.closest('[data-goal-months]');if(!button||!state.goalModal)return;$('#goalTargetDate').value=goalAddMonths(state.goals?.today||isoDate(),Number(button.dataset.goalMonths));goalFormHints()});
   for(const id of ['goalTarget','goalInitial','goalTargetDate','goalPlan','goalRate','goalInflation'])$(`#${id}`).addEventListener('input',goalFormHints);
   $('#goalTier').addEventListener('change',goalFormHints);
+  $('#goalInflation').addEventListener('change',goalFormHints);
+  $('#goalInflationHint').addEventListener('click',event=>{const link=event.target.closest('[data-open-settings]');if(!link)return;event.preventDefault();closeGoalModal();state.settingsSection=link.dataset.openSettings;$('#nav-settings').click()});
   $('#goalLinks').addEventListener('change',event=>{
     const row=event.target.closest('.goal-link-row');if(!row||!state.goalModal)return;
     if(event.target.type==='checkbox'){row.classList.toggle('on',event.target.checked);$('.goal-link-mode',row)?.toggleAttribute('hidden',!event.target.checked)}
@@ -2126,8 +2211,47 @@ document.addEventListener('DOMContentLoaded', () => {
     {key:'categories',label:'Phân nhóm hạng mục chi',icon:'tags',load:async()=>{state.categoryGroupData=(await api('/category-groups')).data},render:()=>renderCategoryGroups()},
     {key:'budgets',label:'Ngân sách nhóm',icon:'wallet-cards',load:()=>loadBudgetSettings(),render:()=>renderBudgetSettings()},
     {key:'groups',label:'Nhóm hồ sơ',icon:'users',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderGroupSettings()},
-    {key:'roles',label:'Vai trò hồ sơ',icon:'user-cog',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderProfileRoles()}
+    {key:'roles',label:'Vai trò hồ sơ',icon:'user-cog',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderProfileRoles()},
+    {key:'inflation',label:'Lạm phát',icon:'trending-up',load:async()=>{state.inflationSettings=(await api('/settings/inflation')).data;state.inflationDraft=state.inflationSettings.steps.map(step=>({...step}))},render:()=>renderInflationSettings()}
   ];
+  // ----- Mục "Lạm phát": các mốc %/năm dùng chung cho mọi mục tiêu bật "Tính lạm phát" (mục tiêu không tự đặt mức riêng, nên mọi mục tiêu cùng một giả định) -----
+  function inflationPreviewHtml(draft){
+    let steps;try{steps=GOALS.cleanInflationSteps(draft.filter(step=>step.from!==''||step.rate!==''))}catch(error){return `<p class="settings-note neg">${esc(error.message)}</p>`}
+    if(!steps.length)return '<p class="settings-note">Chưa có mốc nào: mục tiêu chưa bật được “Tính lạm phát”.</p>';
+    const today=isoDate(),base=100_000_000;
+    const cells=[5,10,20].map(years=>{const to=goalAddMonths(today,years*12),factor=GOALS.inflationFactor(steps,today,to);return `<div class="report-metric"><span>Sau ${years} năm (${formatDay(to)})</span><strong>${money(Math.round(base*factor/1000)*1000)}</strong><small>bình quân ${numberText(GOALS.averageInflation(steps,today,to),2)}%/năm</small></div>`});
+    return `<p class="settings-note">Một món giá ${money(base)} hôm nay sẽ cần khoảng:</p><div class="report-metric-grid">${cells.join('')}</div>`;
+  }
+  function renderInflationSettings(){
+    const data=state.inflationSettings;if(!data)return '';
+    const edit=data.canEdit,draft=state.inflationDraft||[];
+    const rows=draft.map((step,index)=>`<tr><td>${edit?`<input type="number" class="form-input" style="max-width:110px" min="2000" max="2100" step="1" inputmode="numeric" value="${esc(step.from)}" data-inflation-field="from" data-index="${index}" aria-label="Từ năm">`:esc(step.from)}</td>`
+      +`<td>${edit?`<input type="number" class="form-input" style="max-width:110px" min="0" max="30" step="0.1" inputmode="decimal" value="${esc(step.rate)}" data-inflation-field="rate" data-index="${index}" aria-label="Lạm phát %/năm">`:`${numberText(step.rate,2)}%`}</td>`
+      +`<td class="muted">${index===0?'cả các năm trước đó':''}</td><td>${edit?`<button type="button" class="btn-cancel compact-btn" data-inflation-remove="${index}">Xóa</button>`:''}</td></tr>`).join('');
+    return `<div class="settings-card"><div class="settings-card-head"><h2>Lạm phát</h2><p>Mức lạm phát giá dùng chung cho mọi mục tiêu tiết kiệm có bật “Tính lạm phát”: số tiền bạn nhập cho mục tiêu là giá hôm nay, số cần có khi tới hạn được nhân theo các mốc dưới đây. Mỗi mốc áp dụng từ đầu năm đó tới mốc kế tiếp; các năm trước mốc đầu tiên dùng mức của mốc đầu tiên. Đổi mốc thì mọi mục tiêu tự tính lại.${edit?'':' Chỉ chủ tài khoản sửa được.'}</p></div>`
+      +`<div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Từ năm</th><th>Lạm phát (%/năm)</th><th></th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">Chưa có mốc nào.</td></tr>'}</tbody></table></div>`
+      +(edit?`<div class="group-actions"><button type="button" class="btn-cancel" data-inflation-add><i data-lucide="plus"></i> Thêm mốc</button><button type="button" class="btn-save" data-inflation-save><i data-lucide="save"></i> Lưu</button></div>`:'')
+      +`<div id="inflationPreview" class="inflation-preview">${inflationPreviewHtml(draft)}</div></div>`;
+  }
+  $('#settingsContent').addEventListener('input',event=>{
+    const field=event.target.dataset?.inflationField;if(!field||!state.inflationDraft)return;
+    const step=state.inflationDraft[Number(event.target.dataset.index)];if(!step)return;
+    step[field]=event.target.value===''?'':Number(event.target.value);$('#inflationPreview').innerHTML=inflationPreviewHtml(state.inflationDraft);
+  });
+  $('#settingsContent').addEventListener('click',async event=>{
+    const add=event.target.closest('[data-inflation-add]'),remove=event.target.closest('[data-inflation-remove]'),save=event.target.closest('[data-inflation-save]');
+    if(!add&&!remove&&!save)return;
+    if(add){const last=state.inflationDraft.at(-1);state.inflationDraft.push({from:last?Number(last.from)+1:Number(isoDate().slice(0,4)),rate:last?last.rate:''})}
+    if(remove)state.inflationDraft.splice(Number(remove.dataset.inflationRemove),1);
+    if(save){
+      save.disabled=true;
+      try{
+        const steps=(await api('/settings/inflation',{method:'PUT',body:JSON.stringify({steps:state.inflationDraft.filter(step=>step.from!==''||step.rate!=='')})})).data.steps;
+        state.inflationSettings.steps=steps;state.inflationDraft=steps.map(step=>({...step}));state.goalOptions=null;toast('Đã lưu các mốc lạm phát. Mục tiêu có bật lạm phát được tính lại theo mốc mới.');
+      }catch(error){toast(error.message,true)}finally{save.disabled=false}
+    }
+    $('#settingsContent').innerHTML=renderInflationSettings();lucide.createIcons();
+  });
   const settingsSection=()=>SETTINGS_SECTIONS.find(item=>item.key===state.settingsSection)||SETTINGS_SECTIONS[0];
   function renderSettingsNav(){
     $('#settingsNav').innerHTML=SETTINGS_SECTIONS.map(item=>`<button type="button" class="settings-nav-item ${item.key===settingsSection().key?'active':''}" data-settings-section="${item.key}"><i data-lucide="${item.icon}"></i><span>${esc(item.label)}</span></button>`).join('');
@@ -3365,6 +3489,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $$('.w-tab').forEach(t=>t.addEventListener('click',()=>{const p=t.closest('.wallet-panel');$$('.w-tab',p).forEach(x=>x.classList.remove('active'));$$('.w-tab-content',p).forEach(x=>x.classList.remove('active'));t.classList.add('active');$(`#wc-${t.dataset.wtarget}`,p)?.classList.add('active');if(t.dataset.wtarget==='invest'){if(state.investDetailId)showInvestList();loadInvest()}if(t.dataset.wtarget==='insurance'){if(state.insuranceDetailId)showInsuranceList();loadInsurance()}if(t.dataset.wtarget==='cards')loadCards();history.replaceState(null,'',t.dataset.wtarget==='cards'?'#cards':t.dataset.wtarget==='invest'?(state.investDetailId?`#invest-${state.investDetailId}`:'#invest'):t.dataset.wtarget==='insurance'?(state.insuranceDetailId?`#insurance-${state.insuranceDetailId}`:'#insurance'):'#wallet')}));
   $$('.debt-subtab').forEach(t=>t.addEventListener('click',()=>{const p=t.closest('.wallet-panel');$$('.debt-subtab',p).forEach(x=>x.classList.remove('active'));$$('.debt-subtab-content',p).forEach(x=>x.classList.remove('active'));t.classList.add('active');$(`#debt-${t.dataset.debttarget}`,p)?.classList.add('active')}));
   $('#nav-reports').addEventListener('click',()=>openReportView(state.reportView));
+  $$('[data-expense-breakdown]').forEach(button=>button.addEventListener('click',()=>{state.expenseBreakdown=button.dataset.expenseBreakdown;if(state.reportView==='expense')renderReportView()}));
+  $('#reportExpenseMonthlyTableToggle').addEventListener('click',event=>{const table=$('#reportExpenseMonthlyTable'),open=table.hidden;table.hidden=!open;event.currentTarget.classList.toggle('active',open);event.currentTarget.setAttribute('aria-expanded',String(open));event.currentTarget.textContent=open?'Ẩn bảng':'Xem bảng'});
   $$('.report-subitem').forEach(item=>item.addEventListener('click',()=>{state.reportView=item.dataset.reportView;$('#nav-reports').click()}));
   // Đặt nhóm thu hồi thủ công (hoặc trở về tự động) cho một khách nợ: lưu ở máy chủ, bút toán dự phòng được cân lại, rồi tải lại báo cáo nợ và chỉ số sức khỏe.
   $('#lendingDebtList').addEventListener('change',async event=>{const select=event.target.closest('[data-debt-level]');if(!select)return;select.disabled=true;$('#healthDebt').innerHTML='<div class="api-empty">Đang tính lại...</div>';try{await api(`/debt-levels/${select.dataset.debtLevel}`,{method:'PUT',body:JSON.stringify({level:select.value==='auto'?null:Number(select.value)})});state.loadedAt.health=0;state.health=null;await loadReportView(true);toast('Đã cập nhật nhóm thu hồi.')}catch(error){toast(error.message,true);await loadReportView(true)}});

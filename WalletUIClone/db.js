@@ -37,6 +37,10 @@ function openDatabase(file){
       PRIMARY KEY(group_id,scope)
     );
     -- Mục tiêu tài chính của một hồ sơ hoặc nhóm (scope_id = id hồ sơ/nhóm đang xem). links: tài khoản gắn với mục tiêu (JSON). start_value: số đang có (hoặc dư nợ) lúc bắt đầu, làm mốc cho đường kế hoạch.
+    -- Cài đặt chung của app (khóa → JSON), vd. 'inflation' = các mốc lạm phát dùng cho mọi mục tiêu.
+    CREATE TABLE IF NOT EXISTS app_settings(
+      key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS goals(
       id INTEGER PRIMARY KEY AUTOINCREMENT, scope_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, target REAL NOT NULL, start_value REAL NOT NULL DEFAULT 0,
       start_date TEXT NOT NULL, target_date TEXT, monthly_plan REAL, annual_rate REAL, priority INTEGER NOT NULL DEFAULT 2, icon TEXT, color TEXT, note TEXT,
@@ -194,6 +198,7 @@ function openDatabase(file){
   const selectAuthSession=db.prepare('SELECT * FROM auth_sessions WHERE token_hash=?');
   // Mục tiêu: câu lệnh chuẩn bị một lần (mỗi lần xem mục tiêu đọc và ghi ảnh chụp cho mọi hồ sơ/nhóm liên quan).
   const GOAL_FIELDS='kind,name,target,start_value,start_date,target_date,monthly_plan,annual_rate,priority,icon,color,note,links,status,completed_at,tier,inflation,price_date';
+  const selectSetting=db.prepare('SELECT value FROM app_settings WHERE key=?'),upsertSetting=db.prepare('INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at');
   const goalSql={
     list:db.prepare('SELECT * FROM goals WHERE scope_id=? ORDER BY id'),
     one:db.prepare('SELECT * FROM goals WHERE scope_id=? AND id=?'),
@@ -320,6 +325,9 @@ function openDatabase(file){
     socialSalaries(profileId){return db.prepare('SELECT id,from_month,salary,note FROM social_salaries WHERE profile_id=? ORDER BY from_month').all(profileId).map(row=>({id:row.id,fromMonth:row.from_month,salary:Number(row.salary),note:row.note||''}))},
     saveSocialSalary(profileId,{fromMonth,salary,note}){upsertSocialSalary.run(profileId,fromMonth,salary,note||'',new Date().toISOString())},
     deleteSocialSalary(profileId,id){return Number(db.prepare('DELETE FROM social_salaries WHERE profile_id=? AND id=?').run(profileId,id).changes)},
+    // ---- Cài đặt chung ----
+    setting(key){const row=selectSetting.get(key);if(!row)return null;try{return JSON.parse(row.value)}catch{return null}},
+    saveSetting(key,value){upsertSetting.run(key,JSON.stringify(value),new Date().toISOString())},
     // ---- Mục tiêu tài chính ----
     goals(scopeId){return goalSql.list.all(scopeId).map(goalRow)},
     goal(scopeId,id){const row=goalSql.one.get(scopeId,id);return row?goalRow(row):null},

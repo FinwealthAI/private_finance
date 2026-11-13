@@ -864,6 +864,17 @@
                                     <div class="report-card-heading"><div><h3 data-tip-for="expense.groups">Chi tiêu theo nhóm</h3><p>Nhóm hạng mục dùng chung với Sức khỏe tài chính · đổi nhóm trong <a href="#settings-categories" data-open-settings="categories" class="card-link">Cài đặt</a></p></div><strong class="neg" id="reportExpenseGroupTotal">—</strong></div>
                                     <div class="report-group-list" id="reportExpenseGroups"><div class="api-empty">Đang tải dữ liệu...</div></div>
                                 </div>
+                                <div class="report-chart-card">
+                                    <div class="report-card-heading">
+                                        <div><h3>Chi tiêu theo tháng</h3><p id="reportExpenseMonthlyNote">Cột chồng theo hạng mục cha · bấm một đoạn cột để xem ghi chép</p></div>
+                                        <div class="report-card-tools">
+                                            <div class="chart-filter" role="group" aria-label="Chia cột theo"><button type="button" class="chart-btn active" data-expense-breakdown="category">Hạng mục</button><button type="button" class="chart-btn" data-expense-breakdown="group">Nhóm</button></div>
+                                            <button type="button" class="chart-btn" id="reportExpenseMonthlyTableToggle" aria-expanded="false" aria-controls="reportExpenseMonthlyTable">Xem bảng</button>
+                                        </div>
+                                    </div>
+                                    <div class="report-chart-box cashflow expense-monthly"><canvas id="reportExpenseMonthlyChart" role="img" aria-label="Chi tiêu theo tháng, cột chồng theo hạng mục"></canvas></div>
+                                    <div class="health-table-wrap report-monthly-table" id="reportExpenseMonthlyTable" hidden></div>
+                                </div>
                                 <div class="report-chart-card report-nested-chart-card">
                                     <div class="report-card-heading">
                                         <div><h3>Cơ cấu chi tiêu cha – con</h3><p>Vòng ngoài: hạng mục cha · Vòng trong: hạng mục con · Bấm vào một phần để xem ghi chép</p></div>
@@ -1300,7 +1311,7 @@
                             <div><label for="goalPlan">Góp đều mỗi tháng (đ)</label><input type="number" class="form-input" id="goalPlan" min="0" step="1" inputmode="numeric" placeholder="Trống = góp khi có phát sinh"><span class="form-hint" id="goalPlanHint"></span></div>
                             <div id="goalRateBox"><label for="goalRate">Lãi kỳ vọng (%/năm)</label><input type="number" class="form-input" id="goalRate" min="0" max="30" step="0.1" inputmode="decimal" placeholder="0"><span class="form-hint">Nếu tiền gửi tiết kiệm hoặc đầu tư sinh lời. Bỏ trống thì không tính lãi.</span></div>
                         </div>
-                        <div class="form-row" id="goalInflationBox"><label for="goalInflation">Lạm phát giá (%/năm) <small>(tùy chọn, cho mục tiêu dài hạn)</small></label><input type="number" class="form-input" id="goalInflation" min="0" max="30" step="0.1" inputmode="decimal" placeholder="0"><span class="form-hint" id="goalInflationHint"></span></div>
+                        <div class="form-row" id="goalInflationBox"><label class="check-row" for="goalInflation"><input type="checkbox" id="goalInflation"> Tính lạm phát <small>(theo các mốc chung ở Cài đặt › Lạm phát, cho mục tiêu dài hạn)</small></label><span class="form-hint" id="goalInflationHint"></span></div>
                         <div class="form-row" id="goalLinksBox">
                             <label id="goalLinksLabel">Tài khoản gắn với mục tiêu</label>
                             <div class="goal-link-filter" id="goalLinkFilter" hidden></div>

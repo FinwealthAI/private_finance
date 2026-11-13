@@ -1036,6 +1036,15 @@ html, body {
 .report-card-heading>strong { font-size:19px; }
 .report-chart-box { position:relative; height:300px; }.report-chart-box.cashflow { height:390px; }
 .report-chart-box.nested { height:390px; }
+.report-card-tools { display:flex; flex:none; flex-wrap:nowrap; gap:8px; justify-content:flex-end; align-items:center; }
+.report-monthly-table { margin-top:14px; }
+.inflation-preview .report-metric-grid { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:8px; }
+.inflation-preview .report-metric strong { font-size:18px; white-space:nowrap; }
+@media (max-width:640px) { .inflation-preview .report-metric-grid { grid-template-columns:1fr; } }
+.report-monthly-table table { font-variant-numeric:tabular-nums; }
+.report-monthly-table th:first-child,.report-monthly-table td:first-child { position:sticky; left:0; background:var(--surface); }
+.report-series-swatch { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+@media (max-width:640px) { .report-card-heading:has(.report-card-tools) { flex-direction:column; } .report-card-tools { flex-wrap:wrap; justify-content:flex-start; } .report-chart-box.cashflow.expense-monthly { height:320px; } }
 .report-nested-legend { max-height:390px; overflow:auto; padding-right:8px; display:flex; flex-direction:column; gap:18px; }
 .report-legend-section { display:flex; flex-direction:column; gap:7px; }
 .report-legend-title { color:var(--text-muted); font-size:11px; font-weight:700; letter-spacing:.45px; text-transform:uppercase; }
