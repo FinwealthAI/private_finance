@@ -3,6 +3,8 @@
 //   2. docker cp test wallet_ui:/app/test && docker exec wallet_ui node /app/test/e2e-container.js
 //   3. xóa tệp anthropic.env (hoặc thay bằng khóa thật) rồi chạy lại container
 // Tạo hai phiên đăng nhập tạm (chủ và một người không phải chủ chỉ có hồ sơ Madam), hỏi cố vấn qua HTTP thật, đối chiếu dữ liệu model nhận được với phân quyền, rồi xóa sạch dấu vết.
+// Phiên mang email THẬT của chủ token (hỏi Firefly /about/user): wallet-ui đối chiếu quyền của mọi phiên với chủ token hiện tại, phiên email giả bị từ chối.
+// Dọn theo mã phiên và id lượt hỏi của lần chạy này, không theo email (email là của người dùng thật).
 const fs=require('fs');
 const http=require('http');
 const crypto=require('crypto');
@@ -12,7 +14,11 @@ const {openDatabase}=require('../db');
 const dbFile=process.env.WALLET_DB_FILE||'/data/db/wallet-ui.db',profiles=JSON.parse(fs.readFileSync(process.env.FIREFLY_PROFILES_FILE||'/data/profiles.json','utf8')).profiles;
 const idOf=name=>profiles.find(item=>item.name===name)?.id;
 const MADAM=idOf('Madam'),FUND=profiles.find(item=>item.fund)?.id;
-const emails={owner:'e2e-owner@test.invalid',madam:'e2e-madam@test.invalid'},tokens={owner:crypto.randomBytes(32).toString('hex'),madam:crypto.randomBytes(32).toString('hex')};
+const emails={owner:null,madam:null},tokens={owner:crypto.randomBytes(32).toString('hex'),madam:crypto.randomBytes(32).toString('hex')};
+async function fireflyUser(profile){
+  const response=await fetch(`${(process.env.FIREFLY_URL||'http://app:8080').replace(/\/$/,'')}/api/v1/about/user`,{headers:{Authorization:`Bearer ${profile.token}`,Accept:'application/json'},signal:AbortSignal.timeout(15_000)});
+  const attributes=(await response.json()).data.attributes;return {email:String(attributes.email||'').trim().toLowerCase(),owner:attributes.role==='owner'};
+}
 const hash=token=>crypto.createHash('sha256').update(token).digest('hex');
 let failures=0;
 const check=(ok,label,extra='')=>{console.log(`${ok?'PASS':'FAIL'}  ${label}${ok?'':`  ${extra}`}`);if(!ok)failures++};
@@ -34,6 +40,10 @@ const specialistRun=(specialist,calls,question='Kiểm tra giúp tôi')=>(body,i
 };
 
 (async()=>{
+  const users=await Promise.all(profiles.map(fireflyUser));
+  emails.owner=users.find(user=>user.owner)?.email;emails.madam=users[profiles.findIndex(item=>item.id===MADAM)]?.email;
+  if(!emails.owner||!emails.madam||users.find(user=>user.email===emails.madam)?.owner){console.error('Cần một hồ sơ có chủ là owner Firefly và hồ sơ Madam của một user KHÔNG phải owner.');process.exit(2)}
+  const firstTurn=Number(new DatabaseSync(dbFile).prepare('SELECT COALESCE(MAX(id),0) AS id FROM advisor_turns').get().id);
   const store=openDatabase(dbFile),expires=new Date(Date.now()+3600e3).toISOString();
   store.createAuthSession({tokenHash:hash(tokens.owner),email:emails.owner,owner:true,profileIds:[],expiresAt:expires});
   store.createAuthSession({tokenHash:hash(tokens.madam),email:emails.madam,owner:false,profileIds:[MADAM],expiresAt:expires});
@@ -89,14 +99,14 @@ const specialistRun=(specialist,calls,question='Kiểm tra giúp tôi')=>(body,i
     check(bad.status===400,'đầu vào sai (không có câu hỏi) → 400',String(bad.status));
     const anon=await call('POST','/api/advisor/chat',{token:'f'.repeat(64),body:{messages:[{role:'user',content:'hi'}]}});
     check(anon.status===401,'phiên không hợp lệ → 401',String(anon.status));
-    const logged=new DatabaseSync(dbFile).prepare("SELECT email,scope_id,status,agents,tools FROM advisor_turns WHERE email LIKE 'e2e-%@test.invalid' ORDER BY id").all();
+    const logged=new DatabaseSync(dbFile).prepare('SELECT email,scope_id,status,agents,tools FROM advisor_turns WHERE id>? AND email IN (?,?) ORDER BY id').all(firstTurn,emails.owner,emails.madam);
     check(logged.length>=2&&logged.every(row=>row.status==='ok'),'nhật ký lượt hỏi được ghi (không chứa nội dung)',JSON.stringify(logged).slice(0,200));
     check(!JSON.stringify(logged).includes('quỹ đen')&&!JSON.stringify(logged).includes('Tháng này'),'nhật ký không lưu câu hỏi');
   }finally{
     await wrapper.close();
     const raw=new DatabaseSync(dbFile);
-    raw.prepare("DELETE FROM advisor_turns WHERE email LIKE 'e2e-%@test.invalid'").run();
-    raw.prepare("DELETE FROM auth_sessions WHERE email LIKE 'e2e-%@test.invalid'").run();
+    if(firstTurn!==undefined)raw.prepare('DELETE FROM advisor_turns WHERE id>? AND email IN (?,?)').run(firstTurn,emails.owner,emails.madam);
+    raw.prepare('DELETE FROM auth_sessions WHERE token_hash IN (?,?)').run(hash(tokens.owner),hash(tokens.madam));
     raw.close();
     console.log(failures?`\n${failures} kiểm tra THẤT BẠI`:'\nTất cả kiểm tra đạt');
     process.exit(failures?1:0);

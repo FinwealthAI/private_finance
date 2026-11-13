@@ -1,5 +1,5 @@
 'use strict';
-// Lịch "Sắp tới" ở Trang chủ: gom các mốc tiền sắp đến từ thẻ tín dụng, hóa đơn định kỳ, bảo hiểm và sổ tiết kiệm.
+// Lịch "Sắp tới" ở Trang chủ: gom các mốc tiền sắp đến từ thẻ tín dụng, hóa đơn định kỳ, bảo hiểm, sổ tiết kiệm và hạn mục tiêu.
 // Không đọc dữ liệu ngoài: nhận kết quả đã tải của từng nguồn (null nếu nguồn đó lỗi) và trả về một danh sách theo ngày.
 const billsLib=require('./bills');
 
@@ -12,7 +12,7 @@ const shortDay=date=>`${date.slice(8,10)}/${date.slice(5,7)}`;
 const PERIOD_TEXT={year:'hằng năm',half:'nửa năm một lần',quarter:'hằng quý',month:'hằng tháng'};
 const MAX_OVERDUE_BILL_DAYS=31;
 
-// Mỗi mốc: date, kind (card | bill | insurance | savings), direction (out: tiền ra, in: tiền về, info: chỉ báo ngày),
+// Mỗi mốc: date, kind (card | bill | insurance | savings | goal), direction (out: tiền ra, in: tiền về, info: chỉ báo ngày),
 // title, detail (chữ), parts (các khoản kèm số tiền {label, amount}), amount (số tiền chính, null nếu không có), estimated, target (nơi bấm mở), who.
 function cardItems(cards,today,until){
   const items=[];
@@ -89,16 +89,32 @@ function savingsItems(accounts,today,until){
     if(meta.maturityDate<today||meta.maturityDate>until)continue;
     const principal=Math.max(0,Math.round(num(account.balance)));if(!principal)continue;
     const rate=num(account.interest),interest=rate>0&&isDay(meta.startDate)?Math.round(principal*rate/100*Math.max(0,dayDiff(meta.startDate,meta.maturityDate))/365):0;
+    // Sổ gắn với mục tiêu có hạn: báo hạn mục tiêu gần nhất và sổ đáo hạn trước hay sau hạn đó.
+    const goal=[...(account.goals||[])].filter(item=>isDay(item.targetDate)).sort((a,b)=>a.targetDate.localeCompare(b.targetDate))[0];
+    const goalNote=goal?` · gắn với mục tiêu “${goal.name}” (hạn ${goal.targetDate.split('-').reverse().join('/')}${goal.targetDate<meta.maturityDate?`, sổ đáo hạn sau hạn ${dayDiff(goal.targetDate,meta.maturityDate)} ngày: cân nhắc rút trước hạn hoặc dời hạn mục tiêu`:', kịp hạn'})`:'';
     items.push({key:`savings:${account.id}:${meta.maturityDate}`,date:meta.maturityDate,kind:'savings',direction:'in',title:`Sổ tiết kiệm đáo hạn: ${account.name}`,
-      detail:`${meta.bank||'Ngân hàng'}${rate>0?` · lãi ${rate.toLocaleString('vi-VN',{maximumFractionDigits:2})}%/năm`:''}${interest?' · lãi ước tính theo lãi đơn đến ngày đáo hạn':''}`,
+      detail:`${meta.bank||'Ngân hàng'}${rate>0?` · lãi ${rate.toLocaleString('vi-VN',{maximumFractionDigits:2})}%/năm`:''}${interest?' · lãi ước tính theo lãi đơn đến ngày đáo hạn':''}${goalNote}`,
       amount:principal+interest,estimated:interest>0,parts:interest?[{label:'Gốc',amount:principal},{label:'Lãi',amount:interest}]:[],target:{page:'savings'},who:account.profileName||''});
   }
   return items;
 }
 
-function build({today,days=30,cards=null,bills=null,insurance=null,accounts=null,errors=[]}){
+// Hạn mục tiêu tài chính (goals.js): chỉ báo ngày, không có số tiền nên không cộng vào tổng phải trả. Chỉ mục tiêu đang theo đuổi, chưa đạt, còn trong hạn.
+function goalItems(goals,today,until){
+  const items=[];
+  for(const goal of goals||[]){
+    if(goal.status!=='active'||goal.achieved||!isDay(goal.targetDate)||goal.targetDate<today||goal.targetDate>until)continue;
+    const money=value=>`${Math.round(num(value)).toLocaleString('vi-VN')} đ`,months=value=>`${(Math.round(num(value)*10)/10).toLocaleString('vi-VN')} tháng sống`;
+    const parts=[`đã đạt ${Math.round(num(goal.percent))}%`,`còn thiếu ${goal.unit==='months'?months(goal.remaining):money(goal.remaining)}`];
+    if(num(goal.requiredMonthly)>0)parts.push(`cần góp ${money(goal.requiredMonthly)}/tháng`);
+    items.push({key:`goal:${goal.id}:${goal.targetDate}`,date:goal.targetDate,kind:'goal',direction:'info',title:`Hạn mục tiêu: ${goal.name}`,detail:parts.join(' · '),amount:null,estimated:false,parts:[],target:{page:'goals',id:goal.id},who:goal.who||''});
+  }
+  return items;
+}
+
+function build({today,days=30,cards=null,bills=null,insurance=null,accounts=null,goals=null,errors=[]}){
   const horizon=Math.min(120,Math.max(1,Math.round(num(days))||30)),until=addDays(today,horizon);
-  const items=[...cardItems(cards,today,until),...billItems(bills,today,until),...insuranceItems(insurance,today,until),...savingsItems(accounts,today,until)]
+  const items=[...cardItems(cards,today,until),...billItems(bills,today,until),...insuranceItems(insurance,today,until),...savingsItems(accounts,today,until),...goalItems(goals,today,until)]
     .map(item=>{const daysLeft=dayDiff(today,item.date);return {...item,daysLeft,status:daysLeft<0?'overdue':daysLeft<=7?'soon':'later'}})
     .sort((a,b)=>a.date.localeCompare(b.date)||(a.direction===b.direction?0:a.direction==='out'?-1:1)||a.title.localeCompare(b.title,'vi'));
   const total=direction=>Math.round(items.filter(item=>item.direction===direction).reduce((sum,item)=>sum+num(item.amount),0));
@@ -106,4 +122,4 @@ function build({today,days=30,cards=null,bills=null,insurance=null,accounts=null
     summary:{count:items.length,overdue:items.filter(item=>item.status==='overdue').length,out:total('out'),in:total('in'),estimated:items.some(item=>item.direction==='out'&&item.estimated)}};
 }
 
-module.exports={build,cardItems,billItems,insuranceItems,savingsItems};
+module.exports={build,cardItems,billItems,insuranceItems,savingsItems,goalItems};

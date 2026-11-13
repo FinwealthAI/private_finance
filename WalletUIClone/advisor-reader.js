@@ -28,7 +28,9 @@ const plain=text=>String(text||'').normalize('NFD').replace(/[̀-ͯ]/g,'').repla
 // Số tài khoản, số thẻ, số điện thoại... không cần cho tư vấn: giữ 4 số cuối để còn phân biệt được tài khoản.
 const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d{5})[A-Za-z0-9]{9,}(?![A-Za-z0-9])/g,value=>`***${value.slice(-4)}`);
 
-function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000}){
+// host: mặc định loopback (cố vấn chạy cùng tiến trình); máy chủ MCP chạy ở container riêng nên truyền tên dịch vụ wallet-ui.
+// scopeFilter: tùy chọn, thu hẹp danh sách hồ sơ/nhóm được xem (hàm nhận mục {id,name,kind,...}, trả true nếu giữ). Chỉ THU HẸP thêm, không bao giờ mở rộng quyền của phiên.
+function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000,host='127.0.0.1',scopeFilter=null}){
   const token=cookieValue(cookieHeader,SESSION_COOKIE);
   if(!/^[0-9a-f]{64}$/.test(token||''))throw new ReaderError('Cần đăng nhập.',401,'unauthenticated');
   const startProfile=cookieValue(cookieHeader,PROFILE_COOKIE)||'';
@@ -38,7 +40,7 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   function request(pathWithQuery,profileId,{method='GET',body}={}){
     const payload=body===undefined?null:Buffer.from(JSON.stringify(body));
     return new Promise((resolve,reject)=>{
-      const req=http.request({host:'127.0.0.1',port,path:pathWithQuery,method,timeout:timeoutMs,headers:{
+      const req=http.request({host,port,path:pathWithQuery,method,timeout:timeoutMs,headers:{
         Host:hostHeader,Accept:'application/json','Accept-Encoding':'identity',
         ...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:{}),
         Cookie:`${SESSION_COOKIE}=${token}; ${PROFILE_COOKIE}=${encodeURIComponent(profileId)}`
@@ -63,10 +65,12 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
 
   // Danh sách hồ sơ/nhóm mà phiên này được xem — chính danh sách giao diện hiển thị trong ô chọn hồ sơ.
   function scopes(){
-    if(!scopePromise)scopePromise=request('/api/profiles',startProfile).then(data=>({
-      currentId:data.currentId,
-      list:(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.group?{members:item.members}:{}),readOnly:Boolean(item.group||item.shared)}))
-    }));
+    if(!scopePromise)scopePromise=request('/api/profiles',startProfile).then(data=>{
+      const all=(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.group?{members:item.members}:{}),readOnly:Boolean(item.group||item.shared)}));
+      if(!scopeFilter)return {currentId:data.currentId,list:all};
+      const list=all.filter(item=>scopeFilter(item));
+      return {currentId:list.some(item=>item.id===data.currentId)?data.currentId:(list[0]?.id||null),list};
+    });
     return scopePromise;
   }
 

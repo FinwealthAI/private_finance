@@ -28,6 +28,7 @@ const cardLib=require('./card');
 const upcomingLib=require('./upcoming');
 const subaccount=require('./subaccount');
 const budgetLib=require('./budget');
+const goalsLib=require('./goals');
 const auth=require('./auth');
 const advisorLib=require('./advisor');
 const advisorFiles=require('./advisor-files');
@@ -57,6 +58,8 @@ const inMember=(member,work)=>requestContext.run({...requestContext.getStore(),p
 const eachMember=work=>Promise.all(groupMembers().map(member=>inMember(member,()=>work(member))));
 // Nhóm thu hồi thủ công (vd. nợ xấu) lưu theo hồ sơ nơi người dùng chọn. Hồ sơ tổng hợp không có ghi đè riêng nên gộp của mọi thành viên (id tài khoản Firefly là duy nhất), nếu không báo cáo tổng sẽ bỏ qua lựa chọn đó và quay về phân nhóm tự động.
 const debtOverrides=()=>{const members=groupMembers();return members?new Map(members.flatMap(member=>[...store.debtOverrides(member.id)])):store.debtOverrides(profileKey())};
+// Xóa riêng đệm có khóa bắt đầu bằng prefix của hồ sơ đang xem (không làm nguội dữ liệu Firefly): dùng khi chỉ dữ liệu cục bộ thay đổi, ví dụ mục tiêu.
+const dropDataCache=prefix=>{const full=`${profileKey()}:${prefix}`;for(const key of [...dataCaches.keys()])if(key.startsWith(full))dataCaches.delete(key)};
 // Mỗi lần xóa đệm tăng "thế hệ" của hồ sơ; lần tải bắt đầu trước đó không được ghi kết quả (đã cũ) trở lại đệm.
 const cacheGeneration=key=>cacheGenerations.get(key)||0;
 function clearProfileCaches(selectedKey=profileKey(),cascade=true){
@@ -155,11 +158,32 @@ function visibleGroups(session){
   return groups.filter(group=>groupAllowed(group,session,ids)).map(group=>({id:group.id,name:group.name,group:true,members:group.members.map(id=>profiles.find(item=>item.id===id))}));
 }
 function selectedProfile(req,session){const list=[...visibleProfiles(session),...sharedProfiles(session),...visibleGroups(session)],id=cookieValue(req,'finwealth_profile');return list.find(item=>item.id===id)||list[0]||null}
+// Quyền của phiên được chụp lúc đăng nhập (chủ hay không, hồ sơ nào). Phiên sống lâu (web 30 ngày; phiên của kết nối MCP được cấp lại liên tục theo quyền chụp lúc tạo kết nối)
+// nên mỗi lần dùng, quyền được đối chiếu lại với chủ token hiện tại của từng hồ sơ (làm mới tối đa 10 phút một lần): rút quyền trong profiles.json/Firefly có hiệu lực ngay.
+// Chỉ THU HẸP, không mở rộng: hồ sơ chưa xác định được chủ (Firefly lỗi, hồ sơ mới thêm) giữ nguyên quyền đã chụp; được giao thêm hồ sơ thì phải đăng nhập lại.
+const OWNER_CHECK_MS=10*60_000;
+let ownerCheck={at:0,list:null,pending:null};
+function rememberOwners(list){ownerCheck={at:Date.now(),list,pending:null}}
+function refreshOwnerCheck(){
+  if(ownerCheck.pending||Date.now()-ownerCheck.at<OWNER_CHECK_MS)return;
+  ownerCheck.pending=profileOwners().then(rememberOwners).catch(error=>{console.error(`Không đối chiếu được chủ hồ sơ: ${error.message}`);ownerCheck={...ownerCheck,at:Date.now(),pending:null}});
+}
+function sessionRights(row){
+  refreshOwnerCheck();
+  const list=ownerCheck.list,stored={owner:row.owner,profileIds:row.owner?null:new Set(row.profileIds)};
+  if(!list)return stored;
+  const known=new Map(list.filter(item=>!item.failed).map(item=>[item.id,item])),unknown=id=>!known.has(id);
+  const mine=[...known.values()].filter(item=>item.email===row.email);
+  if(row.owner&&(mine.some(item=>item.owner)||list.some(item=>item.failed)))return stored;
+  const ids=row.owner?mine.map(item=>item.id):row.profileIds.filter(id=>unknown(id)||mine.some(item=>item.id===id));
+  return ids.length?{owner:false,profileIds:new Set(ids)}:null;
+}
 function currentSession(req){
   const token=cookieValue(req,auth.SESSION_COOKIE);if(!/^[0-9a-f]{64}$/.test(token||''))return null;
   const row=store.authSession(auth.hash(token));if(!row)return null;
   if(Date.parse(row.expiresAt)<=Date.now()){store.deleteAuthSession(row.tokenHash);return null}
-  return {hash:row.tokenHash,email:row.email,owner:row.owner,profileIds:row.owner?null:new Set(row.profileIds)};
+  const rights=sessionRights(row);if(!rights)return null;
+  return {hash:row.tokenHash,email:row.email,...rights};
 }
 function selectProfileCookie(res,id){res.setHeader('Set-Cookie',`finwealth_profile=${encodeURIComponent(id)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)}
 async function readJsonBody(req){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>20000)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
@@ -227,7 +251,9 @@ async function getGroupTransactions(start,end,accountId){
     return (await getTransactions(start,end,idOf(member))).map(item=>({...item,profileId:member.id,profileName:member.name,profileLabel:label}));
   })));
   // Tiền nhận từ quỹ riêng mà quỹ cũng nằm trong nhóm: hai chân cùng nhóm nên là dời tiền nội bộ, không tính thu.
-  return subaccount.remap(parts.flat().map(item=>item.fundFrom&&memberIds.has(item.fundFrom)?{...item,capital:true}:item),redirects);
+  // Ghép theo từng hồ sơ thì Boss hết rồi mới tới Quỹ đen; phải xếp lại mới → cũ như Firefly, nếu không dòng của hồ sơ sau bị đẩy xuống cuối danh sách
+  // và số dư từng dòng (tính ngược từ số dư hiện tại) sai trên tài khoản gộp. Sắp xếp ổn định: cùng thời điểm thì giữ thứ tự cũ.
+  return subaccount.remap(parts.flat().map(item=>item.fundFrom&&memberIds.has(item.fundFrom)?{...item,capital:true}:item),redirects).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
 }
 async function getSummary(month){
   if(groupMembers()){const parts=await eachMember(()=>getSummary(month));return {netWorth:parts.reduce((sum,item)=>sum+item.netWorth,0),formatted:null,currency:parts[0]?.currency||'VND'}}
@@ -713,18 +739,251 @@ async function getCards(){
   });
 }
 // Lịch "Sắp tới" ở Trang chủ: mỗi nguồn (thẻ, hóa đơn, bảo hiểm, sổ tiết kiệm) tải độc lập, nguồn lỗi chỉ bị liệt kê trong `errors` chứ không làm hỏng cả lịch.
+// ===== Mục tiêu tài chính (goals.js): lưu ở SQLite theo hồ sơ/nhóm đang xem; số tiền đã có đọc từ tài khoản Firefly gắn kèm và từ các khoản góp ghi tay =====
+const MAX_GOALS=60;
+const goalMoney=value=>`${Math.round(Number(value)||0).toLocaleString('vi-VN')} đ`;
+// Giá trị theo giá thị trường của tài khoản vàng và ngoại tệ đã thiết lập số lượng (khóa "hồ sơ:id"). Tài khoản chưa thiết lập, hoặc chưa có giá, giữ số dư sổ sách.
+// Chứng khoán và bất động sản đã ghi nhận lãi/lỗ vào chính số dư tài khoản nên số dư sổ sách là giá trị hiện tại.
+async function goalMarketValues(){
+  const map=new Map(),members=groupMembers();
+  const parts=members?await eachMember(async member=>({id:member.id,data:await getInvestmentsCached()})):[{id:profileKey(),data:await getInvestmentsCached()}];
+  for(const part of parts)for(const kind of ['gold','forex'])for(const position of part.data.holdings[kind]||[]){
+    if(!position.configured||position.value===null||position.value===undefined||!Number.isFinite(position.value))continue;
+    map.set(goalsLib.linkKey({profileId:part.id,accountId:position.id}),{kind,value:Math.round(position.value),cost:Math.round(position.cost),unrealized:position.unrealized===null||position.unrealized===undefined?null:Math.round(position.unrealized),quantity:position.quantity,price:position.price,priceDate:position.priceDate,priceSource:position.priceSource});
+  }
+  return map;
+}
+// Tài khoản có thể gắn với mục tiêu của hồ sơ/nhóm đang xem, khóa "hồ sơ:id". Ở nhóm mỗi dòng mang profileId của thành viên sở hữu (tiểu khoản đã gộp vào tài khoản cha).
+// Vàng và ngoại tệ tính theo giá thị trường (balance = giá trị thị trường, book = số dư sổ sách); sổ tiết kiệm chưa tất toán mang ngày đáo hạn để so với hạn mục tiêu.
+// Ghi nhớ trong một yêu cầu: danh sách mục tiêu, trang chọn tài khoản, sửa mục tiêu... cùng cần bảng này nhiều lần cho cùng hồ sơ/nhóm.
+function goalAccounts(){
+  const memo=requestContext.getStore()?.memo,key=`goalAccounts:${profileKey()}`;
+  if(memo?.has(key))return memo.get(key);
+  const promise=loadGoalAccounts();
+  if(memo){memo.set(key,promise);promise.catch(()=>memo.delete(key))}
+  return promise;
+}
+// marketFailed: không lấy được giá vàng/ngoại tệ lần này, các tài khoản đó tạm tính theo số dư sổ sách (không được ghi vào ảnh chụp tiến độ).
+async function loadGoalAccounts(){
+  let marketFailed=false;
+  const here=profileKey(),map=new Map(),[assets,liabilities,market]=await Promise.all([getAccounts('asset'),getAccounts('liabilities'),goalMarketValues().catch(error=>{marketFailed=true;console.error(`Không lấy được giá thị trường cho mục tiêu: ${error.message}`);return new Map()})]);
+  for(const [type,list] of [['asset',assets],['liability',liabilities]])for(const item of list){
+    const profileId=item.profileId||here,key=goalsLib.linkKey({profileId,accountId:item.id}),live=type==='asset'?market.get(key):null,meta=item.savingMeta;
+    const saving=type==='asset'&&item.typeLabel==='savingAsset'&&meta&&!meta.settledDate&&/^\d{4}-\d{2}-\d{2}$/.test(meta.maturityDate||'')?{bank:meta.bank||'',termMonths:meta.termMonths||null,startDate:meta.startDate||null,maturityDate:meta.maturityDate,rate:Number(item.interest)||0}:null;
+    map.set(key,{id:String(item.id),profileId,name:item.name,balance:live?live.value:item.balance,book:live?item.balance:undefined,market:live||null,saving,active:item.active,group:type==='asset'?item.group:'liability',profileLabel:item.profileLabel||'',type,card:Boolean(item.card)});
+  }
+  map.marketFailed=marketFailed;
+  return map;
+}
+function goalCheckLinks(kind,links,accounts){
+  for(const link of links){
+    const account=accounts.get(goalsLib.linkKey(link));
+    if(!account)throw badRequest('Có tài khoản gắn với mục tiêu không còn tồn tại hoặc không thuộc hồ sơ này.');
+    if(kind==='debt'&&account.type!=='liability')throw badRequest(`“${account.name}” không phải khoản nợ. Mục tiêu trả nợ chỉ gắn với các khoản nợ.`);
+    if(goalsLib.isSaving(kind)&&account.type!=='asset')throw badRequest(`“${account.name}” là khoản nợ/khoản cho vay, không phải tài khoản tiền. Mục tiêu tiết kiệm và cho vay chỉ gắn với tài khoản tiền.`);
+    if(goalsLib.isSaving(kind)&&(account.card||account.group==='provision'))throw badRequest(`“${account.name}” là thẻ tín dụng hoặc quỹ dự phòng, không gắn được với mục tiêu.`);
+  }
+}
+// Ai góp bao nhiêu vào mục tiêu của nhóm. Tài khoản của hồ sơ chung (gia đình) có thành phần góp vốn theo người (xem contribution.js); phần chưa rõ nguồn tính riêng.
+// Tài khoản của hồ sơ cá nhân thuộc về chính người đó. Khóa kết quả "hồ sơ:id", giá trị [{who,value}].
+async function goalComposition(){
+  const today=todayLocal(),map=new Map();
+  await eachMember(async member=>{
+    if(!member.common)return;
+    const [assets,transactions]=await Promise.all([getAccounts('asset'),getTransactions('2000-01-01',today)]);
+    const composition=contributionLib.attribute({accountIds:assets.map(item=>item.id),transactions,isContribution:item=>item.type==='deposit'&&isCapitalCategory(item.category)});
+    for(const item of assets){const parts=composition.get(String(item.id));if(parts)map.set(goalsLib.linkKey({profileId:member.id,accountId:item.id}),[...parts.entries()].map(([who,value])=>({who,value})))}
+  });
+  return map;
+}
+function goalContributions(linkRows,entries,composition,members){
+  const byId=new Map(members.map(member=>[member.id,member])),parts=[];
+  for(const link of linkRows){
+    if(link.missing||!(link.counted>0))continue;
+    const member=byId.get(link.profileId);if(!member)continue;
+    const given=member.common?composition.get(link.key):null;
+    if(!given){parts.push({label:contributorOf(member),amount:link.counted,source:'link'});continue}
+    const scale=link.held>0?link.counted/link.held:0;let known=0;
+    for(const {who,value} of given){if(!who||!(value>0))continue;known+=value*scale;parts.push({label:who,amount:value*scale,source:'link'})}
+    if(link.counted-known>0.5)parts.push({label:'',amount:link.counted-known,source:'link'});
+  }
+  for(const entry of entries){const member=byId.get(entry.contributor);parts.push({label:member?contributorOf(member):'',amount:entry.amount,source:'manual'})}
+  return goalsLib.contributions(parts);
+}
+// ----- Góp tự động hằng tháng: một hóa đơn định kỳ "chuyển khoản" của Firefly (bills.js, hướng invest) tự chuyển tiền từ tài khoản nguồn sang tài khoản đã gắn với mục tiêu -----
+// Tiền vào tài khoản gắn (toàn bộ số dư) nên tiến độ mục tiêu tự tăng theo sổ Firefly; mỗi kỳ là giao dịch chuyển khoản thật, có dấu để không ghi trùng.
+// Hóa đơn nằm ở hồ sơ chứa hai tài khoản (ở nhóm: hồ sơ thành viên). Góp tay thì xóa hóa đơn này.
+const CONTRIBUTION_SOURCE_GROUPS=['cash','earmarked'],CONTRIBUTION_TARGET_GROUPS=['cash','earmarked','securities','realEstate'];
+const contributionBillName=goal=>`Góp mục tiêu: ${goal.name}`.slice(0,255);
+function contributionBillBody(goal,config,previousSince=null){
+  const today=todayLocal(),first=goalsLib.contributionNext(config.day,today);
+  const rule={auto:true,direction:'invest',accountId:config.sourceId,targetId:config.targetId,category:'',subcategory:'',amount:config.amount,since:previousSince||today};
+  return billInput({name:contributionBillName(goal),amountMin:config.amount,amountMax:config.amount,date:first,repeatFreq:'monthly',skip:0,active:goal.status==='active',notes:`Tự tạo từ mục tiêu “${goal.name}” (#${goal.id}). Sửa hoặc tắt ở trang Mục tiêu.`},rule);
+}
+// Chạy trong ngữ cảnh hồ sơ chứa tài khoản. Trả về cấu hình lưu cho mục tiêu.
+async function saveContributionBill(goal,config){
+  const [source,target]=(await Promise.all([firefly(`/accounts/${config.sourceId}`),firefly(`/accounts/${config.targetId}`)])).map(result=>result.data?.attributes||{});
+  const groupOf=attributes=>invest.accountGroup(attributes.name,attributes.account_role,attributes.notes,healthConfig);
+  if(source.type!=='asset'||source.active===false||!CONTRIBUTION_SOURCE_GROUPS.includes(groupOf(source)))throw badRequest('Tài khoản nguồn phải là tiền mặt, ngân hàng hoặc quỹ riêng đang hoạt động.');
+  if(target.type!=='asset'||target.active===false||!CONTRIBUTION_TARGET_GROUPS.includes(groupOf(target)))throw badRequest('Tự động chỉ chuyển vào tiền mặt/ngân hàng, quỹ riêng, chứng khoán hoặc bất động sản. Sổ tiết kiệm có kỳ hạn, vàng và ngoại tệ cần ghi tay.');
+  const previous=goal.contribution?.mode==='auto'&&goal.contribution.profileId===config.profileId?goal.contribution:null;
+  let billId=previous?.billId||null;
+  if(billId){
+    try{
+      const current=(await firefly(`/bills/${billId}`)).data?.attributes||{};
+      await firefly(`/bills/${billId}`,{method:'PUT',body:JSON.stringify(contributionBillBody(goal,config,billsLib.parseBillRule(current.notes)?.since))});
+    }catch(error){if(error.status!==404)throw error;billId=null}
+  }
+  if(!billId)billId=(await firefly('/bills',{method:'POST',body:JSON.stringify(contributionBillBody(goal,config))})).data?.id;
+  clearProfileCaches();scheduleBillRun();
+  return {mode:'auto',profileId:config.profileId,billId:String(billId),sourceId:config.sourceId,targetId:config.targetId,sourceName:source.name,targetName:target.name,amount:config.amount,day:config.day};
+}
+// Xóa hóa đơn góp tự động (khi chuyển sang góp tay hoặc xóa mục tiêu) hoặc bật/tắt theo trạng thái mục tiêu. Lỗi chỉ ghi nhật ký: mục tiêu vẫn phải thao tác được.
+async function withContributionBill(session,contribution,work){
+  if(contribution?.mode!=='auto'||!contribution.billId)return null;
+  const scope=goalScope(session,contribution.profileId);if(!scope){console.error(`Không tìm thấy hồ sơ ${contribution.profileId} của hóa đơn góp mục tiêu.`);return null}
+  try{return await scope.run(work)}catch(error){if(error.status!==404)console.error(`Hóa đơn góp tự động #${contribution.billId}: ${error.message}`);return null}
+}
+const removeContributionBill=(session,contribution)=>withContributionBill(session,contribution,async()=>{await firefly(`/bills/${contribution.billId}`,{method:'DELETE'});clearProfileCaches()});
+const setContributionBillActive=(session,contribution,active)=>withContributionBill(session,contribution,async()=>{
+  const bill=(await firefly(`/bills/${contribution.billId}`)).data?.attributes||{};if((bill.active!==false)===active)return;
+  await firefly(`/bills/${contribution.billId}`,{method:'PUT',body:JSON.stringify({name:bill.name,amount_min:bill.amount_min,amount_max:bill.amount_max,date:String(bill.date).slice(0,10),repeat_freq:bill.repeat_freq,skip:bill.skip,active,currency_code:'VND',notes:bill.notes})});
+  clearProfileCaches();scheduleBillRun();
+});
+// Tình trạng cấu hình góp tự động của mục tiêu: hóa đơn còn không, tài khoản nhận còn gắn (toàn bộ số dư) không, ngày góp kế tiếp.
+async function contributionStatus(session,goal,links){
+  const config=goal.contribution;if(config?.mode!=='auto')return null;
+  const problems=[],today=todayLocal();
+  const link=links.find(item=>item.profileId===config.profileId&&item.accountId===config.targetId);
+  if(!link||link.missing)problems.push('Tài khoản nhận tiền không còn gắn với mục tiêu: các khoản tự chuyển sẽ không tính vào tiến độ.');
+  else if(link.mode!=='all')problems.push('Tài khoản nhận đang chỉ chia một phần số dư cho mục tiêu: các khoản tự chuyển sẽ không tính đủ. Đổi sang “Toàn bộ số dư” ở phần Sửa.');
+  const bill=await withContributionBill(session,config,async()=>(await firefly(`/bills/${config.billId}`)).data?.attributes||null);
+  if(!bill)problems.push('Hóa đơn tự chuyển tiền đã bị xóa hoặc không đọc được: mục tiêu không còn tự góp. Thiết lập lại ở “Góp tiền”.');
+  else if(bill.active===false&&goal.status==='active')problems.push('Hóa đơn tự chuyển tiền đang bị tắt trong tab Hóa đơn.');
+  return {...config,next:goal.status==='active'?goalsLib.contributionNext(config.day,today):null,problems};
+}
+// Phạm vi (hồ sơ hoặc nhóm) mà phiên được thấy, để thao tác một mục tiêu nằm ngoài hồ sơ đang xem (popup nhắc hạn): run() chạy việc trong ngữ cảnh phạm vi đó và giữ nguyên phiên.
+function goalScope(session,id){
+  const profile=[...visibleProfiles(session),...sharedProfiles(session)].find(item=>item.id===id);
+  if(profile)return {id:profile.id,name:profile.name,group:false,run:work=>requestContext.run({...requestContext.getStore(),profileId:profile.id,token:profile.token,members:null},work)};
+  const group=visibleGroups(session).find(item=>item.id===id);
+  if(group)return {id:group.id,name:group.name,group:true,run:work=>inGroup(group,work)};
+  return null;
+}
+// Mục tiêu đến hạn cần xử lý của MỌI hồ sơ/nhóm người dùng được ghi (chủ: tất cả hồ sơ và nhóm; người khác: hồ sơ của mình): hạn trong `days` ngày tới, đến hạn hôm nay, hoặc đã quá hạn mà chưa xử lý.
+// Số ngày nhìn trước: mặc định 5, tối đa 30, 0 = chỉ đến hạn hôm nay và quá hạn.
+const dueDays=value=>value===null||value===''?5:Math.min(30,Math.max(0,Math.round(Number(value))||0));
+async function goalsDue(session,days){
+  const today=todayLocal(),horizon=goalsLib.addDays(today,days),scopes=[];
+  for(const profile of visibleProfiles(session))scopes.push({id:profile.id,name:profile.name,group:false,run:work=>requestContext.run({...requestContext.getStore(),profileId:profile.id,token:profile.token,members:null},work)});
+  if(session.owner)for(const group of budgetGroupPool(session))scopes.push({id:group.id,name:group.name,group:true,run:work=>inGroup(group,work)});
+  // Các phạm vi đọc song song (mỗi phạm vi tự gọi Firefly); phạm vi không có mục tiêu sắp đến hạn thì bỏ qua, không tải số liệu.
+  const parts=await Promise.all(scopes.filter(scope=>store.goals(scope.id).some(goal=>goal.status==='active'&&goal.targetDate&&goal.targetDate<=horizon)).map(async scope=>{
+    try{
+      const overview=await scope.run(goalsOverviewOwn);
+      return goalsLib.dueSoon(overview.rows,today,days).map(({goal,view,links})=>({id:goal.id,scopeId:scope.id,scopeName:scope.name,scopeGroup:scope.group,name:goal.name,kind:goal.kind,icon:goal.icon,color:goal.color,targetDate:goal.targetDate,daysLeft:view.daysLeft,percent:view.percent,current:view.current,goalAmount:view.goalAmount,remaining:view.remaining,unit:view.unit,status:view.status,statusLabel:view.statusLabel,achieved:view.achieved,
+        links:links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))}));
+    }catch(error){console.error(`Không đọc được mục tiêu đến hạn của ${scope.name}: ${error.message}`);return []}
+  }));
+  const items=parts.flat();
+  return {today,days,items:items.sort((a,b)=>a.targetDate.localeCompare(b.targetDate)||a.name.localeCompare(b.name,'vi'))};
+}
+const goalsCanEdit=session=>groupMembers()?Boolean(session?.owner):!(!session?.owner&&sharedProfiles(session).some(item=>item.id===profileKey()));
+// Đọc mục tiêu của hồ sơ/nhóm đang xem và đánh giá từng mục tiêu. Mỗi lần xem ghi một ảnh chụp tiến độ trong ngày (để vẽ lịch sử và tính đà).
+async function goalsOverviewOwn(){
+  const scopeId=profileKey(),today=todayLocal(),goals=store.goals(scopeId),entries=new Map(),snapshots=new Map();
+  for(const entry of store.goalEntries(scopeId)){if(!entries.has(entry.goalId))entries.set(entry.goalId,[]);entries.get(entry.goalId).push(entry)}
+  for(const row of store.goalSnapshots(scopeId)){if(!snapshots.has(row.goalId))snapshots.set(row.goalId,[]);snapshots.get(row.goalId).push({day:row.day,amount:row.amount})}
+  const live=goals.filter(goal=>goal.status!=='archived'),accounts=live.some(goal=>goal.kind!=='networth'&&goal.links.length)?await goalAccounts():new Map();
+  const health=live.some(goal=>['networth','runway'].includes(goal.kind))?await getHealth().catch(()=>null):null,netWorth=health?.netWorth?.current;
+  const members=groupMembers(),composition=members&&members.some(member=>member.common)&&live.some(goal=>goalsLib.isSaving(goal.kind)&&goal.links.length)?await goalComposition().catch(error=>{console.error(`Không tính được ai góp vào mục tiêu: ${error.message}`);return new Map()}):new Map();
+  const rows=goals.map(goal=>{
+    const resolved=goalsLib.resolveLinks(goal.links,accounts,goal.kind),own=entries.get(goal.id)||[],shots=snapshots.get(goal.id)||[];
+    const fallback=shots.length?shots.at(-1).amount:goal.startValue;
+    // Số tháng sống được theo nhóm tài sản của mục tiêu (tier1/2/3 của trang Sức khỏe); không tính được (chưa có chi phí sinh hoạt, hoặc lỗi đọc) thì giữ số chụp gần nhất.
+    const months=goal.kind==='runway'?health?.runway?.now?.[`${goal.tier||'tier1'}Months`]:null,runwayMonths=Number.isFinite(months)?Math.round(months*100)/100:fallback;
+    const view=goalsLib.evaluate(goal,{entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
+    return {goal,view,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:members&&goalsLib.isSaving(goal.kind)?goalContributions(resolved.rows,own,composition,members):null};
+  });
+  // Không ghi ảnh chụp khi nguồn số liệu của mục tiêu lỗi lần này (giá vàng/ngoại tệ, trang Sức khỏe): số tạm thay thế (giá sổ sách, số chụp cũ) sẽ nằm lại trong lịch sử và làm sai đà, ngày dự kiến đạt, tình trạng.
+  const unreliable=row=>(['networth','runway'].includes(row.goal.kind)&&!health)||(accounts.marketFailed&&row.links.some(link=>!link.missing&&['gold','forex'].includes(link.group)));
+  const record=rows.filter(row=>['active','paused'].includes(row.goal.status)&&(!goalsLib.isSaving(row.goal.kind)||row.goal.links.length)&&!unreliable(row)).map(row=>({goalId:row.goal.id,day:today,amount:row.goal.kind==='runway'?Math.round(row.view.current*100)/100:Math.round(row.view.current)}));
+  try{if(record.length)store.recordGoalSnapshots(record)}catch(error){console.error(`Không ghi được ảnh chụp mục tiêu: ${error.message}`)}
+  return {rows:goalsLib.sortRows(rows),today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
+}
+// Hồ sơ tổng hợp (Cả nhà...): gồm mục tiêu chung của chính nhóm (chủ ghi được) và mục tiêu của từng thành viên, chỉ xem, kèm owner để biết của ai. Sửa mục tiêu của thành viên phải chuyển sang hồ sơ đó.
+async function goalsOverview(){
+  const own=await goalsOverviewOwn(),members=groupMembers();
+  if(!members)return own;
+  const parts=await eachMember(async member=>{
+    try{return {member,result:await goalsOverviewOwn()}}
+    catch(error){console.error(`Không đọc được mục tiêu của ${member.name}: ${error.message}`);return null}
+  });
+  const memberRows=parts.filter(Boolean).flatMap(({member,result})=>result.rows.map(row=>({...row,owner:{id:member.id,label:contributorOf(member)}})));
+  // Nhóm nằm trọn trong nhóm đang xem (vd. "Cả nhà" nằm trong "Tất cả"): mục tiêu chung của nhóm đó cũng hiện ở đây, chỉ xem, ghi rõ tên nhóm.
+  const nestedRows=(await Promise.all(nestedGoalGroups().map(async group=>{
+    try{return (await inGroup(group,goalsOverviewOwn)).rows.map(row=>({...row,owner:{id:group.id,label:group.name,group:true}}))}
+    catch(error){console.error(`Không đọc được mục tiêu của nhóm ${group.name}: ${error.message}`);return []}
+  }))).flat();
+  const rows=goalsLib.sortRows([...own.rows,...memberRows,...nestedRows]);
+  return {rows,today:own.today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
+}
+// Một mục tiêu theo id (trang chi tiết): chỉ tính phạm vi chứa nó (hồ sơ/nhóm đang xem, một thành viên, hoặc một nhóm con), không tính lại mọi phạm vi như danh sách.
+async function goalRowById(goalId){
+  const pick=result=>result.rows.find(row=>row.goal.id===goalId)||null;
+  if(store.goal(profileKey(),goalId))return pick(await goalsOverviewOwn());
+  for(const member of groupMembers()||[])if(store.goal(member.id,goalId)){const row=await inMember(member,async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:member.id,label:contributorOf(member)}}}
+  for(const group of nestedGoalGroups())if(store.goal(group.id,goalId)){const row=await inGroup(group,async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:group.id,label:group.name,group:true}}}
+  return null;
+}
+// Các nhóm khác (người dùng được thấy) có mọi thành viên đều thuộc nhóm đang xem: xem nhóm lớn thì thấy cả mục tiêu của nhóm con. Chỉ có nghĩa khi đang xem một nhóm.
+function nestedGoalGroups(){
+  const members=groupMembers(),session=requestContext.getStore()?.session;if(!members||!session)return [];
+  const ids=new Set(members.map(member=>member.id)),current=profileKey();
+  return visibleGroups(session).filter(group=>group.id!==current&&group.members.length&&group.members.every(member=>ids.has(member.id)));
+}
+// Có mục tiêu đang theo đuổi và có hạn ở hồ sơ đang xem (hoặc ở một thành viên khi xem nhóm) hay không: để khỏi tải số liệu khi không cần.
+const goalsHaveDeadlines=()=>[profileKey(),...(groupMembers()||[]).map(member=>member.id),...nestedGoalGroups().map(group=>group.id)].some(id=>store.goals(id).some(goal=>goal.status==='active'&&goal.targetDate));
+function goalPayload(row,detail=false){
+  const {goal,view}=row,{series,ideal,...light}=view;
+  return {id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
+    view:detail?view:light,...(detail?{entries:[...row.entries].reverse()}:{})};
+}
+// Khả năng tiết kiệm trung bình, chi phí sinh hoạt tháng và tài sản ròng từ trang Sức khỏe (gọi riêng vì trang này có thể tải chậm khi đệm nguội).
+async function goalsCapacity(){
+  const health=await getHealth();
+  const now=health.runway.now||{};
+  return {capacity:goalsLib.savingCapacity(health.flow,health.month),window:health.flow.window,livingCost:health.runway.livingCost,netWorth:health.netWorth.current,runway:{tier1:now.tier1Months??null,tier2:now.tier2Months??null,tier3:now.tier3Months??null,min:health.runway.min,target:health.runway.target}};
+}
+// Kế hoạch tháng này: chia khả năng tiết kiệm (trung bình từ trang Sức khỏe, hoặc số người dùng thử) cho các mục tiêu theo ưu tiên.
+async function goalsPlan(override){
+  const [overview,health]=await Promise.all([goalsOverview(),goalsCapacity().catch(()=>null)]);
+  const base=health&&Number.isFinite(health.capacity)?Math.max(Math.round(health.capacity),0):null,capacity=override!==null?override:base;
+  const plan=goalsLib.allocatePlan(overview.rows.map(row=>({goal:row.goal,view:row.view,owner:row.owner||null})),capacity,overview.today);
+  return {...plan,defaultCapacity:base,window:health?.window??null,custom:override!==null};
+}
+// Người có thể được ghi là người góp: thành viên là một người (hồ sơ chung của gia đình là quỹ, không phải người góp).
+const goalContributors=()=>(groupMembers()||[]).filter(member=>!member.common);
+const goalMeta=()=>({kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,statusLabels:goalsLib.STATUS_LABELS,milestones:goalsLib.MILESTONES,members:goalContributors().map(member=>({id:member.id,label:contributorOf(member)}))});
 async function getUpcoming(days){
   const today=todayLocal(),horizon=Math.min(120,Math.max(1,Math.round(Number(days))||30)),until=new Date(Date.parse(`${today}T00:00:00Z`)+horizon*86400000).toISOString().slice(0,10);
   return cached(`upcoming:${horizon}:${today}`,60_000,async()=>{
-    const [cardsResult,billsResult,insuranceResult,accountsResult,assetsResult]=await Promise.allSettled([
+    const [cardsResult,billsResult,insuranceResult,accountsResult,assetsResult,goalsResult]=await Promise.allSettled([
       getCards(),
       getBills(today.slice(0,7)),
       getInsurance(),
       getAccounts('savings'),
-      groupMembers()?getAccounts('asset'):Promise.resolve([])
+      groupMembers()?getAccounts('asset'):Promise.resolve([]),
+      goalsHaveDeadlines()?goalsOverview():Promise.resolve(null)
     ]);
     const errors=[],pick=(result,label)=>{if(result.status==='fulfilled')return result.value;errors.push(label);console.error(`Lịch sắp tới: không đọc được ${label}: ${result.reason?.message||result.reason}`);return null};
-    const cards=pick(cardsResult,'thẻ tín dụng'),billMonths=pick(billsResult,'hóa đơn'),insurance=pick(insuranceResult,'bảo hiểm'),accounts=pick(accountsResult,'sổ tiết kiệm');
+    const cards=pick(cardsResult,'thẻ tín dụng'),billMonths=pick(billsResult,'hóa đơn'),insurance=pick(insuranceResult,'bảo hiểm'),accounts=pick(accountsResult,'sổ tiết kiệm'),goalRows=pick(goalsResult,'mục tiêu');
+    // Sổ tiết kiệm gắn với mục tiêu có hạn: nhắc cả hạn mục tiêu để biết sổ đáo hạn có kịp không.
+    const savingGoals=new Map();
+    for(const row of goalRows?.rows||[]){
+      if(row.goal.status!=='active'||!row.goal.targetDate||!goalsLib.isSaving(row.goal.kind))continue;
+      for(const link of row.links)if(!link.missing){const list=savingGoals.get(link.key)||[];list.push({name:row.goal.name,targetDate:row.goal.targetDate});savingGoals.set(link.key,list)}
+    }
     // Chỉ lấy hóa đơn của tháng này: Firefly trả "kỳ chưa trả kế tiếp" theo tháng đang xem; các kỳ sau đó tính theo lịch của hóa đơn.
     const billRows=billMonths?billMonths.rows:null;
     // Xem tổng hợp: ghi rõ mỗi mốc thuộc thành viên nào (thẻ lấy theo tài khoản, hợp đồng bảo hiểm theo hồ sơ chứa nó).
@@ -734,7 +993,7 @@ async function getUpcoming(days){
       cards:cards?.cards.map(card=>({...card,profileName:viewing?ownerOf.get(String(card.id))||'':''})),
       bills:billRows,
       insurance:insurance?.contracts.map(contract=>({...contract,profileName:viewing?profileNames.get(contract.profileId)||'':''})),
-      accounts,errors});
+      accounts:accounts?.map(item=>({...item,goals:savingGoals.get(goalsLib.linkKey({profileId:item.profileId||profileKey(),accountId:item.id}))||[]})),goals:goalRows?.rows.map(row=>({id:row.goal.id,name:row.goal.name,status:row.goal.status,achieved:row.view.achieved,targetDate:row.goal.targetDate,percent:row.view.percent,remaining:row.view.remaining,unit:row.view.unit,requiredMonthly:row.view.requiredMonthly,who:viewing?row.owner?.label||'':''})),errors});
   });
 }
 // Nguồn ghi của giao dịch: thao tác của người dùng trên giao diện (có phiên) gắn "nhập tay"; tác vụ nền (hóa đơn tự ghi…) không gắn vì đã có dấu riêng trong ghi chú.
@@ -895,7 +1154,8 @@ async function handleAuth(req,res,url,session){
     if(verdict.locked){failed();console.error(`Firefly đang khóa đăng nhập: ${email} từ ${address}`);throw Object.assign(new Error('Firefly đang tạm khóa đăng nhập cho email này. Thử lại sau khoảng 1 phút.'),{status:429})}
     if(!verdict.ok){failed();console.error(`Đăng nhập sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mật khẩu Firefly không đúng.'),{status:401})}
     // Mật khẩu đúng; chỉ cho vào nếu user Firefly này sở hữu token của ít nhất một hồ sơ (cũng là cách biết có phải chủ không).
-    const mine=(await profileOwners()).filter(item=>item.email===email);
+    const owners=await profileOwners();rememberOwners(owners);
+    const mine=owners.filter(item=>item.email===email);
     if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Finwealth.'),{status:403});
     loginLimiters.address.reset(address);loginLimiters.email.reset(email);
     const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
@@ -910,7 +1170,7 @@ async function handleAuth(req,res,url,session){
 function profileOwners(){
   return Promise.all(profiles.map(async profile=>{
     try{const user=(await fireflyWithToken('/about/user',profile.token)).data.attributes;return {id:profile.id,email:String(user.email||'').trim().toLowerCase(),owner:user.role==='owner'}}
-    catch(error){console.error(`Không xác định được chủ của hồ sơ ${profile.name}: ${error.message}`);return {id:profile.id,email:'',owner:false}}
+    catch(error){console.error(`Không xác định được chủ của hồ sơ ${profile.name}: ${error.message}`);return {id:profile.id,email:'',owner:false,failed:true}}
   }));
 }
 // ---- Thành phần theo thành viên của hồ sơ tổng hợp: tài sản riêng của từng người và phần mỗi người đã góp vào tài sản chung
@@ -1149,13 +1409,20 @@ async function groupCategoryList(){
 }
 async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
+  // Mục tiêu của hồ sơ/nhóm khác (?scope=<id>: popup nhắc hạn hiện ở mọi hồ sơ): chạy lại cả yêu cầu trong ngữ cảnh phạm vi đích TRƯỚC mọi kiểm tra quyền ghi bên dưới,
+  // để các kiểm tra đó xét phạm vi đích chứ không phải hồ sơ đang xem (vd. đang xem hồ sơ chỉ-xem của thành viên khác mà bấm Hoàn thành mục tiêu của chính mình).
+  const goalScopeId=/^\/api\/goals(\/|$)/.test(url.pathname)?url.searchParams.get('scope'):null;
+  if(goalScopeId&&goalScopeId!==profileKey()){
+    const target=goalScope(session,goalScopeId);if(!target)throw notFound('Không tìm thấy hồ sơ hoặc nhóm.');
+    return target.run(()=>handleApi(req,res,url));
+  }
   // Mục dùng chung cả hộ (nhóm hạng mục chung, quản lý kết nối Firefly) chỉ dành cho chủ. Bảo hiểm: thành viên chỉ được xem (danh sách và dự báo) hợp đồng của hồ sơ/nhóm đang xem; mọi thao tác ghi và ?all=1 chỉ dành cho chủ.
   const insuranceRead=req.method==='GET'&&((url.pathname==='/api/insurance'&&url.searchParams.get('all')!=='1')||/^\/api\/insurance\/contracts\/\d+\/projection$/.test(url.pathname));
   if(!session.owner&&((!insuranceRead&&/^\/api\/insurance(\/|$)/.test(url.pathname))||(req.method!=='GET'&&/^\/api\/social-insurance(\/|$)/.test(url.pathname))||/^\/api\/(category-groups|profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|goals(\/\d+(\/entries(\/\d+)?|\/contribution)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   if(req.method==='POST'&&url.pathname==='/api/refresh'){clearProfileCaches();return json(res,200,{data:{refreshed:true}})}
   // Ngân sách chung của nhóm: thiết lập ở Cài đặt (chủ), xem ở Báo cáo. Nhóm chọn bằng ?group=<id>; không có thì dùng nhóm đang xem.
@@ -1210,6 +1477,123 @@ async function handleApi(req, res, url) {
       if(scopes.length)out.push({groupId:group.id,groupName:group.name,month,items:scopes.map(item=>{const next=budgetLib.after(item,amount,isBig?{current:false,day:1,days:1}:context);return {name:item.name,limit:item.limit,spentBefore:item.spent,spentAfter:next.spent,percentAfter:next.percent,remainingAfter:next.remaining,levelBefore:item.level,levelAfter:next.level}})});
     }
     return json(res,200,{data:out});
+  }
+  // Mục tiêu tài chính: mỗi hồ sơ/nhóm có danh sách riêng. Ở hồ sơ tổng hợp chỉ chủ được ghi (giống ngân sách chung), thành viên chỉ xem.
+  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan)|\/(\d+)(\/entries|\/contribution)?(?:\/(\d+))?)?$/);
+  if(goalRoute){
+    // (?scope=<id> đã được chuyển sang phạm vi đích ở đầu handleApi.)
+    const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
+    if(req.method!=='GET'&&!canEdit)throw Object.assign(new Error(groupMembers()?OWNER_ONLY:'Hồ sơ này chỉ để xem.'),{status:403});
+    if(entryIdText&&!entriesPart)throw notFound('Không tìm thấy.');
+    if(contributionPart&&req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
+    const goalId=idText?Number(idText):null,findGoal=()=>{
+      const goal=goalId?store.goal(scopeId,goalId):null;
+      if(!goal){
+        if(goalId&&([...(groupMembers()||[]),...nestedGoalGroups()]).some(item=>store.goal(item.id,goalId)))throw Object.assign(new Error('Mục tiêu này thuộc hồ sơ hoặc nhóm khác. Chuyển sang hồ sơ hoặc nhóm đó để sửa.'),{status:403});
+        throw notFound('Không tìm thấy mục tiêu.');
+      }
+      return goal;
+    };
+    if(contributionPart){
+      const goal=findGoal();
+      if(!goalsLib.isSaving(goal.kind))throw badRequest('Chỉ mục tiêu tiết kiệm và cho vay mới góp tiền.');
+      if(['done','archived'].includes(goal.status))throw badRequest('Mở lại mục tiêu trước khi đổi cách góp.');
+      const config=goalsLib.cleanContribution(await readJsonBody(req));
+      if(config.mode==='manual'){
+        await removeContributionBill(session,goal.contribution);store.setGoalContribution(scopeId,goalId,null);
+        dropDataCache('upcoming:');return json(res,200,{data:{mode:'manual'}});
+      }
+      // Chỉ tài khoản đã gắn với mục tiêu (toàn bộ số dư) mới làm tiến độ tăng theo các khoản tự chuyển.
+      const link=goal.links.find(item=>item.profileId===config.profileId&&item.accountId===config.targetId);
+      if(!link)throw badRequest('Tài khoản nhận tiền phải là một tài khoản đã gắn với mục tiêu. Sửa mục tiêu để gắn trước.');
+      if(link.mode!=='all')throw badRequest('Tài khoản nhận đang chỉ chia một phần số dư cho mục tiêu. Đổi sang “Toàn bộ số dư” ở phần Sửa để các khoản tự chuyển được tính đủ.');
+      if(!groupMembers()&&config.profileId!==profileKey())throw badRequest('Tài khoản không thuộc hồ sơ này.');
+      const target=goalScope(session,config.profileId);if(!target)throw notFound('Không tìm thấy hồ sơ của tài khoản.');
+      const saved=await target.run(()=>saveContributionBill(goal,config));
+      if(goal.contribution?.mode==='auto'&&goal.contribution.profileId!==config.profileId)await removeContributionBill(session,goal.contribution);
+      store.setGoalContribution(scopeId,goalId,saved);dropDataCache('upcoming:');
+      return json(res,200,{data:{...saved,next:goalsLib.contributionNext(saved.day,today)}});
+    }
+    if(req.method==='GET'&&special==='capacity')return json(res,200,{data:await goalsCapacity()});
+    if(req.method==='GET'&&special==='due')return json(res,200,{data:await goalsDue(session,dueDays(url.searchParams.get('days')))});
+    if(req.method==='GET'&&special==='plan'){
+      const raw=url.searchParams.get('capacity'),override=raw===null||raw===''?null:Math.max(0,Math.round(Number(raw)));
+      if(override!==null&&(!Number.isFinite(override)||override>1e11))throw badRequest('Số tiền dành mỗi tháng không hợp lệ.');
+      return json(res,200,{data:await goalsPlan(override)});
+    }
+    if(req.method==='GET'&&special==='options'){
+      const exclude=Number(url.searchParams.get('exclude'))||null,overview=await goalsOverview(),accounts=await goalAccounts();
+      const allocated=goalsLib.allocatedByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),exclude);
+      const pick=type=>[...accounts.entries()].filter(([,item])=>item.type===type&&item.active&&!(type==='asset'&&(item.card||item.group==='provision'))).map(([key,item])=>({key,profileId:item.profileId,accountId:item.id,name:item.name,balance:item.balance,group:item.group,profileLabel:item.profileLabel,allocated:allocated.get(key)||0,market:Boolean(item.market),maturityDate:item.saving?.maturityDate||null}))
+        .sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name,'vi'));
+      return json(res,200,{data:{assets:pick('asset'),liabilities:pick('liability').filter(item=>item.balance<0),meta:{kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,presets:goalsLib.PRESETS,colors:goalsLib.COLORS,icons:goalsLib.ICONS}}});
+    }
+    if(req.method==='GET'&&!goalId){
+      const overview=await goalsOverview();
+      return json(res,200,{data:{today,canEdit,goals:overview.rows.map(row=>goalPayload(row)),summary:goalsLib.summarize(overview.rows.map(row=>({goal:row.goal,view:row.view}))),allocation:overview.allocation,meta:goalMeta()}});
+    }
+    if(req.method==='GET'&&goalId&&!entriesPart){
+      const row=await goalRowById(goalId);if(!row)throw notFound('Không tìm thấy mục tiêu.');
+      const contribution=row.owner?null:await contributionStatus(session,row.goal,row.links);
+      return json(res,200,{data:{...goalPayload(row,true),contribution:contribution||(row.goal.contribution?.mode==='auto'?{...row.goal.contribution,problems:[]}:null),canEdit,today,meta:goalMeta()}});
+    }
+    if(req.method==='POST'&&!goalId){
+      const input=await readJsonBody(req);
+      if(store.goals(scopeId).length>=MAX_GOALS)throw badRequest(`Tối đa ${MAX_GOALS} mục tiêu cho mỗi hồ sơ.`);
+      const data=goalsLib.clean({...input,startValue:0},{today});
+      if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
+      const accounts=data.links.length?await goalAccounts():new Map();goalCheckLinks(data.kind,data.links,accounts);
+      const initial=goalsLib.isSaving(data.kind)?Math.max(0,Math.round(Number(input.initialAmount)||0)):0;
+      if(initial>1e13)throw badRequest('Số tiền đã có không hợp lệ.');
+      let startValue;
+      if(goalsLib.isSaving(data.kind))startValue=initial+goalsLib.resolveLinks(data.links,accounts,'save').total;
+      else if(data.kind==='debt'){if(!data.links.length)throw badRequest('Chọn ít nhất một khoản nợ để theo dõi.');startValue=goalsLib.resolveLinks(data.links,accounts,'debt').total}
+      else if(data.kind==='runway'){
+        const months=(await getHealth()).runway.now?.[`${data.tier}Months`];
+        if(!Number.isFinite(months))throw badRequest('Chưa tính được số tháng sống được vì chưa có chi phí sinh hoạt trong các tháng gần đây.');
+        startValue=Math.round(months*100)/100;
+      }
+      else startValue=Math.round((await getHealth()).netWorth.current);
+      // Tiết kiệm có lạm phát: so với số tiền cần khi tới hạn (đã nhân lạm phát), cùng cách tính tiến độ.
+      const monthsText=value=>`${(Math.round(value*10)/10).toLocaleString('vi-VN')} tháng`,goalTarget=goalsLib.inflatedTarget(data);
+      if(data.kind==='debt'?!(startValue>data.target):!(startValue<goalTarget))throw badRequest(data.kind==='debt'?`Dư nợ hiện tại (${goalMoney(startValue)}) chưa lớn hơn mức cần đạt (${goalMoney(data.target)}).`:data.kind==='runway'?`Số tháng sống được hiện tại (${monthsText(startValue)}) đã đạt hoặc vượt mục tiêu (${monthsText(data.target)}).`:`Số đang có (${goalMoney(startValue)}) đã đạt hoặc vượt mục tiêu (${goalMoney(goalTarget)}${goalTarget>data.target?' khi tới hạn, đã tính lạm phát':''}).`);
+      const id=store.saveGoal(scopeId,null,{...data,startValue,completedAt:null});
+      if(initial>0)store.addGoalEntry(id,{date:data.startDate,amount:initial,note:'Số đã có khi tạo mục tiêu'});
+      dropDataCache('upcoming:');return json(res,201,{data:{id}});
+    }
+    if(req.method==='PUT'&&goalId&&!entriesPart){
+      const existing=findGoal(),input=await readJsonBody(req);
+      let data=goalsLib.clean(input,{existing,today});
+      if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
+      if(data.kind==='debt'&&!data.links.length)throw badRequest('Chọn ít nhất một khoản nợ để theo dõi.');
+      // Chỉ kiểm tài khoản MỚI gắn (xem linkChanges); mốc lúc bắt đầu đi theo khi đổi khoản nợ theo dõi hoặc nhóm tài sản, nếu người dùng không tự sửa mốc (rebasedStart).
+      const {added,removed}=goalsLib.linkChanges(existing.links,data.links);
+      const accounts=added.length||(data.kind==='debt'&&removed.length)?await goalAccounts():new Map();
+      if(added.length)goalCheckLinks(data.kind,added,accounts);
+      const startKept=input.startValue===undefined||input.startValue===null||input.startValue===''||Number(input.startValue)===existing.startValue;
+      const runwayNow=startKept&&data.kind==='runway'&&data.tier!==(existing.tier||'tier1')?(await getHealth()).runway.now||null:null;
+      const startValue=goalsLib.rebasedStart({existing,data,startKept,added,removed,accounts,runwayNow});
+      if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue},{existing,today});
+      store.saveGoal(scopeId,goalId,{...data,completedAt:data.status==='done'?(existing.status==='done'&&existing.completedAt?existing.completedAt:today):null});
+      if(existing.contribution?.mode==='auto'&&data.status!==existing.status)await setContributionBillActive(session,existing.contribution,data.status==='active');
+      dropDataCache('upcoming:');return json(res,200,{data:{id:goalId}});
+    }
+    if(req.method==='DELETE'&&goalId&&!entriesPart){const goal=findGoal();await removeContributionBill(session,goal.contribution);store.deleteGoal(scopeId,goalId);dropDataCache('upcoming:');return json(res,200,{data:{ok:true}})}
+    if(req.method==='POST'&&goalId&&entriesPart&&!entryIdText){
+      const goal=findGoal();
+      if(!goalsLib.isSaving(goal.kind))throw badRequest('Chỉ mục tiêu tiết kiệm và cho vay mới ghi khoản góp tay. Mục tiêu trả nợ, tài sản ròng và số tháng sống được tự tính.');
+      if(['done','archived'].includes(goal.status))throw badRequest('Mở lại mục tiêu trước khi ghi thêm khoản góp.');
+      const manual=store.goalEntries(scopeId).filter(item=>item.goalId===goalId).reduce((total,item)=>total+item.amount,0);
+      const entry=goalsLib.cleanEntry(await readJsonBody(req),{today,manualTotal:manual,contributors:groupMembers()?goalContributors().map(member=>member.id):null});
+      const id=store.addGoalEntry(goalId,entry);dropDataCache('upcoming:');
+      return json(res,201,{data:{id}});
+    }
+    if(req.method==='DELETE'&&goalId&&entriesPart&&entryIdText){
+      findGoal();const all=store.goalEntries(scopeId).filter(item=>item.goalId===goalId),entry=all.find(item=>item.id===Number(entryIdText));if(!entry)throw notFound('Không tìm thấy khoản góp.');
+      if(all.reduce((total,item)=>total+item.amount,0)-entry.amount<0)throw badRequest('Xóa khoản này sẽ làm số đã góp bị âm. Hãy xóa các khoản rút liên quan trước.');
+      store.deleteGoalEntry(goalId,entry.id);dropDataCache('upcoming:');return json(res,200,{data:{ok:true}});
+    }
+    throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
   }
   if(req.method==='GET'&&url.pathname==='/api/profile-groups')return json(res,200,{data:await profileGroupSettings()});
   if(req.method==='POST'&&url.pathname==='/api/profile-groups'){const group=groupFromInput(await readJsonBody(req),null);groups.push(group);saveProfiles();clearAllProfileCaches();return json(res,201,{data:{id:group.id}})}
@@ -1867,7 +2251,7 @@ function foreignRequestReason(req){
 }
 // Chỉ phục vụ các file giao diện; mã nguồn server và file cấu hình trong cùng thư mục không bao giờ được tải về.
 // Giao diện: có ETag (trình duyệt hỏi lại và nhận 304 nếu không đổi) và nén gzip; thư viện bên thứ ba đã ghim phiên bản nên cache vĩnh viễn.
-const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
+const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
 // Bản cài lên màn hình chính iPhone: Safari lấy manifest và icon không kèm cookie nên phải tải được cả khi chưa đăng nhập (chỉ là logo, không có dữ liệu).
 const PUBLIC_FILES=new Set(['manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png']);
 const staticCache=new Map();
@@ -1894,7 +2278,7 @@ function denyAnonymous(req,res,url){
   if(['GET','HEAD'].includes(req.method)&&(url.pathname==='/'||url.pathname==='/index.html'))return serveLogin(res);
   return json(res,401,{message:'Cần đăng nhập.',code:'unauthenticated'});
 }
-http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/advisor/'))await handleAdvisor(req,res,url,session);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
+http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session,memo:new Map()},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/advisor/'))await handleAdvisor(req,res,url,session);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
   console.log(`Wallet UI listening on :${port}`);
   purgeAdvisorHistory();setInterval(purgeAdvisorHistory,6*3600_000).unref();
   setTimeout(snapshotProfiles,30_000);setInterval(snapshotProfiles,3*3600_000);

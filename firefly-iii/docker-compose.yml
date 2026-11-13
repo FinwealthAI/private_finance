@@ -76,6 +76,37 @@ services:
     depends_on:
       - app
 
+  # Máy chủ MCP cho nền tảng chat (xem WalletUIClone/MCP.md). Không giữ token Firefly: gọi API của wallet-ui bằng phiên riêng của từng kết nối,
+  # nên mọi phân quyền vẫn do wallet-ui quyết. Chung tệp SQLite với wallet-ui để lưu kết nối/token (bảng mcp_*).
+  # Cùng quy tắc mạng với wallet-ui: chỉ máy này + tailnet. Đưa ra internet (claude.ai, ChatGPT) là quyết định riêng: xem MCP.md trước khi mở.
+  wallet-mcp:
+    build:
+      context: ../WalletUIClone
+    container_name: wallet_mcp
+    restart: unless-stopped
+    command: ["node", "mcp-server.js"]
+    environment:
+      PORT: "8090"
+      MCP_BIND: 0.0.0.0
+      WALLET_UI_URL: http://wallet-ui:8080
+      WALLET_DB_FILE: /data/db/wallet-ui.db
+      ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+      # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): MCP_PUBLIC_URL: https://tinphan-laptop.tail2a402b.ts.net
+    volumes:
+      - ./import/db:/data/db
+    networks:
+      - firefly_iii
+    ports:
+      - "127.0.0.1:8082:8090"
+      - "100.96.232.127:8082:8090"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      - wallet-ui
+
 volumes:
    firefly_iii_upload:
    firefly_iii_db:

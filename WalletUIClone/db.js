@@ -8,6 +8,7 @@ const {DatabaseSync}=require('node:sqlite');
 const GLOBAL_SCOPE='*';
 const SNAPSHOT_FIELDS=['net_worth','living_cost','cash','savings','gold','forex','cash_months','invest_months','investments','others','tier1','tier2','tier3','tier1_months','tier2_months','tier3_months'];
 
+const goalRow=row=>{let links=[];try{links=JSON.parse(row.links||'[]')}catch{}return {id:row.id,scopeId:row.scope_id,kind:row.kind,name:row.name,target:Number(row.target),startValue:Number(row.start_value),startDate:row.start_date,targetDate:row.target_date||null,monthlyPlan:row.monthly_plan===null?null:Number(row.monthly_plan),annualRate:row.annual_rate===null?null:Number(row.annual_rate),tier:row.tier||null,contribution:(()=>{try{return row.contribution?JSON.parse(row.contribution):null}catch{return null}})(),inflation:row.inflation===null||row.inflation===undefined?null:Number(row.inflation),priceDate:row.price_date||null,priority:Number(row.priority),icon:row.icon,color:row.color,note:row.note||'',links,status:row.status,completedAt:row.completed_at||null,createdAt:row.created_at,updatedAt:row.updated_at}};
 function openDatabase(file){
   fs.mkdirSync(path.dirname(file),{recursive:true});
   const db=new DatabaseSync(file);
@@ -34,6 +35,22 @@ function openDatabase(file){
     CREATE TABLE IF NOT EXISTS group_budgets(
       group_id TEXT NOT NULL, scope TEXT NOT NULL, amount INTEGER NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(group_id,scope)
+    );
+    -- Mục tiêu tài chính của một hồ sơ hoặc nhóm (scope_id = id hồ sơ/nhóm đang xem). links: tài khoản gắn với mục tiêu (JSON). start_value: số đang có (hoặc dư nợ) lúc bắt đầu, làm mốc cho đường kế hoạch.
+    CREATE TABLE IF NOT EXISTS goals(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, scope_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, target REAL NOT NULL, start_value REAL NOT NULL DEFAULT 0,
+      start_date TEXT NOT NULL, target_date TEXT, monthly_plan REAL, annual_rate REAL, priority INTEGER NOT NULL DEFAULT 2, icon TEXT, color TEXT, note TEXT,
+      links TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'active', completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS goals_scope ON goals(scope_id);
+    -- Khoản góp ghi tay vào mục tiêu (số dương là góp, số âm là rút); đây là phân bổ trên sổ, không phải giao dịch Firefly.
+    CREATE TABLE IF NOT EXISTS goal_entries(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, entry_date TEXT NOT NULL, amount REAL NOT NULL, note TEXT, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS goal_entries_goal ON goal_entries(goal_id);
+    -- Tiến độ chụp mỗi ngày có mở xem, để vẽ lịch sử và tính đà cho mục tiêu lấy số từ tài khoản.
+    CREATE TABLE IF NOT EXISTS goal_snapshots(
+      goal_id INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, PRIMARY KEY(goal_id,day)
     );
     -- Nhóm thu hồi do người dùng chọn thay cho phân nhóm tự động theo tuổi nợ, có hiệu lực từ ngày since; không có dòng nghĩa là tự động.
     CREATE TABLE IF NOT EXISTS debt_overrides(
@@ -131,6 +148,10 @@ function openDatabase(file){
   // Quyền lợi có hạn mức theo năm: limit_type (year, visit, day, event, pool) và pool_id (hạn mức chung mà quyền lợi này nằm trong).
   const benefitColumns=new Set(db.prepare('PRAGMA table_info(insurance_benefits)').all().map(column=>column.name));
   for(const field of ['limit_type TEXT','pool_id INTEGER'])if(!benefitColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE insurance_benefits ADD COLUMN ${field}`);
+  // Mục tiêu: nhóm tài sản tính số tháng sống được (tier), lạm phát giá %/năm và ngày làm mốc giá (số tiền mục tiêu tính theo giá ngày đó); khoản góp ghi tay có người góp (id thành viên của nhóm).
+  const goalColumns=new Set(db.prepare('PRAGMA table_info(goals)').all().map(column=>column.name));
+  for(const field of ['tier TEXT','inflation REAL','price_date TEXT','contribution TEXT'])if(!goalColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE goals ADD COLUMN ${field}`);
+  if(!db.prepare('PRAGMA table_info(goal_entries)').all().some(column=>column.name==='contributor'))db.exec('ALTER TABLE goal_entries ADD COLUMN contributor TEXT');
   const columns=new Set(db.prepare('PRAGMA table_info(health_snapshots)').all().map(column=>column.name));
   for(const field of SNAPSHOT_FIELDS)if(!columns.has(field))db.exec(`ALTER TABLE health_snapshots ADD COLUMN ${field} REAL`);
   const upsertPrice=db.prepare('INSERT INTO market_prices(day,kind,code,value,source) VALUES(?,?,?,?,?) ON CONFLICT(day,kind,code) DO UPDATE SET value=excluded.value,source=excluded.source');
@@ -171,6 +192,24 @@ function openDatabase(file){
   const selectBenefits=db.prepare('SELECT * FROM insurance_benefits ORDER BY contract_id,sort,id'),selectBenefit=db.prepare('SELECT * FROM insurance_benefits WHERE id=?');
   const upsertInsuranceLink=db.prepare('INSERT INTO insurance_links(contract_id,profile_id,txn_id,kind,created_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,txn_id) DO UPDATE SET contract_id=excluded.contract_id,kind=excluded.kind');
   const selectAuthSession=db.prepare('SELECT * FROM auth_sessions WHERE token_hash=?');
+  // Mục tiêu: câu lệnh chuẩn bị một lần (mỗi lần xem mục tiêu đọc và ghi ảnh chụp cho mọi hồ sơ/nhóm liên quan).
+  const GOAL_FIELDS='kind,name,target,start_value,start_date,target_date,monthly_plan,annual_rate,priority,icon,color,note,links,status,completed_at,tier,inflation,price_date';
+  const goalSql={
+    list:db.prepare('SELECT * FROM goals WHERE scope_id=? ORDER BY id'),
+    one:db.prepare('SELECT * FROM goals WHERE scope_id=? AND id=?'),
+    update:db.prepare(`UPDATE goals SET ${GOAL_FIELDS.split(',').map(field=>`${field}=?`).join(',')},updated_at=? WHERE id=? AND scope_id=?`),
+    insert:db.prepare(`INSERT INTO goals(${GOAL_FIELDS},scope_id,created_at,updated_at) VALUES(${Array(GOAL_FIELDS.split(',').length+3).fill('?').join(',')})`),
+    contribution:db.prepare('UPDATE goals SET contribution=?,updated_at=? WHERE id=? AND scope_id=?'),
+    exists:db.prepare('SELECT 1 FROM goals WHERE id=? AND scope_id=?'),
+    deleteEntries:db.prepare('DELETE FROM goal_entries WHERE goal_id=?'),
+    deleteSnapshots:db.prepare('DELETE FROM goal_snapshots WHERE goal_id=?'),
+    delete:db.prepare('DELETE FROM goals WHERE id=? AND scope_id=?'),
+    entries:db.prepare('SELECT e.* FROM goal_entries e JOIN goals g ON g.id=e.goal_id WHERE g.scope_id=? ORDER BY e.entry_date,e.id'),
+    addEntry:db.prepare('INSERT INTO goal_entries(goal_id,entry_date,amount,note,contributor,created_at) VALUES(?,?,?,?,?,?)'),
+    deleteEntry:db.prepare('DELETE FROM goal_entries WHERE goal_id=? AND id=?'),
+    snapshots:db.prepare('SELECT s.goal_id,s.day,s.amount FROM goal_snapshots s JOIN goals g ON g.id=s.goal_id WHERE g.scope_id=? ORDER BY s.day'),
+    upsertSnapshot:db.prepare('INSERT INTO goal_snapshots(goal_id,day,amount) VALUES(?,?,?) ON CONFLICT(goal_id,day) DO UPDATE SET amount=excluded.amount')
+  };
   const upsertSocialPerson=db.prepare('INSERT INTO social_people(profile_id,birth,sex,updated_at) VALUES(?,?,?,?) ON CONFLICT(profile_id) DO UPDATE SET birth=excluded.birth,sex=excluded.sex,updated_at=excluded.updated_at');
   const upsertSocialSalary=db.prepare('INSERT INTO social_salaries(profile_id,from_month,salary,note,created_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,from_month) DO UPDATE SET salary=excluded.salary,note=excluded.note');
   const number=value=>Number.isFinite(value)?value:null;
@@ -281,6 +320,22 @@ function openDatabase(file){
     socialSalaries(profileId){return db.prepare('SELECT id,from_month,salary,note FROM social_salaries WHERE profile_id=? ORDER BY from_month').all(profileId).map(row=>({id:row.id,fromMonth:row.from_month,salary:Number(row.salary),note:row.note||''}))},
     saveSocialSalary(profileId,{fromMonth,salary,note}){upsertSocialSalary.run(profileId,fromMonth,salary,note||'',new Date().toISOString())},
     deleteSocialSalary(profileId,id){return Number(db.prepare('DELETE FROM social_salaries WHERE profile_id=? AND id=?').run(profileId,id).changes)},
+    // ---- Mục tiêu tài chính ----
+    goals(scopeId){return goalSql.list.all(scopeId).map(goalRow)},
+    goal(scopeId,id){const row=goalSql.one.get(scopeId,id);return row?goalRow(row):null},
+    saveGoal(scopeId,id,data){
+      const now=new Date().toISOString(),values=[data.kind,data.name,data.target,data.startValue,data.startDate,data.targetDate,data.monthlyPlan,data.annualRate,data.priority,data.icon,data.color,data.note,JSON.stringify(data.links||[]),data.status,data.completedAt||null,data.tier||null,data.inflation||null,data.priceDate||null];
+      if(id){goalSql.update.run(...values,now,id,scopeId);return id}
+      return Number(goalSql.insert.run(...values,scopeId,now,now).lastInsertRowid);
+    },
+    // Cách góp tự động hằng tháng của mục tiêu (JSON: hồ sơ, hóa đơn Firefly, tài khoản nguồn/đích, số tiền, ngày); null = góp tay.
+    setGoalContribution(scopeId,id,contribution){return Number(goalSql.contribution.run(contribution?JSON.stringify(contribution):null,new Date().toISOString(),id,scopeId).changes)},
+    deleteGoal(scopeId,id){let removed=0;transaction(()=>{if(!goalSql.exists.get(id,scopeId))return;goalSql.deleteEntries.run(id);goalSql.deleteSnapshots.run(id);removed=Number(goalSql.delete.run(id,scopeId).changes)});return removed},
+    goalEntries(scopeId){return goalSql.entries.all(scopeId).map(row=>({id:row.id,goalId:row.goal_id,date:row.entry_date,amount:Number(row.amount),note:row.note||'',contributor:row.contributor||''}))},
+    addGoalEntry(goalId,{date,amount,note,contributor}){return Number(goalSql.addEntry.run(goalId,date,amount,note||'',contributor||null,new Date().toISOString()).lastInsertRowid)},
+    deleteGoalEntry(goalId,entryId){return Number(goalSql.deleteEntry.run(goalId,entryId).changes)},
+    goalSnapshots(scopeId){return goalSql.snapshots.all(scopeId).map(row=>({goalId:row.goal_id,day:row.day,amount:Number(row.amount)}))},
+    recordGoalSnapshots(rows){transaction(()=>{for(const row of rows)goalSql.upsertSnapshot.run(row.goalId,row.day,row.amount)})},
     close(){db.close()}
   };
 }

@@ -21,6 +21,7 @@
     <!-- Thư viện đã ghim phiên bản và phục vụ từ chính máy chủ (cache vĩnh viễn); defer để không chặn hiển thị, vẫn chạy đúng thứ tự trước script.js -->
     <script defer src="vendor/lucide-1.64.0.min.js"></script>
     <script defer src="vendor/chart-4.6.1.umd.min.js"></script>
+    <script defer src="goals.js"></script>
     <script defer src="script.js"></script>
 </head>
 <body>
@@ -87,6 +88,11 @@
                     <a class="menu-item" id="nav-bills" data-page="bills" href="#">
                         <i data-lucide="receipt-text"></i>
                         <span class="menu-label">Hóa đơn định kỳ</span>
+                    </a>
+
+                    <a class="menu-item" id="nav-goals" data-page="goals" href="#goals">
+                        <i data-lucide="target"></i>
+                        <span class="menu-label">Mục tiêu</span>
                     </a>
 
                     <a class="menu-item" id="nav-advisor" data-page="advisor" href="#advisor">
@@ -182,6 +188,7 @@
 
                     <!-- Sắp tới: thẻ tín dụng, hóa đơn định kỳ, phí bảo hiểm, sổ tiết kiệm đáo hạn -->
                     <section class="home-upcoming dash-card" id="homeUpcoming" hidden></section>
+                    <section class="home-goals dash-card" id="homeGoals" hidden></section>
 
                     <!-- Sức khỏe tài chính: các chỉ số chính; bấm một thẻ để mở báo cáo chi tiết -->
                     <section class="home-health">
@@ -704,7 +711,7 @@
                         <table class="txn-table" id="txnTable">
                             <thead>
                                 <tr>
-                                    <th>Ngày</th><th>Hạng mục</th><th class="num-col">Tổng tiền</th><th>Tài khoản</th><th>Diễn giải</th><th style="text-align:center; width:150px;">Thao tác</th>
+                                    <th>Ngày</th><th>Hạng mục</th><th class="num-col">Tổng tiền</th><th>Tài khoản</th><th>Diễn giải</th><th style="text-align:center; width:128px;">Thao tác</th>
                                 </tr>
                             </thead>
                             <tbody id="txnTableBody" data-api-content>
@@ -745,6 +752,19 @@
                         </div>
                         <div class="bill-list" id="billList" data-api-content><div class="api-empty">Đang tải dữ liệu...</div></div>
                     </div>
+                </section>
+
+                <!-- ======= GOALS PAGE: mục tiêu tiết kiệm / trả nợ / tài sản ròng, theo dõi tiến độ và số cần góp mỗi tháng ======= -->
+                <section class="page" id="page-goals">
+                    <div class="page-header">
+                        <h1>Mục tiêu</h1>
+                        <div class="page-actions">
+                            <button type="button" class="icon-action-btn" id="refreshGoals" title="Làm mới" aria-label="Làm mới danh sách mục tiêu"><i data-lucide="refresh-cw"></i></button>
+                            <button class="primary-action-btn" id="openAddGoal"><i data-lucide="plus"></i> Thêm mục tiêu</button>
+                        </div>
+                    </div>
+                    <div class="goals-page" id="goalsContent" data-api-content><div class="api-empty">Đang tải dữ liệu...</div></div>
+                    <div class="goals-page goal-detail" id="goalDetail" hidden></div>
                 </section>
 
                 <!-- ======= ADVISOR PAGE: hỏi đáp và tư vấn bằng AI, chỉ đọc số liệu mà tài khoản đang đăng nhập được xem ======= -->
@@ -1255,6 +1275,106 @@
                     <div class="modal-footer"><button class="btn-cancel" id="cancelInvestCash">Hủy</button><button class="btn-save" id="confirmInvestCash"><i data-lucide="check"></i> Xác nhận</button></div>
                 </div>
             </div>
+            <div class="modal-overlay" id="goalModal">
+                <div class="modal-box goal-modal-box">
+                    <div class="modal-header"><h3 id="goalModalTitle">Thêm mục tiêu</h3><button class="modal-close" id="closeGoalModal" aria-label="Đóng"><i data-lucide="x"></i></button></div>
+                    <div class="modal-body">
+                        <div class="form-row" id="goalPresetRow"><label>Chọn nhanh một mẫu</label><div class="goal-presets" id="goalPresets"></div></div>
+                        <div class="form-row ins-grid">
+                            <div><label for="goalKind">Loại mục tiêu</label><select class="form-select" id="goalKind"></select></div>
+                            <div><label for="goalPriority">Mức ưu tiên</label><select class="form-select" id="goalPriority"><option value="1">Cao</option><option value="2" selected>Vừa</option><option value="3">Thấp</option></select></div>
+                        </div>
+                        <span class="form-hint goal-kind-hint" id="goalKindHint"></span>
+                        <div class="form-row"><label for="goalName">Tên mục tiêu</label><input type="text" class="form-input" id="goalName" maxlength="80" placeholder="Ví dụ: Mua xe, Quỹ khẩn cấp" autocomplete="off"></div>
+                        <div class="form-row ins-grid">
+                            <div><label for="goalTarget" id="goalTargetLabel">Số tiền mục tiêu (đ)</label><input type="number" class="form-input" id="goalTarget" min="0" step="1" inputmode="numeric" placeholder="0"><span class="form-hint" id="goalTargetHint"></span></div>
+                            <div id="goalInitialBox"><label for="goalInitial">Số đã có sẵn (đ)</label><input type="number" class="form-input" id="goalInitial" min="0" step="1" inputmode="numeric" placeholder="0"><span class="form-hint">Tiền đã dành cho mục tiêu này, chưa nằm trong tài khoản gắn bên dưới.</span></div>
+                        </div>
+                        <div class="form-row" id="goalTierBox" hidden><label for="goalTier">Tính số tháng theo nhóm tài sản</label><select class="form-select" id="goalTier"></select><span class="form-hint">Giống ba nhóm ở trang Sức khỏe › Số tháng sống được. Số tháng = giá trị nhóm tài sản ÷ chi phí sinh hoạt trung bình mỗi tháng.</span></div>
+                        <div class="form-row">
+                            <label for="goalTargetDate">Hạn hoàn thành <small>(để trống nếu chưa đặt hạn)</small></label>
+                            <input type="date" class="form-input" id="goalTargetDate">
+                            <div class="goal-quick" id="goalQuickDates"></div>
+                        </div>
+                        <div class="form-row ins-grid" id="goalPlanBox">
+                            <div><label for="goalPlan">Góp đều mỗi tháng (đ)</label><input type="number" class="form-input" id="goalPlan" min="0" step="1" inputmode="numeric" placeholder="Trống = góp khi có phát sinh"><span class="form-hint" id="goalPlanHint"></span></div>
+                            <div id="goalRateBox"><label for="goalRate">Lãi kỳ vọng (%/năm)</label><input type="number" class="form-input" id="goalRate" min="0" max="30" step="0.1" inputmode="decimal" placeholder="0"><span class="form-hint">Nếu tiền gửi tiết kiệm hoặc đầu tư sinh lời. Bỏ trống thì không tính lãi.</span></div>
+                        </div>
+                        <div class="form-row" id="goalInflationBox"><label for="goalInflation">Lạm phát giá (%/năm) <small>(tùy chọn, cho mục tiêu dài hạn)</small></label><input type="number" class="form-input" id="goalInflation" min="0" max="30" step="0.1" inputmode="decimal" placeholder="0"><span class="form-hint" id="goalInflationHint"></span></div>
+                        <div class="form-row" id="goalLinksBox">
+                            <label id="goalLinksLabel">Tài khoản gắn với mục tiêu</label>
+                            <div class="goal-link-filter" id="goalLinkFilter" hidden></div>
+                            <div class="goal-links" id="goalLinks"></div>
+                            <span class="form-hint" id="goalLinksHint"></span>
+                        </div>
+                        <div class="form-row ins-grid">
+                            <div><label>Màu</label><div class="goal-swatches" id="goalColors"></div></div>
+                            <div><label>Biểu tượng</label><div class="goal-icons" id="goalIcons"></div></div>
+                        </div>
+                        <div class="form-row ins-grid" id="goalAdvancedBox" hidden>
+                            <div><label for="goalStartDate">Ngày bắt đầu</label><input type="date" class="form-input" id="goalStartDate"></div>
+                            <div><label for="goalStartValue" id="goalStartValueLabel">Số có lúc bắt đầu (đ)</label><input type="number" class="form-input" id="goalStartValue" min="0" step="1" inputmode="numeric"><span class="form-hint">Mốc để vẽ đường kế hoạch và tính tiến độ. Chỉ đổi khi cần sửa cho đúng thực tế.</span></div>
+                        </div>
+                        <div class="form-row"><label for="goalNote">Ghi chú</label><textarea class="form-input" id="goalNote" rows="2" maxlength="500" placeholder="Tùy chọn"></textarea></div>
+                    </div>
+                    <div class="modal-footer"><button class="btn-cancel" id="cancelGoalModal">Hủy</button><button class="btn-save" id="saveGoal"><i data-lucide="check"></i> Lưu mục tiêu</button></div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="dueModal">
+                <div class="modal-box due-modal-box">
+                    <div class="modal-header"><h3 id="dueModalTitle">Nhắc việc đến hạn</h3><button class="modal-close" id="closeDueModal" aria-label="Đóng và nhắc lại ngày mai"><i data-lucide="x"></i></button></div>
+                    <div class="modal-body"><p class="due-intro" id="dueIntro"></p><div class="due-list" id="dueList"></div></div>
+                    <div class="modal-footer"><button class="btn-cancel" id="dueLater">Nhắc lại ngày mai</button></div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="goalDoneModal">
+                <div class="modal-box">
+                    <div class="modal-header"><h3 id="goalDoneTitle">Hoàn thành mục tiêu</h3><button class="modal-close" id="closeGoalDone" aria-label="Đóng"><i data-lucide="x"></i></button></div>
+                    <div class="modal-body">
+                        <p id="goalDoneIntro" class="goal-done-intro"></p>
+                        <div id="goalDoneLedger">
+                            <label class="goal-radio"><input type="radio" name="goalDoneMode" value="expense" checked><span><b>Ghi chi tiêu</b><small>Tiền đã dùng để mua hoặc chi cho mục tiêu này</small></span></label>
+                            <label class="goal-radio"><input type="radio" name="goalDoneMode" value="lend"><span><b>Ghi cho vay</b><small>Cho người khác vay/mượn số tiền này (xoay vốn)</small></span></label>
+                            <label class="goal-radio"><input type="radio" name="goalDoneMode" value="none"><span><b>Chỉ hoàn thành</b><small>Không ghi giao dịch nào vào sổ</small></span></label>
+                            <div id="goalDoneLedgerFields">
+                                <div class="form-row"><label for="goalDoneAmount">Số tiền ghi sổ (đ)</label><input type="number" class="form-input" id="goalDoneAmount" min="0" step="1" inputmode="numeric" placeholder="0"></div>
+                                <div class="form-row" id="goalDoneProfileRow"><label for="goalDoneProfile">Ghi vào hồ sơ</label><select class="form-select" id="goalDoneProfile"></select></div>
+                            </div>
+                        </div>
+                        <p class="form-hint" id="goalDoneHint"></p>
+                    </div>
+                    <div class="modal-footer"><button class="btn-cancel" id="cancelGoalDone">Hủy</button><button class="btn-save" id="confirmGoalDone"><i data-lucide="check"></i> Hoàn thành</button></div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="goalEntryModal">
+                <div class="modal-box">
+                    <div class="modal-header"><h3 id="goalEntryTitle">Góp vào mục tiêu</h3><button class="modal-close" id="closeGoalEntry" aria-label="Đóng"><i data-lucide="x"></i></button></div>
+                    <div class="modal-body">
+                        <div class="goal-seg" id="goalWaySeg" role="tablist" aria-label="Cách góp"><button type="button" class="goal-seg-btn active" data-goal-way="manual">Góp tay</button><button type="button" class="goal-seg-btn" data-goal-way="auto">Tự động hằng tháng</button></div>
+                        <div id="goalManualBox">
+                        <div class="goal-seg" role="tablist" aria-label="Loại khoản"><button type="button" class="goal-seg-btn active" data-goal-entry-sign="1">Góp thêm</button><button type="button" class="goal-seg-btn" data-goal-entry-sign="-1">Rút bớt</button></div>
+                        <div class="form-row"><label for="goalEntryAmount">Số tiền (đ)</label><input type="number" class="form-input" id="goalEntryAmount" min="0" step="1" inputmode="numeric" placeholder="0"><span class="form-hint" id="goalEntryHint"></span></div>
+                        <div class="form-row"><label for="goalEntryDate">Ngày</label><input type="date" class="form-input" id="goalEntryDate"></div>
+                        <div class="form-row" id="goalEntryWhoRow" hidden><label for="goalEntryWho">Người góp</label><select class="form-select" id="goalEntryWho"></select></div>
+                        <div class="form-row"><label for="goalEntryNote">Ghi chú</label><input type="text" class="form-input" id="goalEntryNote" maxlength="200" placeholder="Tùy chọn" autocomplete="off"></div>
+                        <p class="form-hint goal-entry-note">Đây là phân bổ trên sổ mục tiêu, không tạo giao dịch trong Firefly và không chuyển tiền thật.</p>
+                        </div>
+                        <div id="goalAutoBox" hidden>
+                            <p class="form-hint" id="goalAutoIntro"></p>
+                            <div class="goal-alert-stack" id="goalAutoProblems"></div>
+                            <div class="form-row"><label for="goalAutoTarget">Chuyển vào <small>(tài khoản đã gắn với mục tiêu)</small></label><select class="form-select" id="goalAutoTarget"></select></div>
+                            <div class="form-row"><label for="goalAutoSource">Từ tài khoản</label><select class="form-select" id="goalAutoSource"></select></div>
+                            <div class="form-row ins-grid"><div><label for="goalAutoAmount">Số tiền mỗi tháng (đ)</label><input type="number" class="form-input" id="goalAutoAmount" min="0" step="1" inputmode="numeric" placeholder="0"></div><div><label for="goalAutoDay">Ngày chuyển trong tháng</label><select class="form-select" id="goalAutoDay"></select></div></div>
+                            <span class="form-hint" id="goalAutoHint"></span>
+                        </div>
+                    </div>
+                    <div class="modal-footer"><button class="btn-cancel" id="goalAutoOff" hidden>Tắt tự động</button><button class="btn-cancel" id="cancelGoalEntry">Hủy</button><button class="btn-save" id="saveGoalEntry"><i data-lucide="check"></i> <span id="saveGoalEntryText">Lưu</span></button></div>
+                </div>
+            </div>
+
             <div class="modal-overlay" id="insuranceModal">
                 <div class="modal-box">
                     <div class="modal-header"><h3 id="insuranceModalTitle">Thêm hợp đồng bảo hiểm</h3><button class="modal-close" id="closeInsurance"><i data-lucide="x"></i></button></div>

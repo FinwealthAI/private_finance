@@ -244,6 +244,29 @@ function socialDigest(data,today){
     note:'Ước tính lương hưu BHXH theo quy định đã cấu hình trong ứng dụng; không phải xác nhận của cơ quan BHXH.'};
 }
 
+// Mục tiêu tài chính người dùng đã đặt trong tab Mục tiêu (goals.js): tiến độ, số cần góp mỗi tháng, ngày dự kiến đạt, cảnh báo chậm tiến độ và so với khả năng tiết kiệm.
+function goalsDigest(data,capacity){
+  const goals=(data.goals||[]).filter(goal=>['active','paused','done'].includes(goal.status)).slice(0,30).map(goal=>{
+    const view=goal.view||{};
+    const months=view.unit==='months',amount=value=>months?Math.round((Number(value)||0)*10)/10:num(value);
+    return {id:goal.id,name:text(goal.name,60),kind:goal.kind,unit:months?'tháng sống được (chi phí sinh hoạt)':undefined,tier:months?goal.tier:undefined,status:goal.status==='active'?view.status:goal.status,percent:Math.round((Number(view.percent)||0)*10)/10,current:amount(view.current),goalAmount:amount(view.goalAmount),remaining:amount(view.remaining),
+      targetDate:goal.targetDate||undefined,daysLeft:Number.isFinite(view.daysLeft)?view.daysLeft:undefined,requiredMonthly:view.requiredMonthly===null||view.requiredMonthly===undefined?undefined:num(view.requiredMonthly),plannedMonthly:goal.monthlyPlan?num(goal.monthlyPlan):undefined,
+      paceMonthly:Number.isFinite(view.pace)?num(view.pace):undefined,projectedDate:view.projected?.date||undefined,projectedOnTime:view.projected?.onTime,priority:goal.priority,annualRatePct:goal.annualRate||undefined,inflationPct:goal.inflation||undefined,todayPriceAmount:view.inflation?num(view.inflation.baseAmount):undefined,owner:goal.owner?.label||undefined,
+       contributions:(goal.contributions?.rows||[]).slice(0,6).map(row=>({who:row.label||'chưa rõ nguồn',amount:num(row.amount),percent:Math.round(row.percent)})),savingsNotes:(goal.advice?.notes||[]).filter(note=>note.level==='warn').slice(0,4).map(note=>({account:text(note.account,50),maturityDate:note.maturityDate,code:note.code,gapDays:note.gapDays}))};
+  });
+  const summary=data.summary||{},cap=capacity&&Number.isFinite(capacity.capacity)?num(capacity.capacity):null,findings=[];
+  for(const goal of goals){
+    if(goal.status==='behind')findings.push(finding('goal_behind','warn',`Mục tiêu “${goal.name}” đang chậm tiến độ so với kế hoạch đến hạn ${goal.targetDate}${goal.requiredMonthly?`; cần góp khoảng ${goal.requiredMonthly.toLocaleString('vi-VN')}₫/tháng`:''}.`,{id:goal.id}));
+    else if(goal.status==='overdue')findings.push(finding('goal_overdue','warn',`Mục tiêu “${goal.name}” đã quá hạn ${goal.targetDate}, còn thiếu ${goal.unit?`${goal.remaining.toLocaleString('vi-VN')} tháng sống`:`${goal.remaining.toLocaleString('vi-VN')}₫`}.`,{id:goal.id}));
+    else if(goal.status==='achieved')findings.push(finding('goal_achieved','info',`Mục tiêu “${goal.name}” đã đạt, chưa được đánh dấu hoàn thành.`,{id:goal.id}));
+    for(const note of goal.savingsNotes||[])findings.push(finding('goal_saving_maturity','warn',note.code==='matured'?`Sổ tiết kiệm ${note.account} (gắn với mục tiêu “${goal.name}”) đã đáo hạn ${note.maturityDate} nhưng chưa tất toán.`:`Sổ tiết kiệm ${note.account} (gắn với mục tiêu “${goal.name}”) đáo hạn ${note.maturityDate}, sau hạn mục tiêu ${goal.targetDate} ${Math.abs(note.gapDays)} ngày.`,{id:goal.id}));
+    if(goal.plannedMonthly&&goal.requiredMonthly&&goal.plannedMonthly<goal.requiredMonthly&&['ahead','on_track','behind'].includes(goal.status))findings.push(finding('goal_plan_below_required','info',`Mức dự định góp của “${goal.name}” (${goal.plannedMonthly.toLocaleString('vi-VN')}₫/tháng) thấp hơn mức cần để kịp hạn (${goal.requiredMonthly.toLocaleString('vi-VN')}₫/tháng).`,{id:goal.id}));
+  }
+  if(cap!==null&&num(summary.requiredMonthly)>0&&cap<num(summary.requiredMonthly))findings.push(finding('goals_exceed_saving_capacity','warn',`Tổng số cần góp mỗi tháng cho các mục tiêu có hạn (${num(summary.requiredMonthly).toLocaleString('vi-VN')}₫) lớn hơn khả năng tiết kiệm trung bình (${cap.toLocaleString('vi-VN')}₫/tháng): cân nhắc kéo dài hạn, giảm số tiền hoặc ưu tiên mục tiêu quan trọng nhất.`,{required:num(summary.requiredMonthly),capacity:cap}));
+  for(const item of (data.allocation||[]).slice(0,5))findings.push(finding('goal_account_over_allocated','warn',`Tài khoản ${text(item.name,50)} đang được chia ${num(item.allocated).toLocaleString('vi-VN')}₫ cho nhiều mục tiêu nhưng chỉ có ${num(item.balance).toLocaleString('vi-VN')}₫.`,{over:num(item.over)}));
+  return {asOf:data.today,summary:scalars(summary,['capacity','capacityGap']),savingCapacityMonthly:cap===null?undefined:cap,goals,findings};
+}
+
 function upcomingDigest(data,health){
   const liquid=num(health.runway?.now?.liquid),out=num(data.summary?.out);
   return {asOf:data.asOf,days:data.days,summary:scalars(data.summary),liquidNow:liquid,
@@ -351,6 +374,8 @@ const TOOLS=[
     async run({reader,input,today}){return socialDigest(await reader.get('/api/social-insurance',{},input.scope),today)}},
   {name:'get_upcoming',description:'Các khoản sắp đến hạn (thanh toán thẻ, hóa đơn định kỳ, phí bảo hiểm, tiết kiệm đáo hạn...) trong N ngày tới.',input_schema:schema({scope:scopeProp,days:{type:'integer',minimum:7,maximum:180,description:'Số ngày tới, mặc định 30.'}}),
     async run({reader,input,health}){const [data,overview]=await Promise.all([reader.get('/api/upcoming',{days:input.days||30},input.scope),health(input.scope)]);return upcomingDigest(data,overview)}},
+  {name:'get_goals',description:'Mục tiêu tài chính người dùng đã đặt (tiết kiệm đạt số tiền X trước ngày Y, trả nợ, tài sản ròng): tiến độ %, số đã có/còn thiếu, số cần góp mỗi tháng để kịp hạn, ngày dự kiến đạt, tình trạng so với kế hoạch (vượt/đúng/chậm/quá hạn), so với khả năng tiết kiệm trung bình mỗi tháng. Dùng khi hỏi về mục tiêu hoặc khi lập kế hoạch tiết kiệm.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input}){const [data,capacity]=await Promise.all([reader.get('/api/goals',{},input.scope),reader.get('/api/goals/capacity',{},input.scope).catch(()=>null)]);return goalsDigest(data,capacity)}},
   {name:'get_recurring_bills',description:'Hóa đơn/khoản chi định kỳ đã khai báo: số tiền, tần suất, ngày tới hạn, đã trả tháng này chưa.',input_schema:schema({scope:scopeProp,month:monthProp}),
     async run({reader,input}){return billsDigest(await reader.get('/api/bills',{month:input.month},input.scope))}},
   {name:'calculate',description:'Máy tính tài chính chính xác (không tự tính nhẩm các phép lãi ghép/trả góp): future_value, loan_payment, payoff_months, months_to_goal, required_monthly_saving, inflation_adjust, percent_change. Trả kèm giả định.',
@@ -408,4 +433,4 @@ async function executeTool(name,rawInput,{reader,today,proposals}){
   }
 }
 
-module.exports={TOOLS,BY_NAME,toolDefinitions,executeTool,validateInput,overviewDigest,overviewFindings,transactionsDigest,cardsDigest,accountsDigest,upcomingDigest,CALCULATORS,scalars,text};
+module.exports={TOOLS,BY_NAME,toolDefinitions,executeTool,validateInput,overviewDigest,overviewFindings,transactionsDigest,cardsDigest,accountsDigest,upcomingDigest,goalsDigest,CALCULATORS,scalars,text};
