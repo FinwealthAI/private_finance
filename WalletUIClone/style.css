@@ -2751,7 +2751,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goals-stat strong { color:var(--text-h); font-size:17px; line-height:1.3; }
 .goals-stat strong.pos { color:var(--success); } .goals-stat strong.neg { color:var(--danger); }
 .goals-stat strong span { font-size:inherit; font-weight:inherit; text-transform:none; letter-spacing:normal; color:inherit; }
-.goals-stat strong span.neg { color:var(--danger); }
+.goals-stat strong span.neg { color:var(--danger); } .goals-stat strong span.warn { color:var(--warning); }
 .goals-stat small { color:var(--text-faint); font-size:12px; line-height:1.4; }
 @media (max-width:640px) {
   .goals-summary-bar { grid-template-columns:1fr; }

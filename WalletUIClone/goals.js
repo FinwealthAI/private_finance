@@ -46,7 +46,8 @@ const PRESETS=[
   {key:'networth',kind:'networth',name:'Tài sản ròng',icon:'landmark',color:'purple'},
   {key:'runway',kind:'runway',name:'Số tháng sống được',icon:'life-buoy',color:'red',months:6,hint:'Thường 3–6 tháng chi phí sinh hoạt. Theo dõi tự động từ trang Sức khỏe.'}
 ];
-const STATUS_LABELS={ahead:'Vượt tiến độ',on_track:'Đúng tiến độ',behind:'Chậm tiến độ',overdue:'Quá hạn',open:'Không đặt hạn',achieved:'Đã đạt mục tiêu',done:'Hoàn thành',paused:'Tạm dừng',archived:'Lưu trữ'};
+// covered / short: chỉ cho mục tiêu KHÔNG góp đều (không có đường kế hoạch góp để so "vượt/chậm"): số đang có tự tăng theo lãi / tăng giá kỳ vọng có đủ khi tới hạn không.
+const STATUS_LABELS={covered:'Tự đủ khi tới hạn',short:'Còn thiếu khi tới hạn',ahead:'Vượt tiến độ',on_track:'Đúng tiến độ',behind:'Chậm tiến độ',overdue:'Quá hạn',open:'Không đặt hạn',achieved:'Đã đạt mục tiêu',done:'Hoàn thành',paused:'Tạm dừng',archived:'Lưu trữ'};
 
 const bad=message=>Object.assign(new Error(message),{status:400});
 const num=value=>Number.isFinite(Number(value))?Number(value):0;
@@ -179,10 +180,11 @@ function evaluate(goal,input,today){
   const series=buildSeries({goal,entries,snapshots:input.snapshots||[],current,today});
   const rate=kind==='debt'||runway?0:num(goal.annualRate);
   const hasDate=isDay(goal.targetDate),daysLeft=hasDate?dayDiff(today,goal.targetDate):null,monthsLeft=hasDate?Math.max(daysLeft,0)/MONTH_DAYS:null;
-  const scale=startOnScale(goal);
+  const scale=startOnScale(goal),regular=contributesMonthly(goal);
   // Đường kế hoạch thẳng từ lúc bắt đầu đến hạn: số tiền lẽ ra phải có hôm nay, và chênh lệch tính bằng "số tháng góp".
+  // Chỉ mục tiêu GÓP ĐỀU mới có đường này: mục tiêu góp khi phát sinh / chờ tài sản tăng giá không đi theo đường thẳng nào, so "vượt/chậm" với nó là vô nghĩa.
   let expected=null,lead=null,elapsedPercent=null;
-  if(hasDate&&isDay(goal.startDate)){
+  if(regular&&hasDate&&isDay(goal.startDate)){
     const total=dayDiff(goal.startDate,goal.targetDate);
     if(total>0){
       const elapsed=clamp(dayDiff(goal.startDate,today),0,total),span=goalAmount-scale,step=span>0?span/(total/MONTH_DAYS):0;
@@ -202,10 +204,18 @@ function evaluate(goal,input,today){
     const months=Math.max(1,Math.ceil(monthsLeft-1e-9)),base=signed?current:Math.max(current,0),atDeadline=rate>0?base*Math.pow(1+monthlyRate(rate),months):base;
     idle={atDeadline,shortfall:Math.max(goalAmount-atDeadline,0),rate:rate||0};
   }
+  // Mục tiêu không góp đều có lãi / tăng giá kỳ vọng: đường giá trị nếu chỉ chờ tăng giá, từ hôm nay tới hạn (để vẽ thay cho đường kế hoạch góp).
+  let growth=null;
+  if(!regular&&idle&&rate>0){
+    const months=Math.max(1,Math.ceil(monthsLeft-1e-9)),steps=Math.min(24,months),base=signed?current:Math.max(current,0);
+    growth=Array.from({length:steps+1},(_,index)=>{const month=months*index/steps;return {day:index===steps?goal.targetDate:addDays(today,Math.round(month*MONTH_DAYS)),value:base*Math.pow(1+monthlyRate(rate),month)}});
+  }
   const pace=paceOf(series,current,today);
   // Đà thực tế đã gồm lãi và biến động giá nên dự báo theo đà không cộng thêm lãi kỳ vọng nữa.
   const byPace=!achieved&&pace!==null&&pace>0?projection(current,goalAmount,pace,0,today,signed):null;
-  const projected=plan&&plan.date?{...plan,basis:'plan'}:byPace&&byPace.date?{...byPace,basis:'pace'}:null;
+  // Mục tiêu không góp đều mà chưa đủ dữ liệu đà: dự báo theo lãi / tăng giá kỳ vọng, không góp thêm.
+  const byGrowth=!regular&&!achieved&&rate>0?projection(current,goalAmount,0,rate,today,signed):null;
+  const projected=plan&&plan.date?{...plan,basis:'plan'}:byPace&&byPace.date?{...byPace,basis:'pace'}:byGrowth&&byGrowth.date?{...byGrowth,basis:'growth',rate}:null;
   if(projected)projected.monthlyMoney=toMoney(projected.monthly);
   // Cùng quy ước làm tròn lên số tháng với requiredMonthly: góp đúng số cần góp thì không bị báo muộn vài ngày.
   if(projected&&hasDate){projected.lateDays=dayDiff(goal.targetDate,projected.date);projected.onTime=daysLeft>0&&projected.months<=Math.max(1,Math.ceil(monthsLeft-1e-9))}
@@ -215,17 +225,18 @@ function evaluate(goal,input,today){
   else if(achieved)status='achieved';
   else if(goal.status==='paused')status='paused';
   else if(hasDate&&daysLeft<0)status='overdue';
+  else if(!regular&&hasDate)status=idle&&idle.shortfall<=0.5?'covered':'short';
   else if(hasDate&&lead!==null)status=lead>=AHEAD_MONTHS?'ahead':lead>BEHIND_MONTHS?'on_track':'behind';
   else status='open';
   const reached=MILESTONES.filter(point=>percentRaw>=point),next=MILESTONES.find(point=>percentRaw<point)||null;
   return {
     kind,current,goalAmount,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,
     unit:runway?'months':'money',livingCost:runway?living:undefined,tier:runway?goal.tier:undefined,requiredUnits,
-    daysLeft,monthsLeft,requiredMonthly:required,regular:contributesMonthly(goal),idle,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
+    daysLeft,monthsLeft,requiredMonthly:required,regular,idle,growth,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
     planGap:required!==null&&num(goal.monthlyPlan)>0?required-num(goal.monthlyPlan):null,
     expected,lead,elapsedPercent,gap:expected===null?null:current-expected,
     milestones:{reached,next},series,
-    ideal:hasDate&&isDay(goal.startDate)&&dayDiff(goal.startDate,goal.targetDate)>0?[{day:goal.startDate,value:scale},{day:goal.targetDate,value:goalAmount}]:null
+    ideal:regular&&hasDate&&isDay(goal.startDate)&&dayDiff(goal.startDate,goal.targetDate)>0?[{day:goal.startDate,value:scale},{day:goal.targetDate,value:goalAmount}]:null
   };
 }
 

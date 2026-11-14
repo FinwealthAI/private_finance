@@ -51,13 +51,17 @@ test('evaluate save: tiến độ, còn thiếu, cần góp mỗi tháng, mốc'
 
 test('evaluate: tình trạng theo số tháng nhanh/chậm so với đường kế hoạch',()=>{
   // đường kế hoạch: 120 triệu trong 12 tháng = 10 triệu/tháng; qua 6 tháng lẽ ra có ~60 triệu
-  const status=amount=>goals.evaluate(save(),{entries:[{date:'2026-06-01',amount}]},TODAY).status;
+  const status=amount=>goals.evaluate(save({monthlyPlan:10_000_000}),{entries:[{date:'2026-06-01',amount}]},TODAY).status;
   assert.equal(status(80_000_000),'ahead');
   assert.equal(status(60_000_000),'on_track');
   assert.equal(status(52_000_000),'on_track');
   assert.equal(status(40_000_000),'behind');
-  const view=goals.evaluate(save(),{entries:[{date:'2026-06-01',amount:80_000_000}]},TODAY);
+  const view=goals.evaluate(save({monthlyPlan:10_000_000}),{entries:[{date:'2026-06-01',amount:80_000_000}]},TODAY);
   assert.ok(view.lead>1&&view.gap>0);
+  // Không góp đều: không có đường kế hoạch để so vượt/chậm; tình trạng là số đang có (tự tăng theo lãi kỳ vọng) có đủ khi tới hạn không
+  const waiting=goals.evaluate(save(),{entries:[{date:'2026-06-01',amount:80_000_000}]},TODAY);
+  assert.equal(waiting.status,'short');assert.equal(waiting.lead,null);assert.equal(waiting.gap,null);assert.equal(waiting.ideal,null);
+  assert.equal(goals.evaluate(save({annualRate:30,targetDate:'2028-11-13'}),{entries:[{date:'2026-06-01',amount:80_000_000}]},TODAY).status,'covered');
 });
 
 test('evaluate: đạt, hoàn thành, tạm dừng, quá hạn, không đặt hạn',()=>{
@@ -98,7 +102,7 @@ test('đà thực tế: tính từ khoản góp trong 90 ngày, cần đủ 14 n
 });
 
 test('mục tiêu có tài khoản gắn dùng ảnh chụp theo ngày để dựng lịch sử và đà',()=>{
-  const goal=save({startDate:'2026-08-01',startValue:10_000_000,links:[{profileId:'p',accountId:'1',mode:'all',amount:0}]});
+  const goal=save({startDate:'2026-08-01',startValue:10_000_000,monthlyPlan:5_000_000,links:[{profileId:'p',accountId:'1',mode:'all',amount:0}]});
   const view=goals.evaluate(goal,{entries:[],linked:40_000_000,snapshots:[{day:'2026-08-01',amount:10_000_000},{day:'2026-10-01',amount:30_000_000}]},TODAY);
   assert.deepEqual(view.series.map(point=>point.day),['2026-08-01','2026-10-01',TODAY]);
   assert.equal(view.series.at(-1).value,40_000_000);
@@ -647,4 +651,19 @@ test('mục tiêu không góp đều: idle = nếu không góp thêm thì đến
   const summary=goals.summarize([{goal:{...waiting,id:1},view},{goal:regular,view:regularView}]);
   assert.equal(summary.requiredCount,1);assert.equal(summary.adhocCount,1);
   assert.equal(summary.requiredMonthly,regularView.requiredMonthly);
+});
+
+test('mục tiêu chờ tài sản tăng giá: dự kiến đạt theo tăng giá kỳ vọng (không góp thêm), đường giá trị thay cho đường kế hoạch',()=>{
+  // bắt đầu hôm nay: chưa đủ 14 ngày dữ liệu để có đà thực tế, dự báo dùng tăng giá kỳ vọng
+  const goal=save({target:200_000_000,startDate:TODAY,targetDate:'2034-11-13',annualRate:10,links:[{profileId:'p',accountId:'1',mode:'all',amount:0}]});
+  const view=goals.evaluate(goal,{entries:[],linked:100_000_000,snapshots:[]},TODAY);
+  assert.equal(view.regular,false);assert.equal(view.ideal,null);
+  // 100 triệu tăng 10%/năm (ghép tháng) gấp đôi sau ≈ 83,5 tháng
+  assert.equal(view.projected.basis,'growth');near(view.projected.months,Math.log(2)/Math.log(1+0.1/12),0.01);
+  assert.equal(view.status,'covered');assert.equal(view.projected.onTime,true);
+  assert.equal(view.growth[0].value,100_000_000);assert.equal(view.growth.at(-1).day,'2034-11-13');
+  near(view.growth.at(-1).value,view.idle.atDeadline,1);
+  // không đặt lãi kỳ vọng: không có dự báo theo tăng giá, còn thiếu khi tới hạn
+  const flat=goals.evaluate({...goal,annualRate:null},{entries:[],linked:100_000_000,snapshots:[]},TODAY);
+  assert.equal(flat.projected,null);assert.equal(flat.growth,null);assert.equal(flat.status,'short');
 });
