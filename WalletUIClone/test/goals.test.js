@@ -161,14 +161,16 @@ test('allocationReport: tài khoản chia vượt số dư giữa nhiều mục 
 test('summarize: tổng cần góp mỗi tháng so với khả năng tiết kiệm',()=>{
   const rowOf=(goal,entries)=>({goal,view:goals.evaluate(goal,{entries},TODAY)});
   const rows=[
-    rowOf(save({name:'A'}),[{date:'2026-06-01',amount:60_000_000}]),
-    rowOf(save({name:'B',target:60_000_000,targetDate:'2027-05-13'}),[]),
-    rowOf(save({name:'C',status:'done'}),[{date:'2026-06-01',amount:120_000_000}])
+    rowOf(save({name:'A',monthlyPlan:5_000_000}),[{date:'2026-06-01',amount:60_000_000}]),
+    rowOf(save({name:'B',target:60_000_000,targetDate:'2027-05-13',monthlyPlan:1_000_000}),[]),
+    rowOf(save({name:'C',status:'done',monthlyPlan:1_000_000}),[{date:'2026-06-01',amount:120_000_000}]),
+    // góp khi có phát sinh: không cộng vào cần góp mỗi tháng, chỉ đếm
+    rowOf(save({name:'D',target:900_000_000}),[])
   ];
   const summary=goals.summarize(rows,15_000_000);
-  assert.equal(summary.following,2);
+  assert.equal(summary.following,3);
   assert.equal(summary.done,1);
-  assert.equal(summary.requiredCount,2);
+  assert.equal(summary.requiredCount,2);assert.equal(summary.adhocCount,1);
   assert.equal(summary.requiredMonthly,rows[0].view.requiredMonthly+rows[1].view.requiredMonthly);
   assert.equal(summary.capacityGap,15_000_000-summary.requiredMonthly);
   assert.equal(goals.summarize(rows,null).capacityGap,null);
@@ -249,7 +251,7 @@ test('sortRows: đang theo đuổi trước, ưu tiên cao, hạn gần',()=>{
 test('Sắp tới: hạn mục tiêu đang theo đuổi, chưa đạt, trong cửa sổ; không có số tiền nên không cộng vào tổng',()=>{
   const upcoming=require('../upcoming');
   const goal=(id,extra={})=>({id,name:`Mục tiêu ${id}`,status:'active',achieved:false,targetDate:'2026-12-01',percent:40,remaining:60_000_000,requiredMonthly:20_000_000,...extra});
-  const result=upcoming.build({today:TODAY,days:30,goals:[goal(1,{who:'Boss'}),goal(2,{targetDate:'2027-03-01'}),goal(3,{status:'paused'}),goal(4,{achieved:true}),goal(5,{targetDate:'2026-11-01'}),goal(6,{targetDate:null})]});
+  const result=upcoming.build({today:TODAY,days:30,goals:[goal(1,{who:'Boss',regular:true}),goal(2,{targetDate:'2027-03-01'}),goal(3,{status:'paused'}),goal(4,{achieved:true}),goal(5,{targetDate:'2026-11-01'}),goal(6,{targetDate:null})]});
   assert.deepEqual(result.items.map(item=>item.key),['goal:1:2026-12-01']);
   const item=result.items[0];
   assert.equal(item.kind,'goal');
@@ -258,6 +260,9 @@ test('Sắp tới: hạn mục tiêu đang theo đuổi, chưa đạt, trong c�
   assert.equal(item.who,'Boss');
   assert.deepEqual(item.target,{page:'goals',id:1});
   assert.match(item.detail,/đã đạt 40%.*còn thiếu 60\.000\.000 đ.*cần góp 20\.000\.000 đ\/tháng/);
+  // mục tiêu không góp đều (chờ tài sản tăng giá): không ghi "cần góp mỗi tháng", chỉ "còn thiếu"
+  const waiting=upcoming.build({today:TODAY,days:30,goals:[goal(7,{regular:false})]}).items[0];
+  assert.match(waiting.detail,/còn thiếu 60\.000\.000 đ/);assert.doesNotMatch(waiting.detail,/cần góp/);
   assert.equal(result.summary.out,0);
   assert.equal(upcoming.build({today:TODAY,days:30}).items.length,0);
 });
@@ -611,4 +616,35 @@ test('allocatePlan: chỉ chia cho mục tiêu góp đều (đặt mức góp m�
   assert.equal(plan.required,9_000_000);assert.equal(plan.surplus,11_000_000);
   assert.deepEqual(plan.rows.map(row=>[row.planned,row.auto]),[[1_000_000,null],[null,2_500_000]]);
   assert.equal(goals.contributesMonthly({monthlyPlan:null,contribution:{mode:'manual'}}),false);
+});
+
+test('allocatePlan: mục tiêu góp đều đã tự đủ nhờ lãi kỳ vọng (cần góp 0) được nêu tên ở covered, không lẫn vào số góp khi phát sinh',()=>{
+  const rows=[
+    planRow(1,'Quỹ khẩn cấp',1,6_000_000),
+    planRow(2,'Học phí',2,0,{annualRate:14},{requiredMonthly:0,current:300_000_000}),
+    planRow(3,'Sửa nhà',2,4_000_000,{monthlyPlan:null}),
+    planRow(4,'Du lịch',2,0,{monthlyPlan:null},{requiredMonthly:0})
+  ];
+  const plan=goals.allocatePlan(rows,20_000_000,TODAY);
+  assert.deepEqual(plan.rows.map(row=>row.name),['Quỹ khẩn cấp']);
+  assert.deepEqual(plan.covered.map(item=>[item.name,item.annualRate]),[['Học phí',14]]);
+  assert.equal(plan.adhoc,1);
+});
+
+test('mục tiêu không góp đều: idle = nếu không góp thêm thì đến hạn có/thiếu bao nhiêu (theo tăng giá kỳ vọng); Cần góp mỗi tháng chỉ cộng mục tiêu góp đều',()=>{
+  const waiting=save({target:1_000_000_000,startValue:500_000_000,startDate:'2026-01-01',targetDate:'2031-11-13',annualRate:10});
+  const view=goals.evaluate(waiting,{entries:[],linked:600_000_000},TODAY);
+  assert.equal(view.regular,false);
+  // 600 triệu tăng 10%/năm trong 60 tháng ≈ 987 triệu → thiếu ≈ 13 triệu
+  near(view.idle.atDeadline,600_000_000*(1+0.1/12)**60,1);
+  near(view.idle.shortfall,1_000_000_000-600_000_000*(1+0.1/12)**60,1);
+  const noRate=goals.evaluate({...waiting,annualRate:null},{entries:[],linked:600_000_000},TODAY);
+  assert.equal(noRate.idle.shortfall,400_000_000);
+  assert.equal(goals.evaluate({...waiting,targetDate:null},{entries:[],linked:600_000_000},TODAY).idle,null);
+  const regular={...waiting,id:2,monthlyPlan:3_000_000,annualRate:null};
+  const regularView=goals.evaluate(regular,{entries:[],linked:600_000_000},TODAY);
+  assert.equal(regularView.regular,true);
+  const summary=goals.summarize([{goal:{...waiting,id:1},view},{goal:regular,view:regularView}]);
+  assert.equal(summary.requiredCount,1);assert.equal(summary.adhocCount,1);
+  assert.equal(summary.requiredMonthly,regularView.requiredMonthly);
 });

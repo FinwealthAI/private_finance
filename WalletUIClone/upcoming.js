@@ -106,7 +106,8 @@ function goalItems(goals,today,until){
     if(goal.status!=='active'||goal.achieved||!isDay(goal.targetDate)||goal.targetDate<today||goal.targetDate>until)continue;
     const money=value=>`${Math.round(num(value)).toLocaleString('vi-VN')} đ`,months=value=>`${(Math.round(num(value)*10)/10).toLocaleString('vi-VN')} tháng sống`;
     const parts=[`đã đạt ${Math.round(num(goal.percent))}%`,`còn thiếu ${goal.unit==='months'?months(goal.remaining):money(goal.remaining)}`];
-    if(num(goal.requiredMonthly)>0)parts.push(`cần góp ${money(goal.requiredMonthly)}/tháng`);
+    // "Cần góp mỗi tháng" chỉ có nghĩa với mục tiêu góp đều; mục tiêu góp khi phát sinh / chờ tăng giá đã có "còn thiếu".
+    if(goal.regular&&num(goal.requiredMonthly)>0)parts.push(`cần góp ${money(goal.requiredMonthly)}/tháng`);
     items.push({key:`goal:${goal.id}:${goal.targetDate}`,date:goal.targetDate,kind:'goal',direction:'info',title:`Hạn mục tiêu: ${goal.name}`,detail:parts.join(' · '),amount:null,estimated:false,parts:[],target:{page:'goals',id:goal.id},who:goal.who||''});
   }
   return items;

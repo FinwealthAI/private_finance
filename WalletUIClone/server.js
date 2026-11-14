@@ -998,7 +998,7 @@ async function getUpcoming(days){
       cards:cards?.cards.map(card=>({...card,profileName:viewing?ownerOf.get(String(card.id))||'':''})),
       bills:billRows,
       insurance:insurance?.contracts.map(contract=>({...contract,profileName:viewing?profileNames.get(contract.profileId)||'':''})),
-      accounts:accounts?.map(item=>({...item,goals:savingGoals.get(goalsLib.linkKey({profileId:item.profileId||profileKey(),accountId:item.id}))||[]})),goals:goalRows?.rows.map(row=>({id:row.goal.id,name:row.goal.name,status:row.goal.status,achieved:row.view.achieved,targetDate:row.goal.targetDate,percent:row.view.percent,remaining:row.view.remaining,unit:row.view.unit,requiredMonthly:row.view.requiredMonthly,who:viewing?row.owner?.label||'':''})),errors});
+      accounts:accounts?.map(item=>({...item,goals:savingGoals.get(goalsLib.linkKey({profileId:item.profileId||profileKey(),accountId:item.id}))||[]})),goals:goalRows?.rows.map(row=>({id:row.goal.id,name:row.goal.name,status:row.goal.status,achieved:row.view.achieved,targetDate:row.goal.targetDate,percent:row.view.percent,remaining:row.view.remaining,unit:row.view.unit,requiredMonthly:row.view.requiredMonthly,regular:row.view.regular,who:viewing?row.owner?.label||'':''})),errors});
   });
 }
 // Nguồn ghi của giao dịch: thao tác của người dùng trên giao diện (có phiên) gắn "nhập tay"; tác vụ nền (hóa đơn tự ghi…) không gắn vì đã có dấu riêng trong ghi chú.

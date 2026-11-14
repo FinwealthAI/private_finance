@@ -195,6 +195,13 @@ function evaluate(goal,input,today){
   const required=requiredUnits===null?null:runway?(living>0?roundUp(requiredUnits*living):null):roundUp(requiredUnits);
   const planUnits=num(goal.monthlyPlan)>0?(runway?(living>0?num(goal.monthlyPlan)/living:null):num(goal.monthlyPlan)):null;
   const plan=planUnits!==null&&!achieved?projection(current,goalAmount,planUnits,rate,today,signed):null;
+  // Nếu không góp thêm: số đang có tự lớn theo lãi / tăng giá kỳ vọng (goal.annualRate) tới hạn, và còn thiếu bao nhiêu. Đây là con số chính của mục tiêu
+  // KHÔNG góp đều (góp khi có phát sinh, chờ tài sản tăng giá); trả nợ và số tháng sống được không có lãi nên chỉ là phần còn thiếu hôm nay.
+  let idle=null;
+  if(!achieved&&hasDate&&daysLeft>0){
+    const months=Math.max(1,Math.ceil(monthsLeft-1e-9)),base=signed?current:Math.max(current,0),atDeadline=rate>0?base*Math.pow(1+monthlyRate(rate),months):base;
+    idle={atDeadline,shortfall:Math.max(goalAmount-atDeadline,0),rate:rate||0};
+  }
   const pace=paceOf(series,current,today);
   // Đà thực tế đã gồm lãi và biến động giá nên dự báo theo đà không cộng thêm lãi kỳ vọng nữa.
   const byPace=!achieved&&pace!==null&&pace>0?projection(current,goalAmount,pace,0,today,signed):null;
@@ -214,7 +221,7 @@ function evaluate(goal,input,today){
   return {
     kind,current,goalAmount,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,
     unit:runway?'months':'money',livingCost:runway?living:undefined,tier:runway?goal.tier:undefined,requiredUnits,
-    daysLeft,monthsLeft,requiredMonthly:required,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
+    daysLeft,monthsLeft,requiredMonthly:required,regular:contributesMonthly(goal),idle,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
     planGap:required!==null&&num(goal.monthlyPlan)>0?required-num(goal.monthlyPlan):null,
     expected,lead,elapsedPercent,gap:expected===null?null:current-expected,
     milestones:{reached,next},series,
@@ -262,17 +269,19 @@ function allocatedByAccount(items,excludeId=null){
 
 // ----- Tổng hợp -----
 // rows: [{goal, view}] với view = kết quả evaluate. capacity: khả năng tiết kiệm trung bình mỗi tháng (null nếu chưa biết).
+// "Cần góp mỗi tháng" chỉ cộng mục tiêu GÓP ĐỀU (đặt mức góp mỗi tháng hoặc góp tự động): mục tiêu góp khi có phát sinh / chờ tài sản tăng giá không có khoản góp tháng nào
+// để so với khả năng tiết kiệm, chỉ được đếm ở adhocCount (cùng quy tắc với Kế hoạch tháng này).
 function summarize(rows,capacity=null){
   const following=rows.filter(row=>['active','paused'].includes(row.goal.status)),active=rows.filter(row=>row.goal.status==='active');
   const byStatus={};for(const row of following)byStatus[row.view.status]=(byStatus[row.view.status]||0)+1;
-  const needing=active.filter(row=>row.view.requiredMonthly!==null&&!row.view.achieved);
+  const dated=active.filter(row=>row.view.requiredMonthly!==null&&!row.view.achieved),needing=dated.filter(row=>contributesMonthly(row.goal));
   const required=sum(needing.map(row=>row.view.requiredMonthly)),planned=sum(active.filter(row=>!row.view.achieved).map(row=>row.goal.monthlyPlan));
   const saving=active.filter(row=>isSaving(row.goal.kind));
   return {
     following:following.length,done:rows.filter(row=>row.goal.status==='done').length,archived:rows.filter(row=>row.goal.status==='archived').length,
     achievedPending:following.filter(row=>row.view.status==='achieved').length,byStatus,
     saveCurrent:sum(saving.map(row=>Math.min(row.view.current,row.view.goalAmount))),saveTarget:sum(saving.map(row=>row.view.goalAmount)),
-    requiredMonthly:required,requiredCount:needing.length,plannedMonthly:planned,capacity,
+    requiredMonthly:required,requiredCount:needing.length,adhocCount:dated.length-needing.length,plannedMonthly:planned,capacity,
     capacityGap:capacity===null||!needing.length?null:capacity-required
   };
 }
@@ -457,7 +466,9 @@ function allocatePlan(rows,capacity,today){
   });
   const required=sum(items.map(item=>item.required)),allocated=cap===null?null:sum(items.map(item=>item.allocated));
   return {capacity:cap,required,allocated,shortfall:cap===null?null:Math.max(required-cap,0),surplus:cap===null?null:Math.max(left,0),rows:items,
-    withoutDeadline:live.filter(({view})=>!(num(view.requiredMonthly)>0)&&view.daysLeft===null).length,adhoc:needing.length-wanted.length};
+    withoutDeadline:live.filter(({view})=>!(num(view.requiredMonthly)>0)&&view.daysLeft===null).length,adhoc:needing.length-wanted.length,
+    // Mục tiêu góp đều mà số đang có (cùng lãi kỳ vọng) đã tự đủ khi tới hạn: không cần chia tiền tháng này, vẫn nêu tên để không "biến mất" khỏi kế hoạch.
+    covered:live.filter(({goal,view})=>contributesMonthly(goal)&&view.requiredMonthly===0).map(({goal,owner})=>({id:goal.id,name:goal.name,annualRate:num(goal.annualRate)||null,owner:owner||null}))};
 }
 
 // ----- Ai góp bao nhiêu (mục tiêu của nhóm) -----
