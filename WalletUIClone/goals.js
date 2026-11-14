@@ -175,8 +175,11 @@ function evaluate(goal,input,today){
   else{current=sum(entries.map(entry=>entry.amount))+num(input.linked);goalAmount=inflatedTarget(goal,input.inflationSteps)}
   const priceFrom=isDay(goal.priceDate)?goal.priceDate:goal.startDate;
   const inflationInfo=kind==='save'&&goal.inflation&&goalAmount>num(goal.target)?{rate:averageInflation(input.inflationSteps,priceFrom,goal.targetDate),priceDate:priceFrom,baseAmount:num(goal.target),extra:goalAmount-num(goal.target)}:null;
-  const remaining=Math.max(goalAmount-current,0),achieved=goalAmount>0&&current>=goalAmount;
-  const percentRaw=goalAmount>0?current/goalAmount*100:0,percent=clamp(percentRaw,0,100);
+  // Tiền đang có là tiền HÔM NAY; số tiền mục tiêu đã nhân lạm phát là tiền LÚC TỚI HẠN. Các số hiện tại (còn thiếu, %, mốc 25/50/75%) so với mục tiêu theo GIÁ HÔM NAY
+  // (presentTarget); goalAmount (tiền lúc tới hạn) chỉ dùng cho phép tính tương lai: cần góp mỗi tháng, dự kiến đạt, nếu không góp thêm, đã đạt hay chưa.
+  const presentTarget=inflationInfo?num(goal.target):goalAmount;
+  const remaining=Math.max(presentTarget-current,0),achieved=goalAmount>0&&current>=goalAmount;
+  const percentRaw=presentTarget>0?current/presentTarget*100:0,percent=clamp(percentRaw,0,100);
   const series=buildSeries({goal,entries,snapshots:input.snapshots||[],current,today});
   const rate=kind==='debt'||runway?0:num(goal.annualRate);
   const hasDate=isDay(goal.targetDate),daysLeft=hasDate?dayDiff(today,goal.targetDate):null,monthsLeft=hasDate?Math.max(daysLeft,0)/MONTH_DAYS:null;
@@ -230,7 +233,7 @@ function evaluate(goal,input,today){
   else status='open';
   const reached=MILESTONES.filter(point=>percentRaw>=point),next=MILESTONES.find(point=>percentRaw<point)||null;
   return {
-    kind,current,goalAmount,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,
+    kind,current,goalAmount,presentTarget,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,
     unit:runway?'months':'money',livingCost:runway?living:undefined,tier:runway?goal.tier:undefined,requiredUnits,
     daysLeft,monthsLeft,requiredMonthly:required,regular,idle,growth,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
     planGap:required!==null&&num(goal.monthlyPlan)>0?required-num(goal.monthlyPlan):null,
@@ -444,6 +447,22 @@ function dueSoon(rows,today,days=5){
   return rows.filter(({goal})=>goal.status==='active'&&isDay(goal.targetDate)&&dayDiff(today,goal.targetDate)<=days)
     .sort((a,b)=>String(a.goal.targetDate).localeCompare(String(b.goal.targetDate))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
+// ----- Tiền thực tế vào tài khoản gắn, theo tháng -----
+// Để mục tiêu góp đều mà người dùng TỰ chuyển (không bật tự động) vẫn thấy tháng nào đã góp. Chỉ tài khoản gắn toàn bộ số dư (phần chia một phần không biết tiền vào là của mục tiêu nào);
+// bỏ tiền chuyển qua lại giữa hai tài khoản cùng gắn với mục tiêu (không phải góp mới). transactionsByAccount: Map linkKey → giao dịch của tài khoản đó.
+function monthlyInflows({links,transactionsByAccount,today,months=3}){
+  const keys=Array.from({length:months},(_,index)=>addMonths(`${today.slice(0,7)}-01`,index-months+1).slice(0,7));
+  const rows=new Map(keys.map(month=>[month,{month,amount:0,count:0,lastDate:null}]));
+  const counted=(links||[]).filter(link=>link.mode==='all'&&!link.missing),own=new Set(counted.map(link=>linkKey(link)));
+  for(const link of counted){
+    for(const item of transactionsByAccount.get(linkKey(link))||[]){
+      if(String(item.destinationId)!==String(link.accountId)||own.has(linkKey({profileId:link.profileId,accountId:item.sourceId})))continue;
+      const day=String(item.date||'').slice(0,10),row=rows.get(day.slice(0,7));if(!row||!(num(item.amount)>0))continue;
+      row.amount+=num(item.amount);row.count++;if(!row.lastDate||day>row.lastDate)row.lastDate=day;
+    }
+  }
+  return keys.map(month=>rows.get(month));
+}
 // ----- Kế hoạch tháng này: chia khả năng tiết kiệm cho các mục tiêu theo ưu tiên -----
 // rows: [{goal, view, owner?}]. capacity: tiền có thể dành mỗi tháng (null = chưa biết). Mục tiêu ưu tiên cao (1) rồi hạn gần được cấp đủ số cần góp trước; hết tiền thì mục tiêu sau nhận phần còn lại.
 // Mỗi mục tiêu trả về ngày dự kiến đạt nếu chỉ góp đúng phần được chia, và đã muộn hạn bao lâu. Tài sản ròng không nằm trong kế hoạch vì nó là kết quả của các khoản dành dụm khác.
@@ -533,5 +552,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

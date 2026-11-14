@@ -667,3 +667,31 @@ test('mục tiêu chờ tài sản tăng giá: dự kiến đạt theo tăng gi�
   const flat=goals.evaluate({...goal,annualRate:null},{entries:[],linked:100_000_000,snapshots:[]},TODAY);
   assert.equal(flat.projected,null);assert.equal(flat.growth,null);assert.equal(flat.status,'short');
 });
+
+test('monthlyInflows: tiền vào tài khoản gắn theo tháng; bỏ chuyển nội bộ giữa hai tài khoản cùng gắn, tiền ra, tài khoản chia một phần',()=>{
+  const links=[{profileId:'s',accountId:'93',mode:'all'},{profileId:'s',accountId:'94',mode:'all'},{profileId:'s',accountId:'95',mode:'amount',amount:1}];
+  const tx=new Map([
+    ['s:93',[{date:'2026-10-30T00:00:00+07:00',amount:5_000_000,sourceId:'7',destinationId:'93'},{date:'2026-09-30',amount:5_000_000,sourceId:'7',destinationId:'93'},
+             {date:'2026-10-15',amount:2_000_000,sourceId:'93',destinationId:'7'},{date:'2026-11-02',amount:1_000_000,sourceId:'94',destinationId:'93'},{date:'2026-07-01',amount:9,sourceId:'7',destinationId:'93'}]],
+    ['s:95',[{date:'2026-11-03',amount:8_000_000,sourceId:'7',destinationId:'95'}]]
+  ]);
+  const rows=goals.monthlyInflows({links,transactionsByAccount:tx,today:TODAY});
+  assert.deepEqual(rows.map(row=>[row.month,row.amount,row.count,row.lastDate]),[['2026-09',5_000_000,1,'2026-09-30'],['2026-10',5_000_000,1,'2026-10-30'],['2026-11',0,0,null]]);
+});
+
+test('lạm phát: số hiện tại (còn thiếu, %, mốc) so với mục tiêu theo giá hôm nay; tiền lúc tới hạn chỉ dùng cho phép tính tương lai',()=>{
+  const steps=[{from:2026,rate:5}];
+  const goal=save({target:2_000_000_000,startDate:TODAY,priceDate:TODAY,targetDate:'2044-11-13',inflation:1,annualRate:14,monthlyPlan:5_000_000});
+  const view=goals.evaluate(goal,{entries:[],linked:214_850_000,inflationSteps:steps},TODAY);
+  assert.ok(view.goalAmount>4_700_000_000,`${view.goalAmount}`);
+  assert.equal(view.presentTarget,2_000_000_000);
+  assert.equal(view.remaining,2_000_000_000-214_850_000);
+  near(view.percent,214_850_000/2_000_000_000*100,0.001);
+  assert.deepEqual(view.milestones,{reached:[],next:25});
+  assert.equal(view.achieved,false);
+  // cần góp mỗi tháng vẫn tính theo tiền lúc tới hạn (số đang có tăng 14%/năm)
+  assert.ok(view.requiredMonthly>2_000_000&&view.requiredMonthly<2_500_000,`${view.requiredMonthly}`);
+  // không lạm phát: hai mục tiêu trùng nhau
+  const flat=goals.evaluate({...goal,inflation:null},{entries:[],linked:214_850_000,inflationSteps:steps},TODAY);
+  assert.equal(flat.presentTarget,flat.goalAmount);
+});

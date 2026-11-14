@@ -2881,6 +2881,12 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @container (max-width:760px) { .goals-page .report-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } }
 @media (min-width:861px) { .goals-page .report-metric strong { white-space:nowrap; } }
 .goals-page .health-link-btn svg,.home-goals .health-link-btn svg { width:14px; height:14px; }
+.goal-inflows { margin:10px 0 4px; }
+.goal-inflows p { margin:0 0 6px; color:var(--text-muted); font-size:13px; }
+.goal-inflows ul { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.goal-inflows li { display:grid; grid-template-columns:18px 64px minmax(0,1fr); align-items:center; gap:8px; font-size:13px; color:var(--text-p); }
+.goal-inflows li svg { width:16px; height:16px; }
+.goal-inflows li.pos svg { color:var(--success); } .goal-inflows li.warn svg { color:var(--warning); } .goal-inflows li.neg svg { color:var(--danger); } .goal-inflows li.muted svg { color:var(--text-faint); }
 .goal-tag { display:inline-flex; align-items:center; gap:4px; margin-right:6px; padding:1px 8px; border-radius:99px; background:#ecfdf5; color:#047857; font-size:11px; font-weight:600; font-style:normal; white-space:nowrap; vertical-align:1px; }
 .goal-tag svg { width:12px; height:12px; }
 .goal-owner { display:inline-block; margin-right:6px; padding:1px 8px; border-radius:99px; background:#eef2ff; color:#4338ca; font-size:11px; font-weight:600; font-style:normal; vertical-align:1px; }

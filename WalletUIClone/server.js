@@ -866,6 +866,17 @@ async function contributionStatus(session,goal,links){
   else if(bill.active===false&&goal.status==='active')problems.push('Hóa đơn tự chuyển tiền đang bị tắt trong tab Hóa đơn.');
   return {...config,next:goal.status==='active'?goalsLib.contributionNext(config.day,today):null,problems};
 }
+// Tiền thực tế vào các tài khoản gắn (toàn bộ số dư) của mục tiêu tiết kiệm/cho vay trong 3 tháng gần nhất (goals.monthlyInflows), để mục tiêu góp đều mà người dùng
+// tự chuyển (Góp vốn, chuyển khoản tay) thấy tháng nào đã góp. Mỗi tài khoản đọc trong hồ sơ sở hữu nó; hồ sơ phiên không được xem thì bỏ qua. Lỗi đọc thì null (mục này là phụ).
+async function goalInflows(session,goal,links,today){
+  if(!goalsLib.isSaving(goal.kind)||!['active','paused'].includes(goal.status))return null;
+  const counted=links.filter(link=>link.mode==='all'&&!link.missing);if(!counted.length)return null;
+  const start=`${goalsLib.addMonths(`${today.slice(0,7)}-01`,-2)}`;
+  try{
+    const entries=await Promise.all(counted.map(async link=>{const scope=goalScope(session,link.profileId);return [link.key,scope?await scope.run(()=>getTransactions(start,today,link.accountId)):[]]}));
+    return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today});
+  }catch(error){console.error(`Không đọc được tiền vào tài khoản gắn của mục tiêu #${goal.id}: ${error.message}`);return null}
+}
 // Phạm vi (hồ sơ hoặc nhóm) mà phiên được thấy, để thao tác một mục tiêu nằm ngoài hồ sơ đang xem (popup nhắc hạn): run() chạy việc trong ngữ cảnh phạm vi đó và giữ nguyên phiên.
 function goalScope(session,id){
   const profile=[...visibleProfiles(session),...sharedProfiles(session)].find(item=>item.id===id);
@@ -885,7 +896,7 @@ async function goalsDue(session,days){
   const parts=await Promise.all(scopes.filter(scope=>store.goals(scope.id).some(goal=>goal.status==='active'&&goal.targetDate&&goal.targetDate<=horizon)).map(async scope=>{
     try{
       const overview=await scope.run(goalsOverviewOwn);
-      return goalsLib.dueSoon(overview.rows,today,days).map(({goal,view,links})=>({id:goal.id,scopeId:scope.id,scopeName:scope.name,scopeGroup:scope.group,name:goal.name,kind:goal.kind,icon:goal.icon,color:goal.color,targetDate:goal.targetDate,daysLeft:view.daysLeft,percent:view.percent,current:view.current,goalAmount:view.goalAmount,remaining:view.remaining,unit:view.unit,status:view.status,statusLabel:view.statusLabel,achieved:view.achieved,
+      return goalsLib.dueSoon(overview.rows,today,days).map(({goal,view,links})=>({id:goal.id,scopeId:scope.id,scopeName:scope.name,scopeGroup:scope.group,name:goal.name,kind:goal.kind,icon:goal.icon,color:goal.color,targetDate:goal.targetDate,daysLeft:view.daysLeft,percent:view.percent,current:view.current,goalAmount:view.goalAmount,presentTarget:view.presentTarget,remaining:view.remaining,unit:view.unit,status:view.status,statusLabel:view.statusLabel,achieved:view.achieved,
         links:links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))}));
     }catch(error){console.error(`Không đọc được mục tiêu đến hạn của ${scope.name}: ${error.message}`);return []}
   }));
@@ -1548,8 +1559,8 @@ async function handleApi(req, res, url) {
     }
     if(req.method==='GET'&&goalId&&!entriesPart){
       const row=await goalRowById(goalId);if(!row)throw notFound('Không tìm thấy mục tiêu.');
-      const contribution=row.owner?null:await contributionStatus(session,row.goal,row.links);
-      return json(res,200,{data:{...goalPayload(row,true),contribution:contribution||(row.goal.contribution?.mode==='auto'?{...row.goal.contribution,problems:[]}:null),canEdit,today,meta:goalMeta()}});
+      const [contribution,inflows]=await Promise.all([row.owner?null:contributionStatus(session,row.goal,row.links),goalInflows(session,row.goal,row.links,today)]);
+      return json(res,200,{data:{...goalPayload(row,true),contribution:contribution||(row.goal.contribution?.mode==='auto'?{...row.goal.contribution,problems:[]}:null),inflows,canEdit,today,meta:goalMeta()}});
     }
     if(req.method==='POST'&&!goalId){
       const input=await readJsonBody(req);
