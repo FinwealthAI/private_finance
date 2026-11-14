@@ -1397,24 +1397,25 @@ document.addEventListener('DOMContentLoaded', () => {
       +goalBarHtml(goal)+`<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-facts">${goalFacts(goal)}</div></article>`;
   }
   function goalMetric(label,value,note,cls=''){return `<div class="report-metric"><span>${label}</span><strong class="${cls}">${value}</strong><small>${note||''}</small></div>`}
+  // Thanh tổng hợp gọn đầu trang Mục tiêu: số mục tiêu (góp đều / góp khi phát sinh), số cần để dành mỗi tháng cho mục tiêu góp đều so với số để dành được, tình trạng.
+  // Không có ô "đã tích lũy": cộng tiền của các mục tiêu khác nhau (mua nhà, học phí, cho vay...) không nói lên điều gì.
   function goalSummaryHtml(data){
     const s=data.summary,cap=state.goalCapacity,statusCount=key=>s.byStatus[key]||0,hasGoals=s.following>0;
     const good=statusCount('ahead')+statusCount('on_track'),weak=statusCount('behind')+statusCount('overdue');
-    // "Cần góp mỗi tháng": tổng số phải để dành mỗi tháng để MỌI mục tiêu có hạn kịp hạn (phần còn thiếu chia số tháng còn lại, trừ phần lãi kỳ vọng), so với số tiết kiệm được thực tế.
-    // Chỉ mục tiêu góp đều (máy chủ đã cộng theo cùng quy tắc); mục tiêu góp khi phát sinh / chờ tăng giá chỉ được nhắc số lượng.
-    const active=(data.goals||[]).filter(goal=>goal.status==='active'),needing=active.filter(goal=>goalRegular(goal)&&goal.view.requiredMonthly>0).sort((a,b)=>b.view.requiredMonthly-a.view.requiredMonthly);
-    const top=needing[0],topShare=top&&s.requiredMonthly>0?top.view.requiredMonthly/s.requiredMonthly:0,adhocText=s.adhocCount?`${s.adhocCount} mục tiêu góp khi phát sinh hoặc chờ tài sản tăng giá không tính vào đây`:'';
-    let capacityNote=s.requiredCount&&!(s.requiredMonthly>0)?`${s.requiredCount} mục tiêu góp đều đã tự đủ khi tới hạn (nhờ lãi / tăng giá kỳ vọng), tháng này không cần để dành thêm${adhocText?`. ${adhocText}`:''}`:s.requiredCount?`Tổng phải để dành mỗi tháng cho ${s.requiredCount} mục tiêu góp đều để kịp hạn${needing.length>1&&topShare>=0.4?`; riêng “${esc(top.name)}” cần ${moneyShort(top.view.requiredMonthly)}`:''}${adhocText?`. ${adhocText}`:''}`:adhocText?`Chưa có mục tiêu góp đều. ${adhocText}.`:'Đặt hạn để biết số cần góp';
-    let cls='';
-    if(s.requiredMonthly>0&&cap&&Number.isFinite(cap.capacity)){const gap=cap.capacity-s.requiredMonthly;cls=gap>=0?'pos':'neg';capacityNote+=`. Bạn để dành được trung bình ${moneyShort(Math.max(cap.capacity,0))}/tháng (${cap.window} tháng gần nhất) → ${gap>=0?`dư ${moneyShort(gap)}`:`thiếu ${moneyShort(-gap)}`}/tháng`}
-    // "Đã tích lũy": cộng số đã có của các mục tiêu tiết kiệm & cho vay đang theo đuổi (mỗi mục tiêu tính tối đa bằng số tiền mục tiêu), so với tổng số tiền mục tiêu.
-    const saving=active.filter(goal=>isSavingKind(goal.kind)),held=goal=>Math.min(goal.view.current,goal.view.goalAmount),biggest=[...saving].sort((a,b)=>held(b)-held(a))[0];
-    const savingNote=s.saveTarget>0?`Cộng ${saving.length} mục tiêu tiết kiệm & cho vay: đã có trên tổng ${moneyShort(s.saveTarget)} cần có (${Math.round(s.saveCurrent/s.saveTarget*100)}%)${saving.length>1&&biggest&&s.saveCurrent>0&&held(biggest)/s.saveCurrent>=0.5?`; riêng “${esc(biggest.name)}” ${moneyShort(held(biggest))}`:''}`:'Chưa có mục tiêu tiết kiệm hoặc cho vay';
-    return `<div class="report-metric-grid goals-summary">`
-      +goalMetric('Đang theo đuổi',String(s.following),s.achievedPending?`${s.achievedPending} mục tiêu đã đạt, chờ bạn xác nhận hoàn thành`:s.done?`${s.done} đã hoàn thành`:'')
-      +goalMetric('Đã tích lũy',s.saveTarget>0?moneyShortHtml(s.saveCurrent):'—',savingNote)
-      +goalMetric('Cần góp mỗi tháng',s.requiredCount?moneyShortHtml(s.requiredMonthly):'—',capacityNote,cls)
-      +goalMetric('Tình trạng',hasGoals?`${good} tốt${weak?` · ${weak} cần chú ý`:''}`:'—',hasGoals?`${statusCount('ahead')} vượt · ${statusCount('on_track')} đúng · ${statusCount('behind')} chậm · ${statusCount('overdue')} quá hạn`:'',weak?'neg':good?'pos':'')
+    const active=(data.goals||[]).filter(goal=>goal.status==='active'),regular=active.filter(goalRegular).length;
+    const countNote=[regular?`${regular} góp đều`:'',active.length-regular?`${active.length-regular} góp khi phát sinh`:'',s.achievedPending?`${s.achievedPending} đã đạt, chờ xác nhận`:''].filter(Boolean).join(' · ');
+    // "Cần góp mỗi tháng" chỉ cộng mục tiêu góp đều (máy chủ cộng theo cùng quy tắc với Kế hoạch tháng này).
+    let need='—',needNote=s.adhocCount?'chưa có mục tiêu góp đều':'đặt hạn để biết số cần góp',cls='';
+    if(s.requiredCount&&!(s.requiredMonthly>0)){need=moneyShortHtml(0);needNote='mục tiêu góp đều đã tự đủ nhờ lãi kỳ vọng'}
+    else if(s.requiredCount){
+      need=moneyShortHtml(s.requiredMonthly);needNote=`cho ${s.requiredCount} mục tiêu góp đều`;
+      if(cap&&Number.isFinite(cap.capacity)){const gap=cap.capacity-s.requiredMonthly;cls=gap>=0?'pos':'neg';needNote+=` · để dành TB ${moneyShort(Math.max(cap.capacity,0))} → ${gap>=0?'dư':'thiếu'} ${moneyShort(Math.abs(gap))}`}
+    }
+    const stat=(label,value,note,className='')=>`<div class="goals-stat"><span>${label}</span><strong class="${className}">${value}</strong>${note?`<small>${note}</small>`:''}</div>`;
+    return `<div class="goals-summary goals-summary-bar">`
+      +stat('Đang theo đuổi',String(s.following),countNote)
+      +stat('Cần góp mỗi tháng',need,needNote,cls)
+      +stat('Tình trạng',hasGoals?`${good} tốt${weak?` · <span class="neg">${weak} cần chú ý</span>`:''}`:'—',hasGoals?`${statusCount('ahead')} vượt · ${statusCount('on_track')} đúng · ${statusCount('behind')} chậm${statusCount('overdue')?` · ${statusCount('overdue')} quá hạn`:''}`:'',weak?'':good?'pos':'')
       +`</div>`;
   }
   function goalAlertsHtml(data){
