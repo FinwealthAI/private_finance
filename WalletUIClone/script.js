@@ -1344,6 +1344,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Góp đều = đặt "Góp đều mỗi tháng" hoặc bật góp tự động (goals.js contributesMonthly). Mục tiêu còn lại (góp khi có phát sinh, chờ tài sản tăng giá) không có "cần góp mỗi tháng":
   // con số của chúng là "nếu không góp thêm, đến hạn còn thiếu bao nhiêu" (view.idle, đã tính lãi / tăng giá kỳ vọng nếu có).
   const goalRegular=goal=>Boolean(goal.view?.regular);
+  // Thẻ nhắc mục tiêu GÓP ĐỀU (đặt "Góp đều mỗi tháng" hoặc bật góp tự động), kèm số tiền mỗi tháng; mục tiêu góp khi phát sinh không gắn thẻ.
+  const goalRegularTag=goal=>{if(!goalRegular(goal)||!['active','paused'].includes(goal.status))return '';const auto=goal.contribution?.mode==='auto',amount=auto?goal.contribution.amount:goal.monthlyPlan;return `<span class="goal-tag" title="${auto?`Tự động chuyển ${money(amount)} ngày ${goal.contribution.day} hằng tháng`:`Bạn định góp đều ${money(amount)} mỗi tháng`}"><i data-lucide="repeat"></i>${auto?'Góp tự động':'Góp đều'} ${moneyShort(amount)}/tháng</span>`};
   const goalIdleShortText=goal=>{const idle=goal.view?.idle;if(!idle)return '';return idle.shortfall<=0.5?'không góp thêm vẫn đủ khi tới hạn':`không góp thêm thì đến hạn thiếu ${goal.kind==='runway'?goalMonthsText(idle.shortfall):moneyShort(idle.shortfall)}`};
   // Số tiền đọc thành chữ ngắn để kiểm tra nhanh số 0 khi gõ: 2500000000 → "2 tỷ 500 triệu".
   function goalSpoken(value){
@@ -1393,7 +1395,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function goalCardHtml(goal){
     const kind=state.goals?.meta?.kinds?.[goal.kind]?.label||'';
     return `<article class="goal-card ${goal.status}" tabindex="0" role="button" data-goal-open="${goal.id}" aria-label="Mở mục tiêu ${esc(goal.name)}">`
-      +`<header>${goalIconHtml(goal)}<div class="goal-title"><b>${esc(goal.name)}</b><small>${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(kind)}${goal.priority===1?' · ưu tiên cao':goal.priority===3?' · ưu tiên thấp':''}</small></div>${goalChip(goal)}</header>`
+      +`<header>${goalIconHtml(goal)}<div class="goal-title"><b>${esc(goal.name)}</b><small>${goalRegularTag(goal)}${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(kind)}${goal.priority===1?' · ưu tiên cao':goal.priority===3?' · ưu tiên thấp':''}</small></div>${goalChip(goal)}</header>`
       +goalBarHtml(goal)+`<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-facts">${goalFacts(goal)}</div></article>`;
   }
   function goalMetric(label,value,note,cls=''){return `<div class="report-metric"><span>${label}</span><strong class="${cls}">${value}</strong><small>${note||''}</small></div>`}
@@ -1409,7 +1411,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let need='—',needNote=s.adhocCount?'chưa có mục tiêu góp đều':'đặt hạn để biết số cần góp',cls='';
     if(s.requiredCount&&!(s.requiredMonthly>0)){need=moneyShortHtml(0);needNote='mục tiêu góp đều đã tự đủ nhờ lãi kỳ vọng'}
     else if(s.requiredCount){
-      need=moneyShortHtml(s.requiredMonthly);needNote=`cho ${s.requiredCount} mục tiêu góp đều`;
+      // Ít mục tiêu góp đều thì ghi thẳng tên, để biết số này là của mục tiêu nào.
+      const paying=active.filter(goal=>goalRegular(goal)&&goal.view.requiredMonthly>0);
+      need=moneyShortHtml(s.requiredMonthly);needNote=paying.length&&paying.length<=2?`cho ${paying.map(goal=>`“${esc(goal.name)}”`).join(', ')}`:`cho ${s.requiredCount} mục tiêu góp đều`;
       if(cap&&Number.isFinite(cap.capacity)){const gap=cap.capacity-s.requiredMonthly;cls=gap>=0?'pos':'neg';needNote+=` · để dành TB ${moneyShort(Math.max(cap.capacity,0))} → ${gap>=0?'dư':'thiếu'} ${moneyShort(Math.abs(gap))}`}
     }
     const stat=(label,value,note,className='')=>`<div class="goals-stat"><span>${label}</span><strong class="${className}">${value}</strong>${note?`<small>${note}</small>`:''}</div>`;
@@ -1610,7 +1614,8 @@ document.addEventListener('DOMContentLoaded', () => {
       goalMetric('Đà hiện tại',view.pace===null?'—':`${view.pace<0?'−':''}${goal.kind==='runway'?goalMonthsText(Math.abs(view.pace)):money(Math.abs(view.pace))}/tháng`,view.pace===null?'Cần ít nhất 14 ngày dữ liệu':`${goalRegular(goal)?'':'gồm cả tăng giá và khoản góp · '}trung bình tối đa 90 ngày gần nhất${goal.kind==='runway'&&view.paceMoney!==null?` · ≈ ${money(Math.abs(view.paceMoney))}/tháng`:''}`,view.pace!==null&&view.pace<0?'neg':''),
       waiting?(rate?rateMetric:''):!goalRegular(goal)?rateMetric:
       goalMetric('Tiến độ so với kế hoạch',view.gap===null?'—':`${view.gap>=0?'+':'−'}${goalVal(goal,Math.abs(view.gap))}`,lead||'Cần đặt hạn để có đường kế hoạch',view.gap===null?'':view.gap>=0?'pos':'neg'),
-      goalMetric('Mốc tiếp theo',view.milestones.next?`${view.milestones.next}%`:'Đã xong',view.milestones.next?`còn ${goalVal(goal,Math.max(view.goalAmount*view.milestones.next/100-view.current,0))}`:'Đã đạt đủ 100%'),
+      // Mốc 25/50/75/100% của số tiền mục tiêu: ghi rõ mốc là bao nhiêu tiền, đang ở bao nhiêu % và còn bao nhiêu nữa thì chạm mốc.
+      goalMetric('Mốc tiếp theo',view.milestones.next?goalVal(goal,view.goalAmount*view.milestones.next/100):'Đã xong',view.milestones.next?`= ${view.milestones.next}% mục tiêu · đang ở ${Math.floor(view.percentRaw)}%, còn ${goalVal(goal,Math.max(view.goalAmount*view.milestones.next/100-view.current,0))} nữa thì chạm mốc`:'Đã đạt đủ 100%'),
       goalMetric('Bắt đầu',formatDay(goal.startDate),goal.targetDate?`hạn ${formatDay(goal.targetDate)}`:'không đặt hạn')
     ].filter(Boolean);
     const gapNote=view.planGap!==null&&view.planGap>0&&goal.monthlyPlan?`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Mức dự định góp ${money(goal.monthlyPlan)}/tháng thấp hơn mức cần ${money(view.requiredMonthly)}/tháng để kịp hạn. Tăng mức góp, kéo dài hạn hoặc giảm số tiền mục tiêu.</span></div>`:'';
@@ -1618,7 +1623,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const whatIfInitial=goal.monthlyPlan||view.requiredMonthly||(view.paceMoney>0?Math.round(view.paceMoney):'');
     const whatIf=['active','paused'].includes(status)&&!view.achieved?`<section class="health-section goal-whatif"><div class="health-section-head"><h2>Thử mức góp</h2><p>Chỉ để xem trước, không lưu.</p></div><div class="goal-whatif-row"><label for="goalWhatIf">Nếu góp mỗi tháng</label><input type="number" class="form-input" id="goalWhatIf" min="0" step="100000" inputmode="numeric" value="${whatIfInitial}"><span>đ</span></div><p class="goal-whatif-out" id="goalWhatIfOut">${goalWhatIf(goal,Number(whatIfInitial)||0)}</p></section>`:'';
     box.innerHTML=`<div class="goal-detail-head"><button type="button" class="health-link-btn goal-back" data-goal-action="back"><i data-lucide="arrow-left"></i> Tất cả mục tiêu</button></div>`
-      +`<div class="goal-detail-title">${goalIconHtml(goal)}<div><h2>${esc(goal.name)}</h2><small>${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(state.goals.meta.kinds[goal.kind]?.label||'')} · ${goalChip(goal)}</small></div></div>`
+      +`<div class="goal-detail-title">${goalIconHtml(goal)}<div><h2>${esc(goal.name)}</h2><small>${goalRegularTag(goal)}${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(state.goals.meta.kinds[goal.kind]?.label||'')} · ${goalChip(goal)}</small></div></div>`
       +(actions?`<div class="goal-actions">${actions}</div>`:'')
       +(goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
@@ -2029,7 +2034,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(!active.length){box.hidden=true;return}
       const weak=active.filter(goal=>['behind','overdue'].includes(goal.view.status)).length;
       box.innerHTML=`<div class="upcoming-head"><div class="upcoming-title"><h3>Mục tiêu</h3><span class="upcoming-summary">${active.length} đang theo đuổi${weak?` · <span class="neg">${weak} cần chú ý</span>`:''}</span></div><button type="button" class="health-link-btn" data-home-goal="all">Xem tất cả <i data-lucide="arrow-right"></i></button></div>`
-        +`<div class="home-goal-list">${active.slice(0,4).map(goal=>`<button type="button" class="home-goal" data-home-goal="${goal.id}">${goalIconHtml(goal)}<span class="home-goal-main"><b>${esc(goal.name)}${goal.owner?` <em class="goal-owner">${esc(goal.owner.label)}</em>`:''}</b>${goalBarHtml(goal)}<small>${goalVal(goal,goal.view.current)} / ${goalVal(goal,goal.view.goalAmount)}${goal.targetDate?` · ${goalDueText(goal.view.daysLeft)}`:''}${goal.view.requiredMonthly===null?'':goalCoveredByReturn(goal)?' · không cần góp thêm':goalRegular(goal)?` · cần ${money(goal.view.requiredMonthly)}/tháng`:goal.view.idle?` · ${goalIdleShortText(goal)}`:''}</small></span><span class="home-goal-side"><strong>${Math.round(goal.view.percent)}%</strong>${goalChip(goal)}</span></button>`).join('')}</div>`;
+        +`<div class="home-goal-list">${active.slice(0,4).map(goal=>`<button type="button" class="home-goal" data-home-goal="${goal.id}">${goalIconHtml(goal)}<span class="home-goal-main"><b>${esc(goal.name)}${goalRegularTag(goal)?` ${goalRegularTag(goal)}`:''}${goal.owner?` <em class="goal-owner">${esc(goal.owner.label)}</em>`:''}</b>${goalBarHtml(goal)}<small>${goalVal(goal,goal.view.current)} / ${goalVal(goal,goal.view.goalAmount)}${goal.targetDate?` · ${goalDueText(goal.view.daysLeft)}`:''}${goal.view.requiredMonthly===null?'':goalCoveredByReturn(goal)?' · không cần góp thêm':goalRegular(goal)?` · cần ${money(goal.view.requiredMonthly)}/tháng`:goal.view.idle?` · ${goalIdleShortText(goal)}`:''}</small></span><span class="home-goal-side"><strong>${Math.round(goal.view.percent)}%</strong>${goalChip(goal)}</span></button>`).join('')}</div>`;
       box.hidden=false;lucide.createIcons();
     }catch{box.hidden=true}
   }

@@ -2881,6 +2881,8 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @container (max-width:760px) { .goals-page .report-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } }
 @media (min-width:861px) { .goals-page .report-metric strong { white-space:nowrap; } }
 .goals-page .health-link-btn svg,.home-goals .health-link-btn svg { width:14px; height:14px; }
+.goal-tag { display:inline-flex; align-items:center; gap:4px; margin-right:6px; padding:1px 8px; border-radius:99px; background:#ecfdf5; color:#047857; font-size:11px; font-weight:600; font-style:normal; white-space:nowrap; vertical-align:1px; }
+.goal-tag svg { width:12px; height:12px; }
 .goal-owner { display:inline-block; margin-right:6px; padding:1px 8px; border-radius:99px; background:#eef2ff; color:#4338ca; font-size:11px; font-weight:600; font-style:normal; vertical-align:1px; }
 .goal-scope-note { display:flex; align-items:flex-start; gap:8px; color:var(--text-muted); font-size:13px; }
 .goal-scope-note i,.goal-scope-note svg { flex-shrink:0; width:16px; height:16px; margin-top:2px; }
