@@ -852,7 +852,7 @@ function linkOwnersBreakdown(linkRows,entries){
 const CONTRIBUTION_SOURCE_GROUPS=['cash','earmarked'],CONTRIBUTION_TARGET_GROUPS=['cash','earmarked','securities','realEstate'];
 const contributionBillName=goal=>`Góp mục tiêu: ${goal.name}`.slice(0,255);
 function contributionBillBody(goal,config,previousSince=null){
-  const today=todayLocal(),first=goalsLib.contributionNext(config.day,today);
+  const today=todayLocal(),first=goalsLib.contributionAnchor(config.day,today);
   const rule={auto:true,direction:'invest',accountId:config.sourceId,targetId:config.targetId,category:'',subcategory:'',amount:config.amount,since:previousSince||today};
   return billInput({name:contributionBillName(goal),amountMin:config.amount,amountMax:config.amount,date:first,repeatFreq:'monthly',skip:0,active:goal.status==='active',notes:`Tự tạo từ mục tiêu “${goal.name}” (#${goal.id}). Sửa hoặc tắt ở trang Mục tiêu.`},rule);
 }

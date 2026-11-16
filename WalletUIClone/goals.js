@@ -429,7 +429,10 @@ function cleanEntry(input,{today,manualTotal,contributors=null}){
 }
 // ----- Góp tự động hằng tháng -----
 // Chỉ mục tiêu tiết kiệm/cho vay. Ngày góp 1-28 (tránh tháng ngắn). Trả về cấu hình đã chuẩn hóa; tài khoản được máy chủ kiểm tra thêm với Firefly.
-const CONTRIBUTION_MAX_DAY=28;
+// Ngày góp 1–31: tháng không có ngày đó (31/11, 30/02) thì góp vào ngày cuối tháng, tháng sau lại đúng ngày đã chọn.
+const CONTRIBUTION_MAX_DAY=31;
+const daysInMonth=(year,month)=>new Date(Date.UTC(year,month,0)).getUTCDate();
+const dayOf=(year,month,day)=>`${year}-${String(month).padStart(2,'0')}-${String(Math.min(day,daysInMonth(year,month))).padStart(2,'0')}`;
 function cleanContribution(input){
   const mode=input?.mode==='auto'?'auto':'manual';
   if(mode==='manual')return {mode};
@@ -443,9 +446,16 @@ function cleanContribution(input){
 }
 // Ngày góp kế tiếp (từ hôm nay, kể cả hôm nay) cho ngày `day` của tháng.
 function contributionNext(day,today){
-  const [year,month,current]=today.split('-').map(Number),pick=(y,m)=>`${y}-${String(m).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-  if(current<=day)return pick(year,month);
-  return month===12?pick(year+1,1):pick(year,month+1);
+  const [year,month,current]=today.split('-').map(Number);
+  if(current<=Math.min(day,daysInMonth(year,month)))return dayOf(year,month,day);
+  return month===12?dayOf(year+1,1,day):dayOf(year,month+1,day);
+}
+// Ngày bắt đầu của hóa đơn góp tự động: bills.js lặp theo ngày-trong-tháng của ngày bắt đầu (co lại ở tháng ngắn), nên ngày bắt đầu phải mang đúng `day`.
+// Kỳ đầu rơi vào tháng ngắn (ngày 31 mà kỳ đầu là 30/11) thì lùi về tháng gần nhất có ngày đó; các kỳ trước `since` (hôm nay) không bao giờ được ghi.
+function contributionAnchor(day,today){
+  let [year,month]=contributionNext(day,today).split('-').map(Number);
+  while(daysInMonth(year,month)<day){month-=1;if(month===0){month=12;year-=1}}
+  return dayOf(year,month,day);
 }
 
 // Mục tiêu cần nhắc xử lý: đang theo đuổi (không tạm dừng/lưu trữ/hoàn thành), có hạn, và hạn còn không quá `days` ngày kể từ hôm nay HOẶC đã quá hạn mà chưa xử lý.
@@ -605,5 +615,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={cleanRunwayTarget,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={contributionAnchor,cleanRunwayTarget,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

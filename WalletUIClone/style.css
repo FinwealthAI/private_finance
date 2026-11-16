@@ -3009,3 +3009,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 #goalWaySeg[hidden], #goalAutoOff[hidden], #goalManualBox[hidden], #goalAutoBox[hidden] { display:none; }
 #goalAutoOff { margin-right:auto; }
 #goalAutoBox .goal-alert-stack { margin-bottom:12px; }
+
+/* Cách góp đều trong form sửa mục tiêu */
+.goal-way-box .goal-seg { margin:6px 0 8px; }
+.goal-way-auto { display:flex; flex-direction:column; gap:10px; margin:4px 0 6px; }

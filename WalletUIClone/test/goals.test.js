@@ -504,8 +504,9 @@ test('góp tự động: kiểm tra cấu hình, ngày góp kế tiếp',()=>{
   const ok={mode:'auto',profileId:'primary',sourceId:'3',targetId:'13',amount:'5000000',day:'5'};
   assert.deepEqual(goals.cleanContribution(ok),{mode:'auto',profileId:'primary',sourceId:'3',targetId:'13',amount:5_000_000,day:5});
   assert.throws(()=>goals.cleanContribution({...ok,amount:0}),/lớn hơn 0/);
-  assert.throws(()=>goals.cleanContribution({...ok,day:29}),/từ 1 đến 28/);
-  assert.throws(()=>goals.cleanContribution({...ok,day:0}),/từ 1 đến 28/);
+  assert.equal(goals.cleanContribution({...ok,day:29}).day,29);
+  assert.throws(()=>goals.cleanContribution({...ok,day:32}),/từ 1 đến 31/);
+  assert.throws(()=>goals.cleanContribution({...ok,day:0}),/từ 1 đến 31/);
   assert.throws(()=>goals.cleanContribution({...ok,targetId:'3'}),/khác nhau/);
   assert.throws(()=>goals.cleanContribution({...ok,sourceId:'x'}),/tài khoản nguồn/);
   assert.throws(()=>goals.cleanContribution({...ok,profileId:''}),/tài khoản nguồn/);
@@ -711,4 +712,20 @@ test('số tháng sống được là báo cáo: không còn tạo mục tiêu m
   assert.equal(goals.cleanRunwayTarget({months:0,tier:'tier1'}),null);
   assert.equal(goals.cleanRunwayTarget({months:null}),null);
   for(const bad of [{months:-3},{months:601},{months:'abc'},{months:12,tier:'tier9'}])assert.throws(()=>goals.cleanRunwayTarget(bad),error=>error.status===400);
+});
+
+test('góp tự động: ngày 29–31 chạy được, tháng ngắn rơi vào ngày cuối tháng, tháng sau lại đúng ngày',()=>{
+  const bills=require('../bills');
+  assert.equal(goals.contributionNext(31,'2026-11-16'),'2026-11-30');
+  assert.equal(goals.contributionNext(31,'2026-12-05'),'2026-12-31');
+  assert.equal(goals.contributionNext(30,'2027-02-10'),'2027-02-28');
+  assert.equal(goals.contributionNext(5,'2026-11-16'),'2026-12-05');
+  assert.equal(goals.contributionNext(16,'2026-11-16'),'2026-11-16');
+  assert.equal(goals.contributionAnchor(31,'2026-11-16'),'2026-10-31');
+  assert.equal(goals.contributionAnchor(30,'2027-02-10'),'2027-01-30');
+  assert.equal(goals.contributionAnchor(5,'2026-11-16'),'2026-12-05');
+  // Hóa đơn bắt đầu từ ngày neo, chỉ ghi từ hôm nay: 30/11, 31/12, 31/01, 28/02, 31/03 (không trôi về 28 sau tháng 2)
+  assert.deepEqual(bills.dueDates({first:goals.contributionAnchor(31,'2026-11-16'),freq:'monthly',since:'2026-11-16',until:'2027-03-31'}),['2026-11-30','2026-12-31','2027-01-31','2027-02-28','2027-03-31']);
+  assert.equal(goals.cleanContribution({mode:'auto',profileId:'p',sourceId:'1',targetId:'2',amount:3e6,day:31}).day,31);
+  assert.throws(()=>goals.cleanContribution({mode:'auto',profileId:'p',sourceId:'1',targetId:'2',amount:3e6,day:32}),error=>error.status===400);
 });
