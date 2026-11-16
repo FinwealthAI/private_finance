@@ -437,42 +437,8 @@ test('mốc lạm phát: kiểm tra, sắp xếp, ghép theo từng năm; năm t
   assert.ok(average>2&&average<4,`${average}`);
 });
 
-const planRow=(id,name,priority,required,extra={},viewExtra={})=>({goal:{id,name,kind:'save',priority,targetDate:'2027-11-13',status:'active',annualRate:null,monthlyPlan:1_000_000,...extra},view:{requiredMonthly:required,current:0,goalAmount:required*12,achieved:false,daysLeft:365,monthsLeft:365/goals.MONTH_DAYS,unit:'money',...viewExtra}});
 
-test('allocatePlan: ưu tiên cao được cấp đủ trước, hết tiền thì mục tiêu sau nhận phần còn lại và muộn hạn',()=>{
-  const rows=[planRow(1,'Du lịch',2,5_000_000),planRow(2,'Quỹ khẩn cấp',1,6_000_000),planRow(3,'Mua xe',3,4_000_000)];
-  const plan=goals.allocatePlan(rows,10_000_000,TODAY);
-  assert.deepEqual(plan.rows.map(row=>row.name),['Quỹ khẩn cấp','Du lịch','Mua xe']);
-  assert.deepEqual(plan.rows.map(row=>row.allocated),[6_000_000,4_000_000,0]);
-  assert.deepEqual(plan.rows.map(row=>row.state),['full','partial','none']);
-  assert.equal(plan.required,15_000_000);assert.equal(plan.allocated,10_000_000);assert.equal(plan.shortfall,5_000_000);assert.equal(plan.surplus,0);
-  // Du lịch được 4/5 số cần: đạt sau khoảng 12/0,8 = 15 tháng, muộn hạn; gợi ý dời hạn
-  const travel=plan.rows[1];
-  assert.equal(travel.onTime,false);assert.ok(travel.lateDays>60&&travel.lateDays<120,`${travel.lateDays}`);
-  assert.ok(travel.extendTo>"2027-11-13"&&travel.extendTo>=travel.projectedDate,`${travel.extendTo}`);
-  // Mua xe không được chia gì: không có ngày dự kiến
-  assert.equal(plan.rows[2].projectedDate,null);assert.equal(plan.rows[2].extendTo,null);
-  // đủ tiền: mọi mục tiêu kịp hạn, dư còn lại
-  const rich=goals.allocatePlan(rows,20_000_000,TODAY);
-  assert.ok(rich.rows.every(row=>row.state==='full'&&row.onTime));
-  assert.equal(rich.surplus,5_000_000);assert.equal(rich.shortfall,0);
-  // chưa biết khả năng tiết kiệm
-  const unknown=goals.allocatePlan(rows,null,TODAY);
-  assert.equal(unknown.capacity,null);assert.equal(unknown.rows[0].allocated,null);assert.equal(unknown.shortfall,null);
-});
 
-test('allocatePlan: bỏ tài sản ròng, mục tiêu đã đạt/tạm dừng/không hạn; cùng ưu tiên thì hạn gần trước; mục tiêu tháng sống đổi qua chi phí sinh hoạt',()=>{
-  const rows=[
-    planRow(1,'Xa',2,3_000_000,{targetDate:'2028-11-13'}),planRow(2,'Gần',2,3_000_000,{targetDate:'2027-05-13'}),
-    planRow(3,'Tài sản ròng',1,9_000_000,{kind:'networth'}),planRow(4,'Tạm dừng',1,2_000_000,{status:'paused'}),
-    planRow(5,'Đã đạt',1,2_000_000,{},{achieved:true}),planRow(6,'Không hạn',1,0,{targetDate:null},{requiredMonthly:null,daysLeft:null,monthsLeft:null}),
-    planRow(7,'Sống 6 tháng',1,10_000_000,{kind:'runway'},{current:2,goalAmount:6,livingCost:10_000_000,unit:'months'})
-  ];
-  const plan=goals.allocatePlan(rows,13_000_000,TODAY);
-  assert.deepEqual(plan.rows.map(row=>row.name),['Sống 6 tháng','Gần','Xa']);
-  assert.equal(plan.withoutDeadline,1);
-  assert.deepEqual(plan.rows.map(row=>row.allocated),[10_000_000,3_000_000,0]);
-});
 
 test('contributions: gộp theo người, phần chưa rõ nguồn xếp cuối, phần trăm trên tổng phần dương',()=>{
   const result=goals.contributions([
@@ -607,33 +573,7 @@ test('goals.js chạy được trong trình duyệt (không có module): lộ ra
   assert.equal(context.FinwealthGoals.contributionNext(5,'2026-12-20'),'2027-01-05');
 });
 
-test('allocatePlan: chỉ chia cho mục tiêu góp đều (đặt mức góp mỗi tháng hoặc góp tự động); mục tiêu góp khi phát sinh chỉ được đếm',()=>{
-  const rows=[
-    planRow(1,'Quỹ khẩn cấp',1,6_000_000),
-    planRow(2,'Cho em vay',1,8_000_000,{monthlyPlan:null}),
-    planRow(3,'Du lịch',2,3_000_000,{monthlyPlan:null,contribution:{mode:'auto',amount:2_500_000}}),
-    planRow(4,'Sửa nhà',2,4_000_000,{monthlyPlan:0})
-  ];
-  const plan=goals.allocatePlan(rows,20_000_000,TODAY);
-  assert.deepEqual(plan.rows.map(row=>row.name),['Quỹ khẩn cấp','Du lịch']);
-  assert.equal(plan.adhoc,2);
-  assert.equal(plan.required,9_000_000);assert.equal(plan.surplus,11_000_000);
-  assert.deepEqual(plan.rows.map(row=>[row.planned,row.auto]),[[1_000_000,null],[null,2_500_000]]);
-  assert.equal(goals.contributesMonthly({monthlyPlan:null,contribution:{mode:'manual'}}),false);
-});
 
-test('allocatePlan: mục tiêu góp đều đã tự đủ nhờ lãi kỳ vọng (cần góp 0) được nêu tên ở covered, không lẫn vào số góp khi phát sinh',()=>{
-  const rows=[
-    planRow(1,'Quỹ khẩn cấp',1,6_000_000),
-    planRow(2,'Học phí',2,0,{annualRate:14},{requiredMonthly:0,current:300_000_000}),
-    planRow(3,'Sửa nhà',2,4_000_000,{monthlyPlan:null}),
-    planRow(4,'Du lịch',2,0,{monthlyPlan:null},{requiredMonthly:0})
-  ];
-  const plan=goals.allocatePlan(rows,20_000_000,TODAY);
-  assert.deepEqual(plan.rows.map(row=>row.name),['Quỹ khẩn cấp']);
-  assert.deepEqual(plan.covered.map(item=>[item.name,item.annualRate]),[['Học phí',14]]);
-  assert.equal(plan.adhoc,1);
-});
 
 test('mục tiêu không góp đều: idle = nếu không góp thêm thì đến hạn có/thiếu bao nhiêu (theo tăng giá kỳ vọng); Cần góp mỗi tháng chỉ cộng mục tiêu góp đều',()=>{
   const waiting=save({target:1_000_000_000,startValue:500_000_000,startDate:'2026-01-01',targetDate:'2031-11-13',annualRate:10});
@@ -703,4 +643,24 @@ test('mergeSharedLinks: người được chia sẻ chỉ gắn/bỏ tài khoả
   const merged=goals.mergeSharedLinks({existing,submitted,editorProfileIds:['madam']});
   assert.deepEqual(merged.map(goals.linkKey),['boss:1','madam:8']);
   assert.equal(merged[1].mode,'amount');
+});
+
+test('monthPlan: tháng này cần góp — mức người dùng đặt (hoặc tự động), đã góp, còn lại; không phải mức tối thiểu để kịp hạn',()=>{
+  const goal=(id,extra={})=>({goal:{id,name:`Mục tiêu ${id}`,kind:'save',status:'active',monthlyPlan:null,contribution:null,...extra},view:{achieved:false,requiredMonthly:9_000_000},owner:null,paid:0});
+  const rows=[
+    {...goal(1,{monthlyPlan:5_000_000}),paid:5_000_000},
+    {...goal(2,{monthlyPlan:3_000_000}),paid:1_000_000},
+    goal(3,{monthlyPlan:2_000_000}),
+    goal(4,{contribution:{mode:'auto',amount:4_000_000,day:20}}),
+    goal(5,{contribution:{mode:'auto',amount:1_000_000,day:5}}),
+    goal(6),
+    {...goal(7,{monthlyPlan:1_000_000}),view:{achieved:true}},
+    goal(8,{monthlyPlan:1_000_000,status:'paused'})
+  ];
+  const plan=goals.monthPlan(rows,'2026-11-16',12_000_000);
+  assert.deepEqual(plan.rows.map(row=>[row.id,row.state,row.left]),[[3,'todo',2_000_000],[5,'todo',1_000_000],[2,'partial',2_000_000],[4,'scheduled',4_000_000],[1,'done',0]]);
+  assert.equal(plan.rows.find(row=>row.id===2).amount,3_000_000,'số cần góp là mức đặt, không phải mức tối thiểu 9 triệu');
+  assert.equal(plan.total,15_000_000);assert.equal(plan.paid,6_000_000);assert.equal(plan.toDo,5_000_000);assert.equal(plan.scheduled,4_000_000);
+  assert.equal(plan.overCapacity,true);assert.equal(plan.adhoc,1);assert.equal(plan.month,'2026-11');
+  assert.equal(goals.monthPlan(rows,'2026-11-16',null).overCapacity,false);
 });

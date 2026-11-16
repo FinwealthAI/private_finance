@@ -1332,7 +1332,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const GOAL_TABS=[['following','Đang theo đuổi',item=>['active','paused'].includes(item.status)],['done','Đã hoàn thành',item=>item.status==='done'],['archived','Lưu trữ',item=>item.status==='archived']];
   const GOAL_MONTH_DAYS=GOALS.MONTH_DAYS;
   state.goals=null;state.goalsTab='following';state.goalDetailId=null;state.goalDetail=null;state.goalCapacity=null;state.goalOptions=null;state.goalModal=null;state.goalEntry=null;state.goalChart=null;
-  let goalsSeq=0,goalPlanSeq=0,goalPlanTimer=null;
+  let goalsSeq=0,goalPlanSeq=0;
   const goalDiff=GOALS.dayDiff,goalAddDays=GOALS.addDays,goalAddMonths=GOALS.addMonths;
   const goalMonthYear=day=>{const [year,month]=day.split('-');return `tháng ${Number(month)}/${year}`};
   const goalMonthsToReach=GOALS.monthsToReach,goalRequiredMonthly=GOALS.requiredMonthly,goalRoundUp=GOALS.roundUp;
@@ -1442,50 +1442,34 @@ document.addEventListener('DOMContentLoaded', () => {
     for(const goal of data.goals.filter(item=>item.status==='active'))for(const note of (goal.advice?.notes||[]).filter(item=>item.level==='warn'))out.push(`<div class="goal-alert warn"><i data-lucide="calendar-clock"></i><span>Sổ tiết kiệm <b>${esc(note.account)}</b> gắn với mục tiêu <b>${esc(goal.name)}</b> ${note.code==='matured'?`đã đáo hạn ${formatDay(note.maturityDate)}, chưa tất toán.`:`đáo hạn ${formatDay(note.maturityDate)}, sau hạn mục tiêu ${-note.gapDays} ngày.`}</span></div>`);
     return out.join('');
   }
-  // ----- Kế hoạch tháng này: chia khả năng tiết kiệm cho các mục tiêu theo ưu tiên -----
+  // ----- Tháng này cần góp: việc cần làm (góp bao nhiêu, đã góp chưa); đủ/thiếu khi tới hạn nằm ở trang chi tiết -----
   const GOAL_PRIORITY_TEXT={1:'ưu tiên cao',2:'ưu tiên vừa',3:'ưu tiên thấp'};
-  function goalPlanRowHtml(row,canEdit){
-    const share=row.share===null?0:Math.round(row.share*100),barColor=row.state==='full'?'#16a34a':row.state==='partial'?'#f59e0b':'#dc2626';
-    let outcome;
-    if(row.state===null)outcome='Chưa biết khả năng tiết kiệm nên chưa chia được.';
-    else if(row.onTime)outcome=row.state==='full'?'Đủ số cần góp, kịp hạn.':'Kịp hạn.';
-    else if(row.state==='none'&&row.projectedDate)outcome=`Không được chia tiền: chỉ nhờ lãi kỳ vọng thì đạt khoảng ${goalMonthYear(row.projectedDate)}, muộn hơn hạn ${row.lateDays>=60?`khoảng ${Math.round(row.lateDays/GOAL_MONTH_DAYS)} tháng`:`${row.lateDays} ngày`}.`;
-    else if(row.projectedDate)outcome=`Chỉ góp phần được chia thì đạt khoảng ${goalMonthYear(row.projectedDate)}, muộn hơn hạn ${row.lateDays>=60?`khoảng ${Math.round(row.lateDays/GOAL_MONTH_DAYS)} tháng`:`${row.lateDays} ngày`}.`;
-    else outcome=row.allocated>0?'Với phần được chia này thì chưa đạt được trong vòng 50 năm.':'Chưa được chia tiền nên chưa có ngày dự kiến.';
-    const extend=canEdit&&!row.owner&&row.extendTo?` <button type="button" class="health-link-btn" data-goal-action="plan-extend" data-id="${row.id}" data-date="${row.extendTo}">Dời hạn đến ${formatDay(row.extendTo)}</button>`:'';
-    return `<div class="goal-plan-row"><div class="goal-plan-name">${goalIconHtml({icon:row.icon,color:row.color})}<div><button type="button" class="goal-plan-link" data-goal-open="${row.id}">${esc(row.name)}</button><small>${row.owner?`<span class="goal-owner">${esc(row.owner.label)}</span>`:''}${GOAL_PRIORITY_TEXT[row.priority]||''} · hạn ${formatDay(row.targetDate)}</small></div></div>`
-      +`<div class="goal-plan-money"><b>${row.allocated===null?'—':money(row.allocated)}</b><small>trên ${money(row.required)} cần góp/tháng${row.allocated===null?'':` · ${share}%`}${row.auto?` · đang tự động ${money(row.auto)}`:row.planned?` · dự định ${money(row.planned)}`:''}</small></div>`
-      +`<div class="goal-plan-bar" aria-hidden="true"><i style="width:${share}%;background:${barColor}"></i></div><p class="goal-plan-out ${row.onTime?'pos':row.onTime===false?'neg':''}">${outcome}${extend}</p></div>`;
-  }
-  function goalPlanSummary(plan){
-    if(plan.capacity===null)return 'Chưa tính được số bạn dành dụm được mỗi tháng (cần thu chi vài tháng gần đây). Nhập số tiền ở trên để thử.';
-    const gap=plan.shortfall>0?`<b class="neg">thiếu ${money(plan.shortfall)}/tháng</b>`:`<b class="pos">dư ${money(plan.surplus)}/tháng</b>`,late=plan.rows.filter(row=>row.onTime===false).length;
-    return `Các mục tiêu góp đều cần <b>${money(plan.required)}</b>/tháng; bạn dành được <b>${money(plan.capacity)}</b>/tháng → ${gap}. ${late?`${late} mục tiêu sẽ muộn hạn nếu chỉ góp phần được chia: mục tiêu ưu tiên cao được cấp đủ trước.`:'Mọi mục tiêu đều kịp hạn.'}`;
+  const GOAL_MONTH_STATE={done:['circle-check','pos','Đã góp đủ'],partial:['circle-alert','warn','Đã góp một phần'],todo:['circle','neg','Chưa góp'],scheduled:['clock','muted','Tự động']};
+  function goalMonthRowHtml(row){
+    const [icon,cls]=GOAL_MONTH_STATE[row.state];
+    const status=row.state==='done'?`Đã góp ${money(row.paid)}`:row.state==='scheduled'?`Tự động chuyển ngày ${row.autoDay}`:row.state==='partial'?`Đã góp ${money(row.paid)}, còn ${money(row.left)}`:'Chưa có khoản nào';
+    return `<li class="goal-month-row ${cls}"><i data-lucide="${icon}"></i><span class="goal-month-name"><button type="button" class="goal-plan-link" data-goal-open="${row.id}">${esc(row.name)}</button>${row.owner?` <small class="goal-muted">${row.owner.shared?'chia sẻ bởi ':''}${esc(row.owner.label)}</small>`:''}</span><b>${money(row.amount)}</b><small class="goal-month-status">${status}</small></li>`;
   }
   function goalPlanHtml(){
     const plan=state.goalPlan;
-    if(!plan||plan.scope!==state.currentProfileId||(!plan.rows.length&&!plan.adhoc&&!(plan.covered||[]).length))return '<section class="health-section goal-plan" id="goalMonthPlan" hidden></section>';
-    const canEdit=Boolean(state.goals?.canEdit);
-    // Chỉ mục tiêu góp đều hằng tháng (đặt "Góp đều mỗi tháng" hoặc bật góp tự động) được chia tiền; mục tiêu góp khi có phát sinh chỉ được nhắc một dòng.
-    const covered=(plan.covered||[]).length?`<p class="goal-muted">${plan.covered.map(item=>`“${esc(item.name)}”`).join(', ')} góp đều nhưng tháng này không cần chia tiền: số đang có${plan.covered.some(item=>item.annualRate)?', sinh lời theo lãi kỳ vọng bạn đặt,':''} đã tự đủ khi tới hạn.</p>`:'';
-    const adhoc=plan.adhoc?`<p class="goal-muted">${plan.adhoc} mục tiêu góp khi có phát sinh hoặc chờ tài sản tăng giá (chưa đặt mức góp đều mỗi tháng) không chia vào kế hoạch. Muốn góp đều cho mục tiêu nào thì Sửa mục tiêu đó và điền “Góp đều mỗi tháng”, hoặc bật góp tự động.</p>`:'';
-    const head=`<div class="health-section-head"><h2>Kế hoạch tháng này</h2><p>Chia số tiền dành dụm được cho các mục tiêu góp đều hằng tháng: ưu tiên cao trước, cùng ưu tiên thì hạn gần trước. Mục tiêu góp khi có phát sinh và tài sản ròng không nằm trong kế hoạch.</p></div>`;
-    if(!plan.rows.length)return `<section class="health-section goal-plan" id="goalMonthPlan">${head}${covered}${adhoc}</section>`;
-    return `<section class="health-section goal-plan" id="goalMonthPlan">${head}`
-      +`<div class="goal-plan-cap"><label for="goalPlanCap">Mỗi tháng dành được</label><input type="number" class="form-input" id="goalPlanCap" min="0" step="500000" inputmode="numeric" value="${plan.capacity===null?'':plan.capacity}" placeholder="Nhập số tiền"><span>đ</span><button type="button" class="health-link-btn" data-goal-action="plan-reset">Dùng số trung bình</button><small>${plan.defaultCapacity!==null?`Trung bình ${plan.window} tháng gần đây: ${money(plan.defaultCapacity)}`:''}</small></div>`
-      +`<p class="goal-plan-sum" id="goalPlanSum">${goalPlanSummary(plan)}</p><div class="goal-plan-list" id="goalPlanList">${plan.rows.map(row=>goalPlanRowHtml(row,canEdit)).join('')}</div>${covered}${adhoc}${plan.withoutDeadline?`<p class="goal-muted">${plan.withoutDeadline} mục tiêu chưa đặt hạn nên không nằm trong kế hoạch.</p>`:''}</section>`;
+    if(!plan||plan.scope!==state.currentProfileId||(!plan.rows.length&&!plan.adhoc))return '<section class="health-section goal-plan" id="goalMonthPlan" hidden></section>';
+    const [year,month]=plan.month.split('-'),title=`Tháng ${Number(month)}/${year} cần góp`;
+    const adhoc=plan.adhoc?`<p class="goal-muted">${plan.adhoc} mục tiêu góp khi có phát sinh không nằm trong danh sách này${plan.rows.length?'':'. Muốn góp đều cho mục tiêu nào thì Sửa mục tiêu đó và điền “Góp đều mỗi tháng”'}.</p>`:'';
+    if(!plan.rows.length)return `<section class="health-section goal-plan" id="goalMonthPlan"><div class="health-section-head"><h2>${title}</h2><p>Chưa có mục tiêu góp đều.</p></div>${adhoc}</section>`;
+    const headline=plan.toDo>0.5?`Còn phải góp <b class="neg">${money(plan.toDo)}</b>`:plan.scheduled>0.5?'Phần còn lại sẽ tự động chuyển':'<b class="pos">Đã góp đủ tháng này</b>';
+    const over=plan.overCapacity?`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Tổng góp đều mỗi tháng (${money(plan.total)}) lớn hơn số bạn để dành được trung bình (${money(plan.capacity)}/tháng${plan.window?`, ${plan.window} tháng gần nhất`:''}).</span></div>`:'';
+    return `<section class="health-section goal-plan" id="goalMonthPlan"><div class="health-section-head"><h2>${title}</h2><p>Các mục tiêu góp đều: số bạn định góp mỗi tháng và tiền đã vào tài khoản gắn (hoặc góp tay) trong tháng.</p></div>`
+      +`<p class="goal-month-total">${headline}${plan.scheduled>0.5&&plan.toDo>0.5?` · ${money(plan.scheduled)} sẽ tự động chuyển`:''} · đã góp ${money(plan.paid)} / ${money(plan.total)}</p>`
+      +`<ul class="goal-month-list">${plan.rows.map(goalMonthRowHtml).join('')}</ul>${over}${adhoc}</section>`;
   }
-  async function loadGoalPlan(capacity){
+  async function loadGoalPlan(){
     const seq=++goalPlanSeq;
     try{
-      const plan=(await api(`/goals/plan${capacity===undefined||capacity===''?'':`?capacity=${encodeURIComponent(capacity)}`}`)).data;if(seq!==goalPlanSeq)return;
-      const typing=document.activeElement?.id==='goalPlanCap';
+      const plan=(await api('/goals/plan')).data;if(seq!==goalPlanSeq)return;
       state.goalPlan={...plan,scope:state.currentProfileId};
-      // Khung kế hoạch có id riêng: id goalPlan là ô "Góp đều mỗi tháng" trong hộp thoại mục tiêu (trùng id từng làm hộp thoại đọc/ghi nhầm vào khung này, số gõ vào ô bị bỏ qua).
+      // Khung có id riêng: id goalPlan là ô "Góp đều mỗi tháng" trong hộp thoại mục tiêu (trùng id từng làm hộp thoại đọc/ghi nhầm vào khung này).
       const node=$('#goalMonthPlan');if(!node||state.goalDetailId)return;
-      if(typing&&$('#goalPlanList')){$('#goalPlanSum').innerHTML=goalPlanSummary(plan);$('#goalPlanList').innerHTML=plan.rows.map(row=>goalPlanRowHtml(row,Boolean(state.goals?.canEdit))).join('')}
-      else node.outerHTML=goalPlanHtml();
-      lucide.createIcons();
+      node.outerHTML=goalPlanHtml();lucide.createIcons();
     }catch{}
   }
   // ----- Ai đã góp (mục tiêu của nhóm) -----
@@ -2034,11 +2018,6 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(action==='done')startGoalDone(goalDoneItemFromState(id));
     else if(action==='archive')goalSetStatus(id,'archived','Đã lưu trữ mục tiêu.');
     else if(action==='delete')goalDelete(id);
-    else if(action==='plan-reset')loadGoalPlan();
-    else if(action==='plan-extend'){
-      const date=button.dataset.date;if(!confirm(`Dời hạn mục tiêu này đến ${formatDay(date)}?`))return;
-      api(`/goals/${id}`,{method:'PUT',body:JSON.stringify({targetDate:date})}).then(async()=>{toast('Đã dời hạn mục tiêu.');await loadGoals();loadHomeGoals()}).catch(error=>toast(error.message,true));
-    }
     else if(action==='del-entry'){
       if(!confirm('Xóa khoản góp này khỏi mục tiêu?'))return;
       api(`/goals/${id}/entries/${button.dataset.entry}`,{method:'DELETE'}).then(async()=>{toast('Đã xóa khoản góp.');await loadGoals();loadHomeGoals()}).catch(error=>toast(error.message,true));
@@ -2050,7 +2029,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const card=event.target.closest('[data-goal-open]');if(card)openGoalDetail(card.dataset.goalOpen);
   });
   $('#goalsContent').addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-goal-open]')){event.preventDefault();openGoalDetail(event.target.dataset.goalOpen)}});
-  $('#goalsContent').addEventListener('input',event=>{if(event.target.id!=='goalPlanCap')return;clearTimeout(goalPlanTimer);goalPlanTimer=setTimeout(()=>loadGoalPlan(event.target.value===''?'':Math.max(0,Math.round(Number(event.target.value)||0))),450)});
   $('#goalDetail').addEventListener('click',event=>{const action=event.target.closest('[data-goal-action]');if(action)handleGoalAction(action)});
   $('#goalDetail').addEventListener('input',event=>{if(event.target.id==='goalWhatIf'&&state.goalDetail)$('#goalWhatIfOut').innerHTML=goalWhatIf(state.goalDetail,Number(event.target.value)||0)});
   $('#refreshGoals').addEventListener('click',()=>loadGoals());

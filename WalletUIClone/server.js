@@ -876,13 +876,13 @@ async function contributionStatus(session,goal,links){
 }
 // Tiền thực tế vào các tài khoản gắn (toàn bộ số dư) của mục tiêu tiết kiệm/cho vay trong 3 tháng gần nhất (goals.monthlyInflows), để mục tiêu góp đều mà người dùng
 // tự chuyển (Góp vốn, chuyển khoản tay) thấy tháng nào đã góp. Mỗi tài khoản đọc trong hồ sơ sở hữu nó; hồ sơ phiên không được xem thì bỏ qua. Lỗi đọc thì null (mục này là phụ).
-async function goalInflows(session,goal,links,today){
+async function goalInflows(session,goal,links,today,months=3){
   if(!goalsLib.isSaving(goal.kind)||!['active','paused'].includes(goal.status))return null;
   const counted=links.filter(link=>link.mode==='all'&&!link.missing);if(!counted.length)return null;
-  const start=`${goalsLib.addMonths(`${today.slice(0,7)}-01`,-2)}`;
+  const start=`${goalsLib.addMonths(`${today.slice(0,7)}-01`,-(months-1))}`;
   try{
     const entries=await Promise.all(counted.map(async link=>{const scope=goalScope(session,link.profileId);return [link.key,scope?await scope.run(()=>getTransactions(start,today,link.accountId)):[]]}));
-    return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today});
+    return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today,months});
   }catch(error){console.error(`Không đọc được tiền vào tài khoản gắn của mục tiêu #${goal.id}: ${error.message}`);return null}
 }
 // ----- Chia sẻ mục tiêu -----
@@ -1079,12 +1079,20 @@ async function goalsCapacity(){
   const now=health.runway.now||{};
   return {capacity:goalsLib.savingCapacity(health.flow,health.month),window:health.flow.window,livingCost:health.runway.livingCost,netWorth:health.netWorth.current,runway:{tier1:now.tier1Months??null,tier2:now.tier2Months??null,tier3:now.tier3Months??null,min:health.runway.min,target:health.runway.target}};
 }
-// Kế hoạch tháng này: chia khả năng tiết kiệm (trung bình từ trang Sức khỏe, hoặc số người dùng thử) cho các mục tiêu theo ưu tiên.
-async function goalsPlan(override){
+// Tháng này cần góp: mỗi mục tiêu góp đều góp bao nhiêu, đã góp được bao nhiêu trong tháng (tiền vào tài khoản gắn + khoản góp tay), góp tự động thì ngày chạy.
+// Số để dành trung bình (trang Sức khỏe) chỉ dùng để cảnh báo khi tổng góp đều vượt nó.
+async function goalsPlan(){
+  const session=requestContext.getStore()?.session,today=todayLocal(),month=today.slice(0,7);
   const [overview,health]=await Promise.all([goalsOverview(),goalsCapacity().catch(()=>null)]);
-  const base=health&&Number.isFinite(health.capacity)?Math.max(Math.round(health.capacity),0):null,capacity=override!==null?override:base;
-  const plan=goalsLib.allocatePlan(overview.rows.map(row=>({goal:row.goal,view:row.view,owner:row.owner||null})),capacity,overview.today);
-  return {...plan,defaultCapacity:base,window:health?.window??null,custom:override!==null};
+  const regular=new Set(overview.rows.filter(row=>row.goal.status==='active'&&!row.view.achieved&&goalsLib.contributesMonthly(row.goal)).map(row=>row.goal.id));
+  const rows=await Promise.all(overview.rows.map(async row=>{
+    if(!regular.has(row.goal.id))return {goal:row.goal,view:row.view,owner:row.owner||null,paid:0};
+    const inflow=(await goalInflows(session,row.goal,row.links,today,1))?.[0]?.amount||0;
+    const manual=(row.entries||[]).filter(entry=>String(entry.date).startsWith(month)&&entry.amount>0).reduce((total,entry)=>total+entry.amount,0);
+    return {goal:row.goal,view:row.view,owner:row.owner||null,paid:inflow+manual};
+  }));
+  const capacity=health&&Number.isFinite(health.capacity)?Math.max(Math.round(health.capacity),0):null;
+  return {...goalsLib.monthPlan(rows,today,capacity),window:health?.window??null};
 }
 // Người có thể được ghi là người góp: thành viên là một người (hồ sơ chung của gia đình là quỹ, không phải người góp).
 const goalContributors=()=>(groupMembers()||[]).filter(member=>!member.common);
@@ -1662,11 +1670,7 @@ async function handleApi(req, res, url) {
     }
     if(req.method==='GET'&&special==='capacity')return json(res,200,{data:await goalsCapacity()});
     if(req.method==='GET'&&special==='due')return json(res,200,{data:await goalsDue(session,dueDays(url.searchParams.get('days')))});
-    if(req.method==='GET'&&special==='plan'){
-      const raw=url.searchParams.get('capacity'),override=raw===null||raw===''?null:Math.max(0,Math.round(Number(raw)));
-      if(override!==null&&(!Number.isFinite(override)||override>1e11))throw badRequest('Số tiền dành mỗi tháng không hợp lệ.');
-      return json(res,200,{data:await goalsPlan(override)});
-    }
+    if(req.method==='GET'&&special==='plan')return json(res,200,{data:await goalsPlan()});
     if(req.method==='GET'&&special==='options'){
       const exclude=Number(url.searchParams.get('exclude'))||null,overview=await goalsOverview(),accounts=await goalAccounts();
       const allocated=goalsLib.allocatedByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),exclude);

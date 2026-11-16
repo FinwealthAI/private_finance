@@ -469,42 +469,25 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
   }
   return keys.map(month=>rows.get(month));
 }
-// ----- Kế hoạch tháng này: chia khả năng tiết kiệm cho các mục tiêu theo ưu tiên -----
-// rows: [{goal, view, owner?}]. capacity: tiền có thể dành mỗi tháng (null = chưa biết). Mục tiêu ưu tiên cao (1) rồi hạn gần được cấp đủ số cần góp trước; hết tiền thì mục tiêu sau nhận phần còn lại.
-// Mỗi mục tiêu trả về ngày dự kiến đạt nếu chỉ góp đúng phần được chia, và đã muộn hạn bao lâu. Tài sản ròng không nằm trong kế hoạch vì nó là kết quả của các khoản dành dụm khác.
-// Chỉ chia cho mục tiêu GÓP ĐỀU hằng tháng (đã đặt mức góp mỗi tháng hoặc bật góp tự động): mục tiêu góp khi có phát sinh không có khoản góp tháng nào để chia, chỉ được đếm ở `adhoc`.
+// ----- Tháng này cần góp: việc cần làm, không phải dự báo -----
+// Góp đều = đặt mức góp mỗi tháng hoặc bật góp tự động; mục tiêu góp khi có phát sinh / chờ tài sản tăng giá không có khoản góp tháng nào (chỉ được đếm ở `adhoc`).
 const contributesMonthly=goal=>num(goal.monthlyPlan)>0||goal.contribution?.mode==='auto';
-function allocatePlan(rows,capacity,today){
-  const cap=capacity===null||capacity===undefined||!Number.isFinite(Number(capacity))?null:Math.max(Math.round(Number(capacity)),0);
-  const live=rows.filter(({goal,view})=>goal.status==='active'&&goal.kind!=='networth'&&!view.achieved);
-  const needing=live.filter(({view})=>num(view.requiredMonthly)>0);
-  const wanted=needing.filter(({goal})=>contributesMonthly(goal))
-    .sort((a,b)=>(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
-  let left=cap;
-  const items=wanted.map(({goal,view,owner})=>{
-    const required=view.requiredMonthly;
-    let allocated=null;
-    if(left!==null){allocated=Math.min(required,Math.floor(left/ROUND_STEP)*ROUND_STEP);left-=allocated}
-    const runway=goal.kind==='runway',living=num(view.livingCost),rate=goal.kind==='debt'||runway?0:num(goal.annualRate);
-    const units=allocated===null?null:runway?(living>0?allocated/living:0):allocated;
-    const months=units===null?null:monthsToReach(view.current,view.goalAmount,units,rate,!isSaving(goal.kind));
-    const date=months!==null&&Number.isFinite(months)&&months<=MAX_YEARS*12?addDays(today,Math.round(months*MONTH_DAYS)):null;
-    const full=allocated!==null&&allocated>=required-0.5;
-    const onTime=allocated===null?null:full||(date!==null&&view.daysLeft>0&&months<=Math.max(1,Math.ceil(view.monthsLeft-1e-9)));
-    const lateDays=date&&goal.targetDate?dayDiff(goal.targetDate,date):null;
-    // Gợi ý dời hạn: ngày cùng ngày-trong-tháng với hạn cũ, sớm nhất mà vẫn kịp ngày dự kiến; chỉ khi muộn không quá 2 năm (xa hơn thì nên tăng mức góp).
-    let extendTo=null;
-    if(onTime===false&&date&&goal.targetDate&&lateDays<=730){let k=1;while(addMonths(goal.targetDate,k)<date&&k<600)k++;extendTo=addMonths(goal.targetDate,k)}
-    return {id:goal.id,name:goal.name,kind:goal.kind,icon:goal.icon,color:goal.color,priority:goal.priority,owner:owner||null,targetDate:goal.targetDate,daysLeft:view.daysLeft,unit:view.unit,
-      planned:num(goal.monthlyPlan)>0?num(goal.monthlyPlan):null,auto:goal.contribution?.mode==='auto'?num(goal.contribution.amount):null,
-      required,allocated,share:allocated===null||required<=0?null:Math.min(allocated/required,1),state:allocated===null?null:full?'full':allocated>0?'partial':'none',
-      onTime,projectedDate:date,lateDays:onTime===false?lateDays:null,extendTo};
-  });
-  const required=sum(items.map(item=>item.required)),allocated=cap===null?null:sum(items.map(item=>item.allocated));
-  return {capacity:cap,required,allocated,shortfall:cap===null?null:Math.max(required-cap,0),surplus:cap===null?null:Math.max(left,0),rows:items,
-    withoutDeadline:live.filter(({view})=>!(num(view.requiredMonthly)>0)&&view.daysLeft===null).length,adhoc:needing.length-wanted.length,
-    // Mục tiêu góp đều mà số đang có (cùng lãi kỳ vọng) đã tự đủ khi tới hạn: không cần chia tiền tháng này, vẫn nêu tên để không "biến mất" khỏi kế hoạch.
-    covered:live.filter(({goal,view})=>contributesMonthly(goal)&&view.requiredMonthly===0).map(({goal,owner})=>({id:goal.id,name:goal.name,annualRate:num(goal.annualRate)||null,owner:owner||null}))};
+// rows: [{goal, view, owner?, paid}] — paid: tiền đã vào tài khoản gắn + khoản góp tay trong tháng này (máy chủ tính). Số cần góp tháng này là mức NGƯỜI DÙNG ĐẶT
+// (hoặc mức tự động), không phải mức tối thiểu để kịp hạn: đủ/thiếu khi tới hạn là chuyện tương lai, nằm ở trang chi tiết.
+// state: done (đã góp đủ) · partial (đã góp một phần) · todo (chưa góp) · scheduled (góp tự động, chưa tới ngày chạy trong tháng).
+// capacity: số để dành được trung bình mỗi tháng; chỉ dùng để cảnh báo khi tổng góp đều vượt nó (overCapacity).
+function monthPlan(rows,today,capacity=null){
+  const live=rows.filter(({goal,view})=>goal.status==='active'&&!view.achieved),day=Number(String(today).slice(8,10));
+  const order={todo:0,partial:1,scheduled:2,done:3};
+  const items=live.filter(({goal})=>contributesMonthly(goal)).map(({goal,owner,paid})=>{
+    const auto=goal.contribution?.mode==='auto'?goal.contribution:null,amount=auto?num(auto.amount):num(goal.monthlyPlan),got=Math.max(num(paid),0),left=Math.max(amount-got,0);
+    const state=left<=0.5?'done':auto&&num(auto.day)>=day?'scheduled':got>0.5?'partial':'todo';
+    return {id:goal.id,name:goal.name,kind:goal.kind,icon:goal.icon,color:goal.color,owner:owner||null,amount,paid:got,left,state,autoDay:auto?num(auto.day):null};
+  }).sort((a,b)=>order[a.state]-order[b.state]||b.left-a.left||a.name.localeCompare(b.name,'vi'));
+  const total=sum(items.map(item=>item.amount)),cap=capacity===null||capacity===undefined||!Number.isFinite(Number(capacity))?null:Math.max(Math.round(Number(capacity)),0);
+  return {month:String(today).slice(0,7),rows:items,total,paid:sum(items.map(item=>Math.min(item.paid,item.amount))),
+    toDo:sum(items.filter(item=>['todo','partial'].includes(item.state)).map(item=>item.left)),scheduled:sum(items.filter(item=>item.state==='scheduled').map(item=>item.left)),
+    capacity:cap,overCapacity:cap!==null&&total>cap+0.5,adhoc:live.filter(({goal})=>!contributesMonthly(goal)).length};
 }
 
 // ----- Ai góp bao nhiêu (mục tiêu của nhóm) -----
@@ -558,5 +541,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

@@ -2881,6 +2881,15 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @container (max-width:760px) { .goals-page .report-metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } }
 @media (min-width:861px) { .goals-page .report-metric strong { white-space:nowrap; } }
 .goals-page .health-link-btn svg,.home-goals .health-link-btn svg { width:14px; height:14px; }
+.goal-month-total { margin:0 0 10px; font-size:14px; color:var(--text-p); }
+.goal-month-list { list-style:none; margin:0 0 8px; padding:0; display:grid; gap:6px; }
+.goal-month-row { display:grid; grid-template-columns:18px minmax(0,1fr) auto; grid-template-areas:"icon name amount" "icon status status"; column-gap:10px; row-gap:2px; align-items:center; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.goal-month-row svg { grid-area:icon; width:16px; height:16px; align-self:start; margin-top:2px; }
+.goal-month-row.pos svg { color:var(--success); } .goal-month-row.warn svg { color:var(--warning); } .goal-month-row.neg svg { color:var(--danger); } .goal-month-row.muted svg { color:var(--text-faint); }
+.goal-month-name { grid-area:name; min-width:0; }
+.goal-month-row { color:var(--text-p); }
+.goal-month-row > b { grid-area:amount; white-space:nowrap; color:var(--text-h); }
+.goal-month-status { grid-area:status; color:var(--text-muted); font-size:12px; }
 .goal-inflows { margin:10px 0 4px; }
 .goal-inflows p { margin:0 0 6px; color:var(--text-muted); font-size:13px; }
 .goal-inflows ul { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
