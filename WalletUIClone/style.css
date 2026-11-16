@@ -3013,3 +3013,8 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 /* Cách góp đều trong form sửa mục tiêu */
 .goal-way-box .goal-seg { margin:6px 0 8px; }
 .goal-way-auto { display:flex; flex-direction:column; gap:10px; margin:4px 0 6px; }
+.goal-day-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; margin-top:6px; max-width:420px; }
+.goal-day-grid button { height:36px; border:1px solid var(--border, #e5e7eb); border-radius:8px; background:var(--card, #ffffff); color:var(--text-h, #111827); font:500 14px Inter,sans-serif; cursor:pointer; transition:background .15s ease, border-color .15s ease; }
+.goal-day-grid button:hover { border-color:var(--primary, #2563eb); }
+.goal-day-grid button[title] { color:var(--text-muted, #6b7280); }
+.goal-day-grid button.active { background:var(--primary, #2563eb); border-color:var(--primary, #2563eb); color:#ffffff; font-weight:700; }

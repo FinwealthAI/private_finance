@@ -1829,7 +1829,9 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#goalAdvancedBox').hidden=!goal;$('#goalStartDate').value=goal?.startDate||'';$('#goalStartValue').value=goal?goal.startValue:'';
       Object.assign(state.goalModal,{access:goal?.access||'owner',status:goal?.status||'active',contribution:goal?.contribution?.mode==='auto'?goal.contribution:null,way:goal?.contribution?.mode==='auto'?'auto':'manual'});
       $('#goalFormAutoTarget').innerHTML='';$('#goalFormAutoSource').innerHTML='';
-      $('#goalFormAutoDay').innerHTML=Array.from({length:31},(_,index)=>`<option value="${index+1}">Ngày ${index+1}</option>`).join('');$('#goalFormAutoDay').value=String(goal?.contribution?.day||5);
+      // Lưới ngày 1–31 (7 cột như lịch) thay cho ô chọn của trình duyệt: danh sách 31 dòng bị cắt ở mép cửa sổ, không cuộn tới ngày 30 được.
+      state.goalModal.autoDay=Number(goal?.contribution?.day)||5;
+      $('#goalFormAutoDay').innerHTML=Array.from({length:31},(_,index)=>`<button type="button" role="radio" data-goal-day="${index+1}"${index>=28?' title="Tháng không có ngày này thì chuyển vào ngày cuối tháng"':''}>${index+1}</button>`).join('');goalWayDaySync();
       goalSyncPickers();goalSyncKind();
       $('#goalModal').classList.add('open');lucide.createIcons();
       if(focus==='way'&&!$('#goalWayBox').hidden)$('#goalWayBox').scrollIntoView({block:'center'});else $('#goalName').focus();
@@ -1895,19 +1897,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const modal=state.goalModal,hint=$('#goalWayHint');if(!modal||!hint||$('#goalWayBox').hidden)return;
     const plan=Number($('#goalPlan').value)||0,on=Boolean(modal.contribution);
     if(modal.way!=='auto'){hint.textContent=on?'Lưu sẽ TẮT góp tự động: hóa đơn tự chuyển tiền bị xóa (các khoản đã chuyển giữ nguyên); từ nay bạn tự chuyển.':plan>0?`Bạn tự chuyển ${money(plan)} mỗi tháng vào tài khoản gắn; số dư tăng thì tiến độ tăng. App không tạo hóa đơn định kỳ.`:'Góp khi có phát sinh: chuyển vào tài khoản gắn hoặc ghi góp tay (nút Góp tiền).';return}
-    const target=goalWayTargets().find(item=>item.key===$('#goalFormAutoTarget').value),day=Number($('#goalFormAutoDay').value)||1;
+    const target=goalWayTargets().find(item=>item.key===$('#goalFormAutoTarget').value),day=Number(modal.autoDay)||1;
     const source=$('#goalFormAutoSource').value?$('#goalFormAutoSource').selectedOptions[0]?.textContent.replace(/\s*\([^)]*\)\s*$/,'')||'':'';
     if(!(plan>0)){hint.textContent='Nhập số tiền ở ô “Góp đều mỗi tháng” phía trên: đó là số tiền tự chuyển mỗi tháng.';return}
     if(!target){hint.textContent='Gắn một tài khoản tiền mặt/ngân hàng, quỹ riêng, chứng khoán hoặc bất động sản (toàn bộ số dư) ở phần “Tài khoản gắn” để nhận tiền.';return}
     if(!source){hint.textContent='Chưa có tài khoản tiền mặt/ngân hàng/quỹ riêng cùng hồ sơ với tài khoản nhận để chuyển đi.';return}
     hint.textContent=`Mỗi tháng vào ngày ${day}${day>28?' (tháng không có ngày này thì vào ngày cuối tháng)':''}, app tự ghi chuyển ${money(plan)} từ “${source}” sang “${target.name}”: giao dịch chuyển khoản thật trong Firefly, hiện ở Hóa đơn định kỳ. Kỳ đầu: ${formatDay(GOALS.contributionNext(day,state.goals?.today||isoDate()))}.`;
   }
+  const goalWayDaySync=()=>$$('#goalFormAutoDay [data-goal-day]').forEach(button=>{const on=Number(button.dataset.goalDay)===Number(state.goalModal?.autoDay);button.classList.toggle('active',on);button.setAttribute('aria-checked',String(on))});
   // Cách góp cần gửi sau khi lưu mục tiêu; null = không đổi gì. Sai thì ném lỗi để chặn lưu.
   function goalWayRequest(){
     const modal=state.goalModal;if(!goalWayAvailable())return null;
     const was=modal.contribution;
     if(modal.way!=='auto')return was?{mode:'manual'}:null;
-    const amount=Math.round(Number($('#goalPlan').value)||0),[profileId,targetId]=($('#goalFormAutoTarget').value||'').split(':'),sourceId=$('#goalFormAutoSource').value,day=Number($('#goalFormAutoDay').value);
+    const amount=Math.round(Number($('#goalPlan').value)||0),[profileId,targetId]=($('#goalFormAutoTarget').value||'').split(':'),sourceId=$('#goalFormAutoSource').value,day=Number(modal.autoDay);
     if(!(amount>0))throw new Error('Góp tự động cần số tiền ở ô “Góp đều mỗi tháng”.');
     if(!profileId||!targetId||!sourceId)throw new Error('Góp tự động: chọn tài khoản nhận (đã gắn ở trên) và tài khoản nguồn.');
     if(was&&was.profileId===profileId&&String(was.targetId)===targetId&&String(was.sourceId)===sourceId&&Number(was.amount)===amount&&Number(was.day)===day)return null;
@@ -2198,7 +2201,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Cách góp đều trong form sửa mục tiêu
   $('#goalFormWaySeg').addEventListener('click',event=>{const button=event.target.closest('[data-goal-form-way]');if(!button||!state.goalModal)return;state.goalModal.way=button.dataset.goalFormWay;goalWaySync()});
   $('#goalFormAutoTarget').addEventListener('change',()=>{goalWayFillSources();goalWayHint()});
-  for(const id of ['goalFormAutoSource','goalFormAutoDay'])$(`#${id}`).addEventListener('change',goalWayHint);
+  $('#goalFormAutoSource').addEventListener('change',goalWayHint);
+  $('#goalFormAutoDay').addEventListener('click',event=>{const button=event.target.closest('[data-goal-day]');if(!button||!state.goalModal)return;state.goalModal.autoDay=Number(button.dataset.goalDay);goalWayDaySync();goalWayHint()});
   $('#goalPlan').addEventListener('input',goalWayHint);
   $('#goalEntryAmount').addEventListener('input',goalSyncEntrySign);
   $('#goalManualBox .goal-seg').addEventListener('click',event=>{const button=event.target.closest('[data-goal-entry-sign]');if(!button||!state.goalEntry)return;state.goalEntry.sign=Number(button.dataset.goalEntrySign);goalSyncEntrySign()});
