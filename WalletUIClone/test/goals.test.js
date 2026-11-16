@@ -695,3 +695,12 @@ test('lạm phát: số hiện tại (còn thiếu, %, mốc) so với mục ti�
   const flat=goals.evaluate({...goal,inflation:null},{entries:[],linked:214_850_000,inflationSteps:steps},TODAY);
   assert.equal(flat.presentTarget,flat.goalAmount);
 });
+
+test('mergeSharedLinks: người được chia sẻ chỉ gắn/bỏ tài khoản của chính họ, tài khoản người tạo giữ nguyên',()=>{
+  const existing=[{profileId:'boss',accountId:'1',mode:'all'},{profileId:'madam',accountId:'7',mode:'all'}];
+  // Madam gửi: bỏ tài khoản của Boss (không được), bỏ 7, gắn 8, cố gắn tài khoản 2 của Boss (không được)
+  const submitted=[{profileId:'madam',accountId:'8',mode:'amount',amount:5},{profileId:'boss',accountId:'2',mode:'all'}];
+  const merged=goals.mergeSharedLinks({existing,submitted,editorProfileIds:['madam']});
+  assert.deepEqual(merged.map(goals.linkKey),['boss:1','madam:8']);
+  assert.equal(merged[1].mode,'amount');
+});

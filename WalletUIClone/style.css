@@ -2889,6 +2889,15 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-inflows li.pos svg { color:var(--success); } .goal-inflows li.warn svg { color:var(--warning); } .goal-inflows li.neg svg { color:var(--danger); } .goal-inflows li.muted svg { color:var(--text-faint); }
 .goal-tag { display:inline-flex; align-items:center; gap:4px; margin-right:6px; padding:1px 8px; border-radius:99px; background:#ecfdf5; color:#047857; font-size:11px; font-weight:600; font-style:normal; white-space:nowrap; vertical-align:1px; }
 .goal-tag svg { width:12px; height:12px; }
+.goal-tag.shared { background:#eff6ff; color:#1d4ed8; }
+.goal-owner.shared { background:#eff6ff; color:#1d4ed8; }
+.goal-link-row.locked { opacity:.75; }
+.goal-link-row.locked .goal-link-main { cursor:default; }
+.goal-share-list { display:grid; gap:8px; margin-top:12px; }
+.goal-share-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; cursor:pointer; }
+.goal-share-row input { width:18px; height:18px; flex:none; }
+.goal-share-row span { display:flex; flex-direction:column; min-width:0; }
+.goal-share-row small { color:var(--text-muted); font-size:12px; overflow-wrap:anywhere; }
 .goal-owner { display:inline-block; margin-right:6px; padding:1px 8px; border-radius:99px; background:#eef2ff; color:#4338ca; font-size:11px; font-weight:600; font-style:normal; vertical-align:1px; }
 .goal-scope-note { display:flex; align-items:flex-start; gap:8px; color:var(--text-muted); font-size:13px; }
 .goal-scope-note i,.goal-scope-note svg { flex-shrink:0; width:16px; height:16px; margin-top:2px; }

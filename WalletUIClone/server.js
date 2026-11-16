@@ -804,7 +804,8 @@ function goalContributions(linkRows,entries,composition,members){
   const byId=new Map(members.map(member=>[member.id,member])),parts=[];
   for(const link of linkRows){
     if(link.missing||!(link.counted>0))continue;
-    const member=byId.get(link.profileId);if(!member)continue;
+    // Tài khoản ngoài nhóm (người được chia sẻ gắn tài khoản của họ): tính cho chủ hồ sơ đó.
+    const member=byId.get(link.profileId);if(!member){parts.push({label:link.profileLabel||profiles.find(item=>item.id===link.profileId)?.name||'',amount:link.counted,source:'link'});continue}
     const given=member.common?composition.get(link.key):null;
     if(!given){parts.push({label:contributorOf(member),amount:link.counted,source:'link'});continue}
     const scale=link.held>0?link.counted/link.held:0;let known=0;
@@ -813,6 +814,13 @@ function goalContributions(linkRows,entries,composition,members){
   }
   for(const entry of entries){const member=byId.get(entry.contributor);parts.push({label:member?contributorOf(member):'',amount:entry.amount,source:'manual'})}
   return goalsLib.contributions(parts);
+}
+// Mục tiêu của một hồ sơ (không phải nhóm) có tài khoản gắn từ nhiều hồ sơ (được chia sẻ): ai góp bao nhiêu theo chủ tài khoản; khoản góp tay là của chủ hồ sơ.
+function linkOwnersBreakdown(linkRows,entries){
+  const counted=linkRows.filter(link=>!link.missing&&link.counted>0);
+  if(new Set(counted.map(link=>link.profileId)).size<2)return null;
+  const nameOf=id=>profiles.find(item=>item.id===id)?.name||'';
+  return goalsLib.contributions([...counted.map(link=>({label:link.profileLabel||nameOf(link.profileId),amount:link.counted,source:'link'})),...entries.map(entry=>({label:nameOf(profileKey()),amount:entry.amount,source:'manual'}))]);
 }
 // ----- Góp tự động hằng tháng: một hóa đơn định kỳ "chuyển khoản" của Firefly (bills.js, hướng invest) tự chuyển tiền từ tài khoản nguồn sang tài khoản đã gắn với mục tiêu -----
 // Tiền vào tài khoản gắn (toàn bộ số dư) nên tiến độ mục tiêu tự tăng theo sổ Firefly; mỗi kỳ là giao dịch chuyển khoản thật, có dấu để không ghi trùng.
@@ -877,6 +885,94 @@ async function goalInflows(session,goal,links,today){
     return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today});
   }catch(error){console.error(`Không đọc được tiền vào tài khoản gắn của mục tiêu #${goal.id}: ${error.message}`);return null}
 }
+// ----- Chia sẻ mục tiêu -----
+// Mục tiêu vẫn thuộc phạm vi (hồ sơ/nhóm) của người tạo; goals.shared_with là email những người dùng được chia sẻ. Quyền:
+//   owner  — sửa được phạm vi chứa mục tiêu (cùng quy tắc goalsCanEdit): toàn quyền, kể cả xóa, góp tay, góp tự động, đổi danh sách chia sẻ.
+//   shared — được chia sẻ: sửa thông tin, tạm dừng/tiếp tục, gắn/bỏ tài khoản trong hồ sơ của CHÍNH họ (mergeSharedLinks); không xóa, không hoàn thành/lưu trữ, không chia sẻ tiếp.
+// Người được chia sẻ thấy tên và số dư các tài khoản gắn với mục tiêu (kể cả của người tạo): đó là điều kiện để cùng theo dõi tiến độ; tiền vào từng tháng (goalInflows) thì vẫn chỉ đọc tài khoản họ được xem.
+function scopeEditable(session,scopeId){
+  if(groups.some(group=>group.id===scopeId))return Boolean(session?.owner)&&visibleGroups(session).some(group=>group.id===scopeId);
+  return visibleProfiles(session).some(profile=>profile.id===scopeId);
+}
+function goalAccess(session,goal){
+  if(!session||!goal)return null;
+  if(scopeEditable(session,goal.scopeId))return 'owner';
+  return session.email&&(goal.sharedWith||[]).includes(String(session.email).toLowerCase())?'shared':null;
+}
+// Bất kỳ hồ sơ/nhóm nào theo id, KHÔNG xét phiên: chỉ dùng nội bộ để tính mục tiêu/tài khoản gắn nằm ngoài phạm vi đang xem, SAU khi đã kiểm quyền bằng goalAccess.
+function scopeById(id){
+  const profile=profiles.find(item=>item.id===id);
+  if(profile)return {id,name:profile.name,group:false,run:work=>requestContext.run({...requestContext.getStore(),profileId:profile.id,token:profile.token,members:null},work)};
+  const group=groups.find(item=>item.id===id);
+  if(group){const members=group.members.map(member=>profiles.find(item=>item.id===member)).filter(Boolean);return {id,name:group.name,group:true,run:work=>inGroup({...group,members},work)}}
+  return null;
+}
+// Tài khoản gắn với mục tiêu nhưng nằm ở hồ sơ ngoài phạm vi (người được chia sẻ gắn tài khoản của họ): đọc trong hồ sơ sở hữu, ghi rõ tên hồ sơ.
+async function foreignLinkAccounts(profileIds){
+  const merged=new Map();let marketFailed=false;
+  await Promise.all(profileIds.map(async id=>{
+    const scope=scopeById(id);if(!scope||scope.group)return;
+    try{const map=await scope.run(()=>goalAccounts());if(map.marketFailed)marketFailed=true;for(const [key,item] of map)merged.set(key,{...item,profileLabel:item.profileLabel||scope.name})}
+    catch(error){console.error(`Không đọc được tài khoản của hồ sơ ${scope.name} (gắn với mục tiêu): ${error.message}`)}
+  }));
+  merged.marketFailed=marketFailed;
+  return merged;
+}
+const scopeProfileIds=()=>new Set(groupMembers()?groupMembers().map(member=>member.id):[profileKey()]);
+// Người có thể được chia sẻ: user Firefly đang giữ token của ít nhất một hồ sơ (cùng nguồn với đối chiếu quyền phiên), trừ chính người chia sẻ. Nhãn = tên các hồ sơ của họ.
+async function shareCandidates(session){
+  const list=ownerCheck.list&&Date.now()-ownerCheck.at<OWNER_CHECK_MS?ownerCheck.list:await profileOwners().then(owners=>{rememberOwners(owners);return owners});
+  const byEmail=new Map();
+  for(const item of list){if(item.failed||!item.email||item.email===String(session?.email||'').toLowerCase())continue;const profile=profiles.find(entry=>entry.id===item.id);if(!byEmail.has(item.email))byEmail.set(item.email,[]);if(profile)byEmail.get(item.email).push(profile.name)}
+  return [...byEmail].map(([email,names])=>({email,label:names.join(', ')||email})).sort((a,b)=>a.label.localeCompare(b.label,'vi'));
+}
+const shareLabelOf=email=>{const names=(ownerCheck.list||[]).filter(item=>item.email===email).map(item=>profiles.find(profile=>profile.id===item.id)?.name).filter(Boolean);return names.length?names.join(', '):email};
+// Mục tiêu người khác chia sẻ với người đang xem, nằm ở phạm vi họ không tự thấy trong trang hiện tại (exclude): tính trong phạm vi người tạo.
+async function sharedGoalRows(exclude){
+  const session=requestContext.getStore()?.session;if(!session?.email)return [];
+  const byScope=new Map();
+  for(const goal of store.goalsSharedWith(session.email)){if(exclude.has(goal.scopeId)||goalAccess(session,goal)!=='shared')continue;if(!byScope.has(goal.scopeId))byScope.set(goal.scopeId,new Set());byScope.get(goal.scopeId).add(goal.id)}
+  const parts=await Promise.all([...byScope].map(async([scopeId,ids])=>{
+    const scope=scopeById(scopeId);if(!scope)return [];
+    try{return (await scope.run(goalsOverviewOwn)).rows.filter(row=>ids.has(row.goal.id)).map(row=>({...row,owner:{id:scopeId,label:scope.name,shared:true}}))}
+    catch(error){console.error(`Không đọc được mục tiêu được chia sẻ (${scope.name}): ${error.message}`);return []}
+  }));
+  return parts.flat();
+}
+// Sửa một mục tiêu, chạy trong ngữ cảnh phạm vi chứa nó. sharedEditor: người được chia sẻ (không hoàn thành/lưu trữ; chỉ đổi được tài khoản gắn của chính họ).
+async function updateGoal({session,scopeId,existing,input,today,sharedEditor=false}){
+  const steps=inflationSteps();
+  let data=goalsLib.clean(input,{existing,today,inflationSteps:steps});
+  if(sharedEditor){
+    if(data.status!==existing.status&&!['active','paused'].includes(data.status))throw Object.assign(new Error('Chỉ người tạo mục tiêu mới hoàn thành hoặc lưu trữ được.'),{status:403});
+    data={...data,links:goalsLib.mergeSharedLinks({existing:existing.links,submitted:data.links,editorProfileIds:visibleProfiles(session).map(profile=>profile.id)})};
+  }
+  if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
+  if(data.kind==='debt'&&!data.links.length)throw badRequest('Chọn ít nhất một khoản nợ để theo dõi.');
+  // Chỉ kiểm tài khoản MỚI gắn (xem linkChanges); mốc lúc bắt đầu đi theo khi đổi khoản nợ theo dõi hoặc nhóm tài sản, nếu người dùng không tự sửa mốc (rebasedStart).
+  const {added,removed}=goalsLib.linkChanges(existing.links,data.links);
+  let accounts=added.length||(data.kind==='debt'&&removed.length)?await goalAccounts():new Map();
+  const covered=scopeProfileIds(),foreign=[...new Set([...added,...removed].map(link=>link.profileId).filter(id=>!covered.has(id)))];
+  if(foreign.length&&(sharedEditor||removed.some(link=>!covered.has(link.profileId))))accounts=new Map([...accounts,...await foreignLinkAccounts(foreign)]);
+  if(added.length)goalCheckLinks(data.kind,added,accounts);
+  const startKept=input.startValue===undefined||input.startValue===null||input.startValue===''||Number(input.startValue)===existing.startValue;
+  const runwayNow=startKept&&data.kind==='runway'&&data.tier!==(existing.tier||'tier1')?(await getHealth()).runway.now||null:null;
+  const startValue=goalsLib.rebasedStart({existing,data,startKept,added,removed,accounts,runwayNow});
+  if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue,links:data.links},{existing,today,inflationSteps:steps});
+  store.saveGoal(scopeId,existing.id,{...data,completedAt:data.status==='done'?(existing.status==='done'&&existing.completedAt?existing.completedAt:today):null});
+  if(existing.contribution?.mode==='auto'&&data.status!==existing.status)await setContributionBillActive(session,existing.contribution,data.status==='active');
+  dropDataCacheEverywhere('upcoming:');
+}
+// Ghi lên mục tiêu được chia sẻ (đi trước mọi kiểm tra ghi theo hồ sơ đang xem): chỉ sửa; góp tay, tự động, xóa, chia sẻ là của người tạo.
+async function sharedGoalWrite(req,res,session,goal,partText){
+  if(req.method==='PUT'&&!partText){
+    const scope=scopeById(goal.scopeId);if(!scope)throw notFound('Không tìm thấy mục tiêu.');
+    const input=await readJsonBody(req);
+    await scope.run(()=>updateGoal({session,scopeId:goal.scopeId,existing:store.goal(goal.scopeId,goal.id),input,today:todayLocal(),sharedEditor:true}));
+    return json(res,200,{data:{id:goal.id}});
+  }
+  throw Object.assign(new Error(partText==='/entries'||partText==='/contribution'?'Mục tiêu được chia sẻ: bạn góp bằng cách gắn tài khoản của bạn (Sửa › Tài khoản gắn với mục tiêu).':'Chỉ người tạo mục tiêu mới làm được việc này.'),{status:403});
+}
 // Phạm vi (hồ sơ hoặc nhóm) mà phiên được thấy, để thao tác một mục tiêu nằm ngoài hồ sơ đang xem (popup nhắc hạn): run() chạy việc trong ngữ cảnh phạm vi đó và giữ nguyên phiên.
 function goalScope(session,id){
   const profile=[...visibleProfiles(session),...sharedProfiles(session)].find(item=>item.id===id);
@@ -909,7 +1005,11 @@ async function goalsOverviewOwn(){
   const scopeId=profileKey(),today=todayLocal(),goals=store.goals(scopeId),entries=new Map(),snapshots=new Map();
   for(const entry of store.goalEntries(scopeId)){if(!entries.has(entry.goalId))entries.set(entry.goalId,[]);entries.get(entry.goalId).push(entry)}
   for(const row of store.goalSnapshots(scopeId)){if(!snapshots.has(row.goalId))snapshots.set(row.goalId,[]);snapshots.get(row.goalId).push({day:row.day,amount:row.amount})}
-  const live=goals.filter(goal=>goal.status!=='archived'),accounts=live.some(goal=>goal.kind!=='networth'&&goal.links.length)?await goalAccounts():new Map();
+  const live=goals.filter(goal=>goal.status!=='archived');
+  let accounts=live.some(goal=>goal.kind!=='networth'&&goal.links.length)?await goalAccounts():new Map();
+  // Tài khoản gắn nằm ở hồ sơ ngoài phạm vi (người được chia sẻ gắn tài khoản của họ): đọc trong hồ sơ sở hữu, không thì tính như "không còn".
+  const covered=scopeProfileIds(),foreignIds=[...new Set(live.flatMap(goal=>goal.kind==='networth'?[]:goal.links.map(link=>link.profileId)).filter(id=>!covered.has(id)))];
+  if(foreignIds.length){const extra=await foreignLinkAccounts(foreignIds),merged=new Map([...accounts,...extra]);merged.marketFailed=Boolean(accounts.marketFailed||extra.marketFailed);accounts=merged}
   const health=live.some(goal=>['networth','runway'].includes(goal.kind))?await getHealth().catch(()=>null):null,netWorth=health?.netWorth?.current;
   const members=groupMembers(),composition=members&&members.some(member=>member.common)&&live.some(goal=>goalsLib.isSaving(goal.kind)&&goal.links.length)?await goalComposition().catch(error=>{console.error(`Không tính được ai góp vào mục tiêu: ${error.message}`);return new Map()}):new Map();
   const steps=inflationSteps();
@@ -919,7 +1019,7 @@ async function goalsOverviewOwn(){
     // Số tháng sống được theo nhóm tài sản của mục tiêu (tier1/2/3 của trang Sức khỏe); không tính được (chưa có chi phí sinh hoạt, hoặc lỗi đọc) thì giữ số chụp gần nhất.
     const months=goal.kind==='runway'?health?.runway?.now?.[`${goal.tier||'tier1'}Months`]:null,runwayMonths=Number.isFinite(months)?Math.round(months*100)/100:fallback;
     const view=goalsLib.evaluate(goal,{inflationSteps:steps,entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
-    return {goal,view,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:members&&goalsLib.isSaving(goal.kind)?goalContributions(resolved.rows,own,composition,members):null};
+    return {goal,view,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
   });
   // Không ghi ảnh chụp khi nguồn số liệu của mục tiêu lỗi lần này (giá vàng/ngoại tệ, trang Sức khỏe): số tạm thay thế (giá sổ sách, số chụp cũ) sẽ nằm lại trong lịch sử và làm sai đà, ngày dự kiến đạt, tình trạng.
   const unreliable=row=>(['networth','runway'].includes(row.goal.kind)&&!health)||(accounts.marketFailed&&row.links.some(link=>!link.missing&&['gold','forex'].includes(link.group)));
@@ -930,7 +1030,12 @@ async function goalsOverviewOwn(){
 // Hồ sơ tổng hợp (Cả nhà...): gồm mục tiêu chung của chính nhóm (chủ ghi được) và mục tiêu của từng thành viên, chỉ xem, kèm owner để biết của ai. Sửa mục tiêu của thành viên phải chuyển sang hồ sơ đó.
 async function goalsOverview(){
   const own=await goalsOverviewOwn(),members=groupMembers();
-  if(!members)return own;
+  if(!members){
+    const shared=await sharedGoalRows(new Set([profileKey()]));
+    if(!shared.length)return own;
+    const rows=goalsLib.sortRows([...own.rows,...shared]);
+    return {rows,today:own.today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
+  }
   const parts=await eachMember(async member=>{
     try{return {member,result:await goalsOverviewOwn()}}
     catch(error){console.error(`Không đọc được mục tiêu của ${member.name}: ${error.message}`);return null}
@@ -941,7 +1046,8 @@ async function goalsOverview(){
     try{return (await inGroup(group,goalsOverviewOwn)).rows.map(row=>({...row,owner:{id:group.id,label:group.name,group:true}}))}
     catch(error){console.error(`Không đọc được mục tiêu của nhóm ${group.name}: ${error.message}`);return []}
   }))).flat();
-  const rows=goalsLib.sortRows([...own.rows,...memberRows,...nestedRows]);
+  const shared=await sharedGoalRows(new Set([profileKey(),...members.map(member=>member.id),...nestedGoalGroups().map(group=>group.id)]));
+  const rows=goalsLib.sortRows([...own.rows,...memberRows,...nestedRows,...shared]);
   return {rows,today:own.today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
 }
 // Một mục tiêu theo id (trang chi tiết): chỉ tính phạm vi chứa nó (hồ sơ/nhóm đang xem, một thành viên, hoặc một nhóm con), không tính lại mọi phạm vi như danh sách.
@@ -950,6 +1056,8 @@ async function goalRowById(goalId){
   if(store.goal(profileKey(),goalId))return pick(await goalsOverviewOwn());
   for(const member of groupMembers()||[])if(store.goal(member.id,goalId)){const row=await inMember(member,async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:member.id,label:contributorOf(member)}}}
   for(const group of nestedGoalGroups())if(store.goal(group.id,goalId)){const row=await inGroup(group,async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:group.id,label:group.name,group:true}}}
+  const goal=store.goalById(goalId),scope=goal&&goalAccess(requestContext.getStore()?.session,goal)==='shared'?scopeById(goal.scopeId):null;
+  if(scope){const row=await scope.run(async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:scope.id,label:scope.name,shared:true}}}
   return null;
 }
 // Các nhóm khác (người dùng được thấy) có mọi thành viên đều thuộc nhóm đang xem: xem nhóm lớn thì thấy cả mục tiêu của nhóm con. Chỉ có nghĩa khi đang xem một nhóm.
@@ -961,8 +1069,8 @@ function nestedGoalGroups(){
 // Có mục tiêu đang theo đuổi và có hạn ở hồ sơ đang xem (hoặc ở một thành viên khi xem nhóm) hay không: để khỏi tải số liệu khi không cần.
 const goalsHaveDeadlines=()=>[profileKey(),...(groupMembers()||[]).map(member=>member.id),...nestedGoalGroups().map(group=>group.id)].some(id=>store.goals(id).some(goal=>goal.status==='active'&&goal.targetDate));
 function goalPayload(row,detail=false){
-  const {goal,view}=row,{series,ideal,...light}=view;
-  return {id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
+  const {goal,view}=row,{series,ideal,...light}=view,access=goalAccess(requestContext.getStore()?.session,goal);
+  return {access,sharedWith:access==='owner'?(goal.sharedWith||[]).map(email=>({email,label:shareLabelOf(email)})):[],id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
     view:detail?view:light,...(detail?{entries:[...row.entries].reverse()}:{})};
 }
 // Khả năng tiết kiệm trung bình, chi phí sinh hoạt tháng và tài sản ròng từ trang Sức khỏe (gọi riêng vì trang này có thể tải chậm khi đệm nguội).
@@ -1427,6 +1535,9 @@ async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
   // Mục tiêu của hồ sơ/nhóm khác (?scope=<id>: popup nhắc hạn hiện ở mọi hồ sơ): chạy lại cả yêu cầu trong ngữ cảnh phạm vi đích TRƯỚC mọi kiểm tra quyền ghi bên dưới,
   // để các kiểm tra đó xét phạm vi đích chứ không phải hồ sơ đang xem (vd. đang xem hồ sơ chỉ-xem của thành viên khác mà bấm Hoàn thành mục tiêu của chính mình).
+  // Ghi lên mục tiêu người khác chia sẻ với mình (nằm ở phạm vi người tạo): đi đường riêng với quyền hẹp hơn, không phụ thuộc hồ sơ đang xem.
+  const sharedGoalMatch=req.method!=='GET'?url.pathname.match(/^\/api\/goals\/(\d+)(\/entries|\/contribution|\/share)?(?:\/\d+)?$/):null,sharedGoal=sharedGoalMatch?store.goalById(Number(sharedGoalMatch[1])):null;
+  if(sharedGoal&&goalAccess(session,sharedGoal)==='shared')return sharedGoalWrite(req,res,session,sharedGoal,sharedGoalMatch[2]||'');
   const goalScopeId=/^\/api\/goals(\/|$)/.test(url.pathname)?url.searchParams.get('scope'):null;
   if(goalScopeId&&goalScopeId!==profileKey()){
     const target=goalScope(session,goalScopeId);if(!target)throw notFound('Không tìm thấy hồ sơ hoặc nhóm.');
@@ -1438,7 +1549,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|goals(\/\d+(\/entries(\/\d+)?|\/contribution)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|goals(\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   if(req.method==='POST'&&url.pathname==='/api/refresh'){clearProfileCaches();return json(res,200,{data:{refreshed:true}})}
   // Ngân sách chung của nhóm: thiết lập ở Cài đặt (chủ), xem ở Báo cáo. Nhóm chọn bằng ?group=<id>; không có thì dùng nhóm đang xem.
@@ -1504,10 +1615,11 @@ async function handleApi(req, res, url) {
     return json(res,200,{data:{steps}});
   }
   // Mục tiêu tài chính: mỗi hồ sơ/nhóm có danh sách riêng. Ở hồ sơ tổng hợp chỉ chủ được ghi (giống ngân sách chung), thành viên chỉ xem.
-  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan)|\/(\d+)(\/entries|\/contribution)?(?:\/(\d+))?)?$/);
+  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates)|\/(\d+)(\/entries|\/contribution|\/share)?(?:\/(\d+))?)?$/);
   if(goalRoute){
     // (?scope=<id> đã được chuyển sang phạm vi đích ở đầu handleApi.)
-    const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
+    const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',sharePart=partText==='/share',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
+    if(req.method==='GET'&&special==='share-candidates'){if(!canEdit)throw Object.assign(new Error('Hồ sơ này chỉ để xem.'),{status:403});return json(res,200,{data:await shareCandidates(session)})}
     if(req.method!=='GET'&&!canEdit)throw Object.assign(new Error(groupMembers()?OWNER_ONLY:'Hồ sơ này chỉ để xem.'),{status:403});
     if(entryIdText&&!entriesPart)throw notFound('Không tìm thấy.');
     if(contributionPart&&req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
@@ -1519,6 +1631,15 @@ async function handleApi(req, res, url) {
       }
       return goal;
     };
+    if(sharePart){
+      if(req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
+      const goal=findGoal(),allowed=new Set((await shareCandidates(session)).map(item=>item.email)),raw=(await readJsonBody(req)).emails;
+      const wanted=[...new Set((Array.isArray(raw)?raw:[]).map(item=>String(item||'').trim().toLowerCase()).filter(Boolean))];
+      if(wanted.length>20)throw badRequest('Chia sẻ tối đa 20 người.');
+      if(wanted.some(email=>!allowed.has(email)&&!goal.sharedWith.includes(email)))throw badRequest('Chỉ chia sẻ được cho người dùng đã có hồ sơ trong app.');
+      store.setGoalShare(scopeId,goalId,wanted);dropDataCacheEverywhere('upcoming:');
+      return json(res,200,{data:{sharedWith:wanted.map(email=>({email,label:shareLabelOf(email)}))}});
+    }
     if(contributionPart){
       const goal=findGoal();
       if(!goalsLib.isSaving(goal.kind))throw badRequest('Chỉ mục tiêu tiết kiệm và cho vay mới góp tiền.');
@@ -1587,22 +1708,8 @@ async function handleApi(req, res, url) {
       dropDataCache('upcoming:');return json(res,201,{data:{id}});
     }
     if(req.method==='PUT'&&goalId&&!entriesPart){
-      const existing=findGoal(),input=await readJsonBody(req);
-      const steps=inflationSteps();
-      let data=goalsLib.clean(input,{existing,today,inflationSteps:steps});
-      if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
-      if(data.kind==='debt'&&!data.links.length)throw badRequest('Chọn ít nhất một khoản nợ để theo dõi.');
-      // Chỉ kiểm tài khoản MỚI gắn (xem linkChanges); mốc lúc bắt đầu đi theo khi đổi khoản nợ theo dõi hoặc nhóm tài sản, nếu người dùng không tự sửa mốc (rebasedStart).
-      const {added,removed}=goalsLib.linkChanges(existing.links,data.links);
-      const accounts=added.length||(data.kind==='debt'&&removed.length)?await goalAccounts():new Map();
-      if(added.length)goalCheckLinks(data.kind,added,accounts);
-      const startKept=input.startValue===undefined||input.startValue===null||input.startValue===''||Number(input.startValue)===existing.startValue;
-      const runwayNow=startKept&&data.kind==='runway'&&data.tier!==(existing.tier||'tier1')?(await getHealth()).runway.now||null:null;
-      const startValue=goalsLib.rebasedStart({existing,data,startKept,added,removed,accounts,runwayNow});
-      if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue},{existing,today,inflationSteps:steps});
-      store.saveGoal(scopeId,goalId,{...data,completedAt:data.status==='done'?(existing.status==='done'&&existing.completedAt?existing.completedAt:today):null});
-      if(existing.contribution?.mode==='auto'&&data.status!==existing.status)await setContributionBillActive(session,existing.contribution,data.status==='active');
-      dropDataCache('upcoming:');return json(res,200,{data:{id:goalId}});
+      await updateGoal({session,scopeId,existing:findGoal(),input:await readJsonBody(req),today});
+      return json(res,200,{data:{id:goalId}});
     }
     if(req.method==='DELETE'&&goalId&&!entriesPart){const goal=findGoal();await removeContributionBill(session,goal.contribution);store.deleteGoal(scopeId,goalId);dropDataCache('upcoming:');return json(res,200,{data:{ok:true}})}
     if(req.method==='POST'&&goalId&&entriesPart&&!entryIdText){

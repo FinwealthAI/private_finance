@@ -1348,6 +1348,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const goalTargetNow=goal=>goal.view?.presentTarget??goal.view?.goalAmount??goal.presentTarget??goal.goalAmount;
   const todayPriceNote=goal=>goal.view?.inflation?' <small class="goal-muted">(giá hôm nay)</small>':'';
   // Thẻ nhắc mục tiêu GÓP ĐỀU (đặt "Góp đều mỗi tháng" hoặc bật góp tự động), kèm số tiền mỗi tháng; mục tiêu góp khi phát sinh không gắn thẻ.
+  // Nhãn chủ mục tiêu: hồ sơ/nhóm khác (chỉ xem) hoặc "Chia sẻ bởi …" (mục tiêu người khác chia sẻ với bạn); người tạo thấy "Đã chia sẻ: …".
+  const goalOwnerTag=goal=>goal.owner?`<span class="goal-owner${goal.owner.shared?' shared':''}">${goal.owner.shared?'Chia sẻ bởi ':''}${esc(goal.owner.label)}</span>`:'';
+  const goalSharedTag=goal=>(goal.sharedWith||[]).length?`<span class="goal-tag shared" title="${esc(goal.sharedWith.map(item=>item.email).join(', '))}"><i data-lucide="users"></i>Đã chia sẻ: ${esc(goal.sharedWith.map(item=>item.label).join(', '))}</span>`:'';
+  // Sửa được ở trang đang xem: mục tiêu của chính phạm vi này (khi phạm vi sửa được), hoặc mục tiêu người khác chia sẻ với bạn.
+  const goalEditable=goal=>goal.access==='shared'||Boolean(state.goals?.canEdit&&!goal.owner);
   const goalRegularTag=goal=>{if(!goalRegular(goal)||!['active','paused'].includes(goal.status))return '';const auto=goal.contribution?.mode==='auto',amount=auto?goal.contribution.amount:goal.monthlyPlan;return `<span class="goal-tag" title="${auto?`Tự động chuyển ${money(amount)} ngày ${goal.contribution.day} hằng tháng`:`Bạn định góp đều ${money(amount)} mỗi tháng`}"><i data-lucide="repeat"></i>${auto?'Góp tự động':'Góp đều'} ${moneyShort(amount)}/tháng</span>`};
   const goalIdleShortText=goal=>{const idle=goal.view?.idle;if(!idle)return '';return idle.shortfall<=0.5?'không góp thêm vẫn đủ khi tới hạn':`không góp thêm thì đến hạn thiếu ${goal.kind==='runway'?goalMonthsText(idle.shortfall):moneyShort(idle.shortfall)}`};
   // Số tiền đọc thành chữ ngắn để kiểm tra nhanh số 0 khi gõ: 2500000000 → "2 tỷ 500 triệu".
@@ -1398,7 +1403,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function goalCardHtml(goal){
     const kind=state.goals?.meta?.kinds?.[goal.kind]?.label||'';
     return `<article class="goal-card ${goal.status}" tabindex="0" role="button" data-goal-open="${goal.id}" aria-label="Mở mục tiêu ${esc(goal.name)}">`
-      +`<header>${goalIconHtml(goal)}<div class="goal-title"><b>${esc(goal.name)}</b><small>${goalRegularTag(goal)}${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(kind)}${goal.priority===1?' · ưu tiên cao':goal.priority===3?' · ưu tiên thấp':''}</small></div>${goalChip(goal)}</header>`
+      +`<header>${goalIconHtml(goal)}<div class="goal-title"><b>${esc(goal.name)}</b><small>${goalRegularTag(goal)}${goalSharedTag(goal)}${goalOwnerTag(goal)}${esc(kind)}${goal.priority===1?' · ưu tiên cao':goal.priority===3?' · ưu tiên thấp':''}</small></div>${goalChip(goal)}</header>`
       +goalBarHtml(goal)+`<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-facts">${goalFacts(goal)}</div></article>`;
   }
   function goalMetric(label,value,note,cls=''){return `<div class="report-metric"><span>${label}</span><strong class="${cls}">${value}</strong><small>${note||''}</small></div>`}
@@ -1587,6 +1592,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let head,text;
     if(config){head='Tự động hằng tháng: mỗi kỳ là một giao dịch chuyển khoản thật trong Firefly (xem ở tab Hóa đơn).';text=`Tự động: <b>${money(config.amount)}</b> mỗi tháng vào ngày <b>${config.day}</b>, từ <b>${esc(config.sourceName)}</b> sang <b>${esc(config.targetName)}</b>${config.next?` · kỳ tới ${formatDay(config.next)}`:' · đang tạm ngừng vì mục tiêu tạm dừng'}.`}
     else if(plan>0){head='Góp đều, bạn tự chuyển mỗi tháng.';text=`Góp đều <b>${money(plan)}</b> mỗi tháng${linked?` vào ${linked}`:''}. App không tự chuyển tiền: bạn tự chuyển hoặc Góp vốn, số dư tài khoản gắn tăng thì tiến độ tăng.${linked?'':' Gắn một tài khoản (phần Sửa) để app theo dõi được tiền vào.'}`}
+    else if(goal.access==='shared'){head='Mục tiêu được chia sẻ với bạn.';text='Bạn góp bằng cách gắn tài khoản của bạn (nút Sửa / gắn tài khoản của bạn): số dư tài khoản đó tự cộng vào tiến độ và ghi là phần của bạn.'}
     else{head='Góp khi có phát sinh.';text='Không góp đều: khi có tiền thì chuyển vào tài khoản gắn hoặc ghi một khoản góp tay. Muốn góp đều thì đặt “Góp đều mỗi tháng” (phần Sửa) hoặc bật tự động.'}
     const current=(state.goals?.today||isoDate()).slice(0,7),months=goal.inflows||[];
     const rows=months.map(row=>{
@@ -1601,10 +1607,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function renderGoalDetail(){
     const goal=state.goalDetail,box=$('#goalDetail');if(!goal||!box)return;
-    const view=goal.view,canEdit=Boolean(state.goals?.canEdit&&!goal.owner),words=GOAL_WORDS[goal.kind],today=state.goals.today,status=goal.status;
-    const actions=canEdit?[
+    const view=goal.view,canEdit=goalEditable(goal),shared=goal.access==='shared',words=GOAL_WORDS[goal.kind],today=state.goals.today,status=goal.status;
+    // Người được chia sẻ: sửa + tạm dừng/tiếp tục; góp bằng tài khoản của họ (không góp tay/tự động), không hoàn thành/lưu trữ/xóa/chia sẻ.
+    const actions=shared?[
+      '<button type="button" class="primary-action-btn" data-goal-action="edit"><i data-lucide="link"></i> Sửa / gắn tài khoản của bạn</button>',
+      status==='active'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="pause"><i data-lucide="pause"></i> Tạm dừng</button>':status==='paused'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="play"></i> Tiếp tục</button>':''
+    ].join(''):canEdit?[
       isSavingKind(goal.kind)&&['active','paused'].includes(status)?'<button type="button" class="primary-action-btn" data-goal-action="entry" data-sign="1"><i data-lucide="plus"></i> Góp tiền</button>':'',
       '<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="edit"><i data-lucide="pencil"></i> Sửa</button>',
+      ['active','paused'].includes(status)?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="share"><i data-lucide="share-2"></i> Chia sẻ</button>':'',
       status==='active'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="pause"><i data-lucide="pause"></i> Tạm dừng</button>':status==='paused'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="play"></i> Tiếp tục</button>':'',
       ['active','paused'].includes(status)?`<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="done"><i data-lucide="circle-check"></i> Hoàn thành</button>`:'',
       status==='done'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="rotate-ccw"></i> Mở lại</button>':'',
@@ -1641,13 +1652,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const whatIfInitial=goal.monthlyPlan||view.requiredMonthly||(view.paceMoney>0?Math.round(view.paceMoney):'');
     const whatIf=['active','paused'].includes(status)&&!view.achieved?`<section class="health-section goal-whatif"><div class="health-section-head"><h2>Thử mức góp</h2><p>Chỉ để xem trước, không lưu.</p></div><div class="goal-whatif-row"><label for="goalWhatIf">Nếu góp mỗi tháng</label><input type="number" class="form-input" id="goalWhatIf" min="0" step="100000" inputmode="numeric" value="${whatIfInitial}"><span>đ</span></div><p class="goal-whatif-out" id="goalWhatIfOut">${goalWhatIf(goal,Number(whatIfInitial)||0)}</p></section>`:'';
     box.innerHTML=`<div class="goal-detail-head"><button type="button" class="health-link-btn goal-back" data-goal-action="back"><i data-lucide="arrow-left"></i> Tất cả mục tiêu</button></div>`
-      +`<div class="goal-detail-title">${goalIconHtml(goal)}<div><h2>${esc(goal.name)}</h2><small>${goalRegularTag(goal)}${goal.owner?`<span class="goal-owner">${esc(goal.owner.label)}</span>`:''}${esc(state.goals.meta.kinds[goal.kind]?.label||'')} · ${goalChip(goal)}</small></div></div>`
+      +`<div class="goal-detail-title">${goalIconHtml(goal)}<div><h2>${esc(goal.name)}</h2><small>${goalRegularTag(goal)}${goalSharedTag(goal)}${goalOwnerTag(goal)}${esc(state.goals.meta.kinds[goal.kind]?.label||'')} · ${goalChip(goal)}</small></div></div>`
       +(actions?`<div class="goal-actions">${actions}</div>`:'')
-      +(goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
+      +(shared?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu <b>${esc(goal.owner?.label||'')}</b> chia sẻ với bạn. Bạn sửa được thông tin và góp bằng cách <b>gắn tài khoản của bạn</b> (nút Sửa › Tài khoản gắn với mục tiêu): số dư tài khoản đó tự cộng vào tiến độ, ghi rõ phần của bạn. Chỉ người tạo mới xóa, hoàn thành hoặc đổi danh sách chia sẻ.</span></div>`
+      :goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
       +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`
       +`<section class="health-section"><div class="health-section-head"><h2>Tiến độ theo thời gian</h2><p>${view.ideal?'Đường nét đứt là kế hoạch từ lúc bắt đầu đến hạn.':!goalRegular(goal)&&goal.targetDate?(view.growth?`Mục tiêu không góp đều nên không có đường kế hoạch góp. Đường nét đứt là giá trị nếu chỉ chờ tăng ${numberText(goal.annualRate,2)}%/năm, không góp thêm.`:'Mục tiêu không góp đều nên không có đường kế hoạch góp; đường xanh là mức mục tiêu.'):'Chưa đặt hạn nên chưa có đường kế hoạch.'}</p></div><div class="goal-chart"><canvas id="goalChart" aria-label="Biểu đồ tiến độ mục tiêu" role="img"></canvas></div></section>`
-      +goalContributionHtml(goal,canEdit)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
+      +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
     lucide.createIcons();drawGoalChart(goal);
   }
@@ -1760,20 +1772,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const modal=state.goalModal,box=$('#goalLinks'),filter=$('#goalLinkFilter'),debt=modal.kind==='debt',options=(debt?state.goalOptions.liabilities:state.goalOptions.assets)||[];
     const chosen=new Map(modal.links.map(link=>[`${link.profileId}:${link.accountId}`,link]));
     const known=new Set(options.map(option=>option.key)),missing=modal.links.filter(link=>!known.has(`${link.profileId}:${link.accountId}`));
-    const rowHtml=(option,link,gone)=>{
-      const on=Boolean(link),mode=link?.mode||'all',held=debt?Math.max(-option.balance,0):Math.max(option.balance,0);
-      return `<div class="goal-link-row ${on?'on':''}" data-profile="${esc(option.profileId)}" data-account="${esc(option.accountId)}" data-held="${held}"><label class="goal-link-main"><input type="checkbox" ${on?'checked':''}><span class="goal-link-name">${esc(option.name)}${option.maturityDate?` <small class="goal-muted">· đáo hạn ${formatDay(option.maturityDate)}</small>`:''}${option.market?' <small class="goal-muted">· giá thị trường</small>':''}${option.profileLabel?` <small class="goal-muted">· ${esc(option.profileLabel)}</small>`:''}${gone?' <span class="ins-chip danger">Không còn</span>':''}</span><span class="goal-link-balance">${debt?`nợ ${money(held)}`:money(option.balance)}</span></label>`
-        +(debt?'':`<div class="goal-link-mode" ${on?'':'hidden'}><select class="form-select" aria-label="Cách tính"><option value="all" ${mode==='all'?'selected':''}>Toàn bộ số dư</option><option value="amount" ${mode==='amount'?'selected':''}>Chia một phần</option></select><input type="number" class="form-input" min="0" step="1" inputmode="numeric" placeholder="Số tiền chia" value="${mode==='amount'&&link?.amount?link.amount:''}" ${mode==='amount'?'':'hidden'} aria-label="Số tiền chia từ tài khoản này">${option.allocated>0?`<small class="goal-muted">${money(option.allocated)} đã chia cho mục tiêu khác</small>`:''}</div>`)+`</div>`;
+    const rowHtml=(option,link,gone,locked=false)=>{
+      const on=Boolean(link),mode=link?.mode||'all',held=debt?Math.max(-option.balance,0):Math.max(option.balance,0),lock=locked?' disabled':'';
+      return `<div class="goal-link-row ${on?'on':''}${locked?' locked':''}" data-profile="${esc(option.profileId)}" data-account="${esc(option.accountId)}" data-held="${held}"><label class="goal-link-main"><input type="checkbox" ${on?'checked':''}${lock}><span class="goal-link-name">${esc(option.name)}${option.maturityDate?` <small class="goal-muted">· đáo hạn ${formatDay(option.maturityDate)}</small>`:''}${option.market?' <small class="goal-muted">· giá thị trường</small>':''}${option.profileLabel?` <small class="goal-muted">· ${esc(option.profileLabel)}</small>`:''}${gone?' <span class="ins-chip danger">Không còn</span>':''}</span><span class="goal-link-balance">${debt?`nợ ${money(held)}`:money(option.balance)}</span></label>`
+        +(debt?'':`<div class="goal-link-mode" ${on?'':'hidden'}><select class="form-select" aria-label="Cách tính"${lock}><option value="all" ${mode==='all'?'selected':''}>Toàn bộ số dư</option><option value="amount" ${mode==='amount'?'selected':''}>Chia một phần</option></select><input type="number" class="form-input" min="0" step="1" inputmode="numeric" placeholder="Số tiền chia" value="${mode==='amount'&&link?.amount?link.amount:''}" ${mode==='amount'?'':'hidden'}${lock} aria-label="Số tiền chia từ tài khoản này">${option.allocated>0?`<small class="goal-muted">${money(option.allocated)} đã chia cho mục tiêu khác</small>`:''}</div>`)+`</div>`;
     };
     // Tài khoản đang gắn nhưng không còn trong danh sách chọn mới (đã đóng, hoặc khoản nợ đã trả hết): vẫn hiện để bỏ chọn được; chỉ tài khoản thật sự mất mới gắn nhãn "Không còn".
-    const gone=missing.map(link=>rowHtml({key:`${link.profileId}:${link.accountId}`,profileId:link.profileId,accountId:link.accountId,name:link.name||'(không còn tìm thấy)',balance:debt?-(link.held||0):(link.held||0),profileLabel:link.profileLabel||'',allocated:0,group:link.group},link,Boolean(link.missing)));
+    // Tài khoản của người khác đã gắn (mục tiêu được chia sẻ: hồ sơ bạn không chọn được tài khoản): hiện để biết, khóa, máy chủ cũng giữ nguyên dù gửi gì lên.
+    const optionProfiles=new Set(options.map(option=>option.profileId)),othersLink=link=>!link.missing&&!optionProfiles.has(link.profileId);
+    const asOption=link=>({key:`${link.profileId}:${link.accountId}`,profileId:link.profileId,accountId:link.accountId,name:link.name||'(không còn tìm thấy)',balance:debt?-(link.held||0):(link.held||0),profileLabel:link.profileLabel||'',allocated:0,group:link.group});
+    const others=missing.filter(othersLink).map(link=>rowHtml(asOption(link),link,false,true));
+    const gone=missing.filter(link=>!othersLink(link)).map(link=>rowHtml(asOption(link),link,Boolean(link.missing)));
     if(debt){
-      box.innerHTML=[...options.map(option=>rowHtml(option,chosen.get(option.key),false)),...gone].join('')||'<div class="api-empty">Chưa có khoản nợ nào trong Firefly.</div>';
+      box.innerHTML=[...options.map(option=>rowHtml(option,chosen.get(option.key),false)),...others,...gone].join('')||'<div class="api-empty">Chưa có khoản nợ nào trong Firefly.</div>';
       filter.hidden=true;filter.innerHTML='';
     }else{
       const labelOf=new Map(GOAL_LINK_GROUPS),order=[...GOAL_LINK_GROUPS.map(([key])=>key),...new Set(options.map(option=>option.group).filter(key=>!labelOf.has(key)))];
       const groups=order.map(key=>({key,label:labelOf.get(key)||'Khác',items:options.filter(option=>option.group===key)})).filter(group=>group.items.length);
       const body=groups.map(group=>`<div class="goal-link-group" data-goal-link-group="${group.key}"><div class="goal-link-group-head"><b>${esc(group.label)}</b><em>${group.items.length}</em>${GOAL_LINK_NOTES[group.key]?`<small>${GOAL_LINK_NOTES[group.key]}</small>`:''}</div>${group.items.map(option=>rowHtml(option,chosen.get(option.key),false)).join('')}</div>`);
+      if(others.length)body.push(`<div class="goal-link-group" data-goal-link-group="others"><div class="goal-link-group-head"><b>Tài khoản người khác đã gắn</b><em>${others.length}</em><small>không đổi được ở đây</small></div>${others.join('')}</div>`);
       if(gone.length)body.push(`<div class="goal-link-group" data-goal-link-group="gone"><div class="goal-link-group-head"><b>Đang gắn (đã đóng hoặc không còn)</b><em>${gone.length}</em></div>${gone.join('')}</div>`);
       box.innerHTML=body.join('')||'<div class="api-empty">Chưa có tài khoản nào đang hoạt động.</div>';
       const active=groups.some(group=>group.key===modal.linkFilter)?modal.linkFilter:'all';modal.linkFilter=active;
@@ -1791,6 +1808,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function goalLinkSelectedText(){
     const count=$$('#goalLinks .goal-link-row').filter(row=>$('input[type=checkbox]',row).checked).length,debt=state.goalModal?.kind==='debt';
+    if(state.goalModal?.shared){$('#goalLinksHint').textContent=`Mục tiêu được chia sẻ: gắn tài khoản của bạn để góp, số dư tự cộng vào tiến độ và ghi là phần của bạn. Tài khoản người khác đã gắn giữ nguyên.${count?` Đang gắn ${count}.`:''}`;return}
     $('#goalLinksHint').textContent=`${debt?'Chọn các khoản nợ trong Firefly. Tiến độ là phần dư nợ đã giảm kể từ hôm nay.':'Gắn tài khoản để số dư tự tính vào mục tiêu; nếu không, ghi tay từng khoản góp. Một tài khoản có thể chia cho nhiều mục tiêu. Chỉ hiện tài khoản đang hoạt động (tài khoản đã đóng không hiện).'}${count?` Đã chọn ${count}.`:''}`;
   }
   function goalLinksDebt(){
@@ -1805,8 +1823,8 @@ document.addEventListener('DOMContentLoaded', () => {
       state.goalOptions=options.data;
       const goal=detail?.data||null,today=state.goals?.today||isoDate();
       const manual=goal?(goal.entries||[]).reduce((total,entry)=>total+entry.amount,0):0;
-      state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name}))||[],manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
-      $('#goalModalTitle').textContent=goal?'Sửa mục tiêu':goalsGroupView()?'Thêm mục tiêu chung của nhóm':'Thêm mục tiêu';
+      state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name,profileLabel:link.profileLabel||'',held:link.held,missing:Boolean(link.missing),group:link.group}))||[],shared:goal?.access==='shared',manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
+      $('#goalModalTitle').textContent=goal?(goal.access==='shared'?'Sửa mục tiêu được chia sẻ':'Sửa mục tiêu'):goalsGroupView()?'Thêm mục tiêu chung của nhóm':'Thêm mục tiêu';
       $('#goalKind').innerHTML=Object.entries(goalKinds()).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('');
       $('#goalKind').value=state.goalModal.kind;$('#goalKind').disabled=Boolean(goal);
       $('#goalPresetRow').hidden=Boolean(goal);
@@ -1984,12 +2002,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const goal=state.goals?.goals.find(item=>String(item.id)===String(id));if(!goal)return null;
     return {id:goal.id,scopeId:state.currentProfileId,name:goal.name,kind:goal.kind,current:goal.view.current,goalAmount:goal.view.goalAmount,presentTarget:goalTargetNow(goal),percent:goal.view.percent,achieved:goal.view.achieved,unit:goal.view.unit,links:goal.links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))};
   }
+  // ----- Chia sẻ mục tiêu: chọn người dùng (user Firefly có hồ sơ trong app) được cùng sửa và gắn tài khoản của họ -----
+  async function openGoalShare(id){
+    const goal=state.goalDetail&&String(state.goalDetail.id)===String(id)?state.goalDetail:null;if(!goal)return;
+    state.goalShare={id:goal.id};$('#goalShareTitle').textContent=`Chia sẻ “${goal.name}”`;$('#goalShareList').innerHTML='<div class="api-empty">Đang tải...</div>';$('#goalShareModal').classList.add('open');lucide.createIcons();
+    try{
+      const people=(await api('/goals/share-candidates')).data,current=new Set((goal.sharedWith||[]).map(item=>item.email));
+      // Người đã được chia sẻ mà nay không còn trong danh sách (đổi hồ sơ) vẫn hiện để bỏ được.
+      const rows=[...people,...(goal.sharedWith||[]).filter(item=>!people.some(person=>person.email===item.email))];
+      $('#goalShareList').innerHTML=rows.length?rows.map(person=>`<label class="goal-share-row"><input type="checkbox" value="${esc(person.email)}" ${current.has(person.email)?'checked':''}><span><b>${esc(person.label)}</b><small>${esc(person.email)}</small></span></label>`).join(''):'<div class="api-empty">Chưa có người dùng nào khác có hồ sơ trong app.</div>';
+    }catch(error){$('#goalShareList').innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`}
+  }
+  const closeGoalShare=()=>{state.goalShare=null;$('#goalShareModal').classList.remove('open')};
+  async function saveGoalShare(){
+    const share=state.goalShare;if(!share)return;
+    const emails=$$('#goalShareList input[type=checkbox]').filter(box=>box.checked).map(box=>box.value),button=$('#saveGoalShare');button.disabled=true;
+    try{const result=(await api(`/goals/${share.id}/share`,{method:'PUT',body:JSON.stringify({emails})})).data;closeGoalShare();toast(result.sharedWith.length?`Đã chia sẻ với ${result.sharedWith.map(item=>item.label).join(', ')}.`:'Đã thôi chia sẻ mục tiêu.');await loadGoals()}
+    catch(error){toast(error.message,true)}finally{button.disabled=false}
+  }
   function handleGoalAction(button){
     const action=button.dataset.goalAction,id=button.dataset.id||state.goalDetailId;
     if(action==='back')closeGoalDetail();
     else if(action==='add')openGoalModal();
     else if(action==='open-owner'){history.replaceState(null,'',`#goals-${button.dataset.id}`);switchProfile(button.dataset.owner)}
     else if(action==='edit')openGoalModal(id);
+    else if(action==='share')openGoalShare(id);
     else if(action==='entry')openGoalEntry(id,Number(button.dataset.sign)||1);
     else if(action==='contribution')openGoalEntry(id,1,'auto');
     else if(action==='pause')goalSetStatus(id,'paused','Đã tạm dừng mục tiêu.');
@@ -2055,7 +2092,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if(!active.length){box.hidden=true;return}
       const weak=active.filter(goal=>['behind','overdue'].includes(goal.view.status)).length;
       box.innerHTML=`<div class="upcoming-head"><div class="upcoming-title"><h3>Mục tiêu</h3><span class="upcoming-summary">${active.length} đang theo đuổi${weak?` · <span class="neg">${weak} cần chú ý</span>`:''}</span></div><button type="button" class="health-link-btn" data-home-goal="all">Xem tất cả <i data-lucide="arrow-right"></i></button></div>`
-        +`<div class="home-goal-list">${active.slice(0,4).map(goal=>`<button type="button" class="home-goal" data-home-goal="${goal.id}">${goalIconHtml(goal)}<span class="home-goal-main"><b>${esc(goal.name)}${goalRegularTag(goal)?` ${goalRegularTag(goal)}`:''}${goal.owner?` <em class="goal-owner">${esc(goal.owner.label)}</em>`:''}</b>${goalBarHtml(goal)}<small>${goalVal(goal,goal.view.current)} / ${goalVal(goal,goalTargetNow(goal))}${goal.view.inflation?' (giá hôm nay)':''}${goal.targetDate?` · ${goalDueText(goal.view.daysLeft)}`:''}${goal.view.requiredMonthly===null?'':goalCoveredByReturn(goal)?' · không cần góp thêm':goalRegular(goal)?` · cần ${money(goal.view.requiredMonthly)}/tháng`:goal.view.idle?` · ${goalIdleShortText(goal)}`:''}</small></span><span class="home-goal-side"><strong>${Math.round(goal.view.percent)}%</strong>${goalChip(goal)}</span></button>`).join('')}</div>`;
+        +`<div class="home-goal-list">${active.slice(0,4).map(goal=>`<button type="button" class="home-goal" data-home-goal="${goal.id}">${goalIconHtml(goal)}<span class="home-goal-main"><b>${esc(goal.name)}${goalRegularTag(goal)?` ${goalRegularTag(goal)}`:''}${goal.owner?` <em class="goal-owner${goal.owner.shared?' shared':''}">${goal.owner.shared?'Chia sẻ bởi ':''}${esc(goal.owner.label)}</em>`:''}</b>${goalBarHtml(goal)}<small>${goalVal(goal,goal.view.current)} / ${goalVal(goal,goalTargetNow(goal))}${goal.view.inflation?' (giá hôm nay)':''}${goal.targetDate?` · ${goalDueText(goal.view.daysLeft)}`:''}${goal.view.requiredMonthly===null?'':goalCoveredByReturn(goal)?' · không cần góp thêm':goalRegular(goal)?` · cần ${money(goal.view.requiredMonthly)}/tháng`:goal.view.idle?` · ${goalIdleShortText(goal)}`:''}</small></span><span class="home-goal-side"><strong>${Math.round(goal.view.percent)}%</strong>${goalChip(goal)}</span></button>`).join('')}</div>`;
       box.hidden=false;lucide.createIcons();
     }catch{box.hidden=true}
   }
@@ -2257,6 +2294,7 @@ document.addEventListener('DOMContentLoaded', () => {
     toast(`Chưa hoàn thành “${name}” vì chưa ghi sổ. Bạn có thể bấm Hoàn thành lại.`,true);
   }).observe($('#addTxnModal'),{attributes:true,attributeFilter:['class']});
   $('#goalDoneLedger').addEventListener('change',syncGoalDone);
+  $('#closeGoalShare').addEventListener('click',closeGoalShare);$('#cancelGoalShare').addEventListener('click',closeGoalShare);$('#saveGoalShare').addEventListener('click',saveGoalShare);
   $('#closeGoalDone').addEventListener('click',closeGoalDone);$('#cancelGoalDone').addEventListener('click',closeGoalDone);
   $('#confirmGoalDone').addEventListener('click',confirmGoalDone);
   // Mở lại app sau nửa đêm (tab để mở nhiều giờ): kiểm tra lại các mục đến hạn của ngày mới.

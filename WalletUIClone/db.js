@@ -8,7 +8,7 @@ const {DatabaseSync}=require('node:sqlite');
 const GLOBAL_SCOPE='*';
 const SNAPSHOT_FIELDS=['net_worth','living_cost','cash','savings','gold','forex','cash_months','invest_months','investments','others','tier1','tier2','tier3','tier1_months','tier2_months','tier3_months'];
 
-const goalRow=row=>{let links=[];try{links=JSON.parse(row.links||'[]')}catch{}return {id:row.id,scopeId:row.scope_id,kind:row.kind,name:row.name,target:Number(row.target),startValue:Number(row.start_value),startDate:row.start_date,targetDate:row.target_date||null,monthlyPlan:row.monthly_plan===null?null:Number(row.monthly_plan),annualRate:row.annual_rate===null?null:Number(row.annual_rate),tier:row.tier||null,contribution:(()=>{try{return row.contribution?JSON.parse(row.contribution):null}catch{return null}})(),inflation:row.inflation===null||row.inflation===undefined?null:Number(row.inflation),priceDate:row.price_date||null,priority:Number(row.priority),icon:row.icon,color:row.color,note:row.note||'',links,status:row.status,completedAt:row.completed_at||null,createdAt:row.created_at,updatedAt:row.updated_at}};
+const goalRow=row=>{let links=[];try{links=JSON.parse(row.links||'[]')}catch{}return {id:row.id,scopeId:row.scope_id,kind:row.kind,name:row.name,target:Number(row.target),startValue:Number(row.start_value),startDate:row.start_date,targetDate:row.target_date||null,monthlyPlan:row.monthly_plan===null?null:Number(row.monthly_plan),annualRate:row.annual_rate===null?null:Number(row.annual_rate),tier:row.tier||null,contribution:(()=>{try{return row.contribution?JSON.parse(row.contribution):null}catch{return null}})(),inflation:row.inflation===null||row.inflation===undefined?null:Number(row.inflation),priceDate:row.price_date||null,priority:Number(row.priority),icon:row.icon,color:row.color,note:row.note||'',links,sharedWith:(()=>{try{const list=JSON.parse(row.shared_with||'[]');return Array.isArray(list)?list.map(String):[]}catch{return []}})(),status:row.status,completedAt:row.completed_at||null,createdAt:row.created_at,updatedAt:row.updated_at}};
 function openDatabase(file){
   fs.mkdirSync(path.dirname(file),{recursive:true});
   const db=new DatabaseSync(file);
@@ -154,7 +154,8 @@ function openDatabase(file){
   for(const field of ['limit_type TEXT','pool_id INTEGER'])if(!benefitColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE insurance_benefits ADD COLUMN ${field}`);
   // Mục tiêu: nhóm tài sản tính số tháng sống được (tier), lạm phát giá %/năm và ngày làm mốc giá (số tiền mục tiêu tính theo giá ngày đó); khoản góp ghi tay có người góp (id thành viên của nhóm).
   const goalColumns=new Set(db.prepare('PRAGMA table_info(goals)').all().map(column=>column.name));
-  for(const field of ['tier TEXT','inflation REAL','price_date TEXT','contribution TEXT'])if(!goalColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE goals ADD COLUMN ${field}`);
+  // shared_with: email (chữ thường) các người dùng được chia sẻ mục tiêu (sửa + gắn tài khoản của họ); mục tiêu vẫn thuộc hồ sơ/nhóm của người tạo (scope_id).
+  for(const field of ['tier TEXT','inflation REAL','price_date TEXT','contribution TEXT','shared_with TEXT'])if(!goalColumns.has(field.split(' ')[0]))db.exec(`ALTER TABLE goals ADD COLUMN ${field}`);
   if(!db.prepare('PRAGMA table_info(goal_entries)').all().some(column=>column.name==='contributor'))db.exec('ALTER TABLE goal_entries ADD COLUMN contributor TEXT');
   const columns=new Set(db.prepare('PRAGMA table_info(health_snapshots)').all().map(column=>column.name));
   for(const field of SNAPSHOT_FIELDS)if(!columns.has(field))db.exec(`ALTER TABLE health_snapshots ADD COLUMN ${field} REAL`);
@@ -202,6 +203,9 @@ function openDatabase(file){
   const goalSql={
     list:db.prepare('SELECT * FROM goals WHERE scope_id=? ORDER BY id'),
     one:db.prepare('SELECT * FROM goals WHERE scope_id=? AND id=?'),
+    byId:db.prepare('SELECT * FROM goals WHERE id=?'),
+    sharedCandidates:db.prepare("SELECT * FROM goals WHERE shared_with IS NOT NULL AND shared_with LIKE ? ORDER BY id"),
+    share:db.prepare('UPDATE goals SET shared_with=?,updated_at=? WHERE id=? AND scope_id=?'),
     update:db.prepare(`UPDATE goals SET ${GOAL_FIELDS.split(',').map(field=>`${field}=?`).join(',')},updated_at=? WHERE id=? AND scope_id=?`),
     insert:db.prepare(`INSERT INTO goals(${GOAL_FIELDS},scope_id,created_at,updated_at) VALUES(${Array(GOAL_FIELDS.split(',').length+3).fill('?').join(',')})`),
     contribution:db.prepare('UPDATE goals SET contribution=?,updated_at=? WHERE id=? AND scope_id=?'),
@@ -331,6 +335,10 @@ function openDatabase(file){
     // ---- Mục tiêu tài chính ----
     goals(scopeId){return goalSql.list.all(scopeId).map(goalRow)},
     goal(scopeId,id){const row=goalSql.one.get(scopeId,id);return row?goalRow(row):null},
+    // Một mục tiêu theo id, ở bất kỳ phạm vi nào: chỉ để máy chủ kiểm quyền chia sẻ (goalAccess), không trả thẳng cho người dùng.
+    goalById(id){const row=goalSql.byId.get(id);return row?goalRow(row):null},
+    goalsSharedWith(email){const wanted=String(email||'').trim().toLowerCase();if(!wanted)return [];return goalSql.sharedCandidates.all(`%${JSON.stringify(wanted)}%`).map(goalRow).filter(goal=>goal.sharedWith.includes(wanted))},
+    setGoalShare(scopeId,id,emails){return Number(goalSql.share.run(emails.length?JSON.stringify(emails):null,new Date().toISOString(),id,scopeId).changes)},
     saveGoal(scopeId,id,data){
       const now=new Date().toISOString(),values=[data.kind,data.name,data.target,data.startValue,data.startDate,data.targetDate,data.monthlyPlan,data.annualRate,data.priority,data.icon,data.color,data.note,JSON.stringify(data.links||[]),data.status,data.completedAt||null,data.tier||null,data.inflation||null,data.priceDate||null];
       if(id){goalSql.update.run(...values,now,id,scopeId);return id}

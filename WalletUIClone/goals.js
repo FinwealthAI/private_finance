@@ -344,6 +344,12 @@ function rebasedStart({existing,data,startKept,added=[],removed=[],accounts=new 
   }
   return data.startValue;
 }
+// Người được chia sẻ sửa mục tiêu: chỉ gắn/bỏ được tài khoản trong các hồ sơ của CHÍNH họ (editorProfileIds); tài khoản người khác đã gắn giữ nguyên dù họ gửi gì lên.
+function mergeSharedLinks({existing,submitted,editorProfileIds}){
+  const mine=new Set(editorProfileIds),out=[],seen=new Set();
+  for(const link of [...(existing||[]).filter(link=>!mine.has(link.profileId)),...(submitted||[]).filter(link=>mine.has(link.profileId))]){const key=linkKey(link);if(!seen.has(key)){seen.add(key);out.push(link)}}
+  return out;
+}
 // Số tháng (mục tiêu số tháng sống được): cho phép số lẻ, làm tròn 0,1 tháng.
 const monthsField=(value,label)=>{
   const months=Math.round(Number(value)*10)/10;
@@ -552,5 +558,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,allocatePlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;
