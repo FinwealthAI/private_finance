@@ -2046,14 +2046,24 @@ document.addEventListener('DOMContentLoaded', () => {
       data.lines.forEach(line=>{const month=line.result.emptyAt;if(month===null||month>data.horizon)return;const px=x.getPixelForValue(month),py=y.getPixelForValue(0);ctx.fillStyle=line.color;ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py,5,0,Math.PI*2);ctx.fill();ctx.stroke()});
       ctx.restore();
     }};
+    // Rê chuột: mỗi đường đúng MỘT điểm — tháng gần con trỏ nhất. Không dùng mode 'x': điểm tháng cách nhau vài px nên con trỏ trúng hai tháng liền nhau, mỗi đường ra hai giá trị.
+    if(!Chart.Interaction.modes.runwayMonth)Chart.Interaction.modes.runwayMonth=(chart,event)=>{
+      const area=chart.chartArea;if(!area||event.x<area.left||event.x>area.right)return [];
+      const month=chart.scales.x.getValueForPixel(event.x);if(!Number.isFinite(month))return [];
+      return chart.data.datasets.flatMap((dataset,datasetIndex)=>{
+        const meta=chart.getDatasetMeta(datasetIndex);if(!chart.isDatasetVisible(datasetIndex)||!dataset.data.length)return [];
+        let best=0;dataset.data.forEach((point,index)=>{if(Math.abs(point.x-month)<Math.abs(dataset.data[best].x-month))best=index});
+        return meta.data[best]?[{element:meta.data[best],datasetIndex,index:best}]:[];
+      });
+    };
     state.goalRunwayChart=new Chart(canvas,{type:'line',plugins:[markers],
       data:{datasets:data.lines.map(line=>({label:line.label,data:line.result.points.map(point=>({x:point.month,y:point.balance})),borderColor:line.color,backgroundColor:line.color,borderWidth:2,borderDash:line.dashed?[6,5]:[],order:line.dashed?0:1,pointRadius:0,pointHoverRadius:4,fill:false,tension:0}))},
-      options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'x',intersect:false},
+      options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'runwayMonth',intersect:false},
         scales:{x:{type:'linear',min:0,max:data.horizon,grid:{display:false},ticks:{stepSize:data.horizon>240?60:12,maxRotation:0,color:'#6b7280',callback:value=>goalAddMonths(today,Math.round(value)).slice(0,4)}},
           y:{min:0,grid:{color:'#eef0f3'},ticks:{color:'#6b7280',callback:value=>goalShort(value)}}},
         // order 0 đưa đường nét đứt lên trên; chú giải và tooltip vẫn theo thứ tự các đường, ô màu chú giải không vẽ nét đứt.
         plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,color:'#374151',font:{size:11},sort:(a,b)=>a.datasetIndex-b.datasetIndex,generateLabels:chart=>Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item=>({...item,lineDash:[]}))}},
-          tooltip:{itemSort:(a,b)=>a.datasetIndex-b.datasetIndex,callbacks:{title:items=>{const month=items[0]?.parsed.x||0;return `${at(month)} · sau ${goalMonthsText(month)}`},label:item=>`${item.dataset.label}: ${money(Math.round(item.parsed.y))}`}}}}});
+          tooltip:{itemSort:(a,b)=>a.datasetIndex-b.datasetIndex,callbacks:{title:items=>{const month=items[0]?.parsed.x||0;return `${at(month)} · sau ${goalMonthsText(month)}`},label:item=>`${item.dataset.label}: ${item.parsed.y<=0.5?`hết tiền từ ${at(item.parsed.x)}`:money(Math.round(item.parsed.y))}`}}}}});
   }
   function goalPensionHtml(goal){
     const data=goal.pension;if(goal.kind!=='runway'||!data)return '';
