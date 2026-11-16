@@ -1995,6 +1995,13 @@ document.addEventListener('DOMContentLoaded', () => {
   // Một nhóm tài sản cho cả báo cáo (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
   const RUNWAY_TIER_LABELS={tier1:'Nhóm 1 · Thanh khoản + tiết kiệm',tier2:'Nhóm 2 · Thêm tài khoản đầu tư',tier3:'Nhóm 3 · Toàn bộ tài sản ròng'};
   const RUNWAY_RATES=[[0,'0%'],[0.02,'2%/năm'],[0.04,'4%/năm']];
+  // Lãi thực = lãi đầu tư trừ lạm phát: mọi số trong báo cáo theo giá hôm nay nên chỉ cần giả định tài sản lớn nhanh hơn giá cả bao nhiêu.
+  // Quy ra lãi đầu tư danh nghĩa: (1+thực)×(1+lạm phát)−1.
+  function runwayRateTip(real,inflation){
+    if(inflation===null||inflation===undefined)return `Lãi thực ${Math.round(real*100)}%/năm = lãi đầu tư vượt lạm phát ${Math.round(real*100)} điểm; chưa đặt mức lạm phát ở Cài đặt nên chưa quy ra lãi đầu tư.`;
+    const nominal=((1+real)*(1+inflation)-1)*100,fmt=value=>value.toLocaleString('vi-VN',{maximumFractionDigits:1});
+    return real===0?`Lãi đầu tư ≈ ${fmt(nominal)}%/năm, vừa bằng lạm phát ${fmt(inflation*100)}%: tài sản chỉ giữ được sức mua.`:`Lãi đầu tư ≈ ${fmt(nominal)}%/năm, trừ lạm phát ${fmt(inflation*100)}% còn ${Math.round(real*100)}%/năm vượt giá cả.`;
+  }
   const monthsFromToday=(today,month)=>{const [ty,tm]=today.slice(0,7).split('-').map(Number),[y,m]=month.split('-').map(Number);return (y-ty)*12+(m-tm)};
   const monthText=month=>month?`${month.slice(5,7)}/${month.slice(0,4)}`:'—';
   const monthPlus=(today,months)=>goalAddMonths(today,months).slice(0,7);
@@ -2024,7 +2031,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const chosen=new Set(draft.costDrop.categories||[]),less=categories.filter(item=>chosen.has(item.name)).reduce((total,item)=>total+item.amount,0);
       drop={from:draft.costDrop.from,at:Math.max(monthsFromToday(today,draft.costDrop.from),0),less,cost:Math.max(living-less,0),chosen};
     }
-    return {today,tier,target,draft,drop,categories,canEdit:Boolean(plan.canEdit),people:plan.pension?.people||[],living,costSteps:drop&&drop.less>0?[{at:drop.at,cost:drop.cost}]:[],
+    // Lạm phát năm nay theo các mốc chung ở Cài đặt (mốc có năm bắt đầu gần nhất không muộn hơn năm nay) — để quy lãi thực ra lãi đầu tư danh nghĩa.
+    const year=Number(today.slice(0,4)),steps=(plan.inflation||[]).filter(step=>step.from<=year).sort((a,b)=>b.from-a.from),inflation=steps.length?Number(steps[0].rate)/100:null;
+    return {today,tier,target,draft,drop,categories,inflation,canEdit:Boolean(plan.canEdit),people:plan.pension?.people||[],living,costSteps:drop&&drop.less>0?[{at:drop.at,cost:drop.cost}]:[],
       assets:Number(runway.now?.[tier])||0,current:Number.isFinite(current)?current:null,
       livingSpan:months.length?`trung bình ${runway.window} tháng ${monthOfDay(`${months[0].month}-01`)}–${monthOfDay(`${months.at(-1).month}-01`)}`:''};
   }
@@ -2067,7 +2076,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropText=!drop?'Chưa đặt: chi phí sinh hoạt giữ như hiện nay suốt quãng đời.':drop.less>0?`Từ ${monthText(drop.from)} chi phí còn <b>${money(Math.round(drop.cost))}/tháng</b> (bớt ${money(Math.round(drop.less))}/tháng so với ${money(Math.round(ctx.living))}).`:`Đã chọn tháng ${monthText(drop.from)}; tích các hạng mục sẽ không còn để biết chi phí giảm bao nhiêu.`;
     const inputs=`<div class="runway-scenario-grid">
         <div class="runway-field"><label for="runwayRetireMonth">Nghỉ làm từ</label><input type="month" id="runwayRetireMonth" data-runway-input="retire" min="${todayMonth}" value="${esc(retire.month||'')}"><small class="goal-muted">Trước đó thu nhập lo chi phí, tài sản giữ nguyên (giá hôm nay).</small></div>
-        <div class="runway-field"><label>Lãi thực sau khi nghỉ <small class="goal-muted">(sau lạm phát; 0% = như các phần khác)</small></label><div class="goal-seg">${RUNWAY_RATES.map(([value,label])=>`<button type="button" class="goal-seg-btn ${value===rate?'active':''}" data-runway-rate="${value}">${label}</button>`).join('')}</div></div>
+        <div class="runway-field"><label>Lãi đầu tư vượt lạm phát sau khi nghỉ <small class="goal-muted">(lãi thực)</small></label><div class="goal-seg">${RUNWAY_RATES.map(([value,label])=>`<button type="button" class="goal-seg-btn ${value===rate?'active':''}" data-runway-rate="${value}" title="${esc(runwayRateTip(value,ctx.inflation))}">${label}</button>`).join('')}</div><small class="goal-muted">${esc(runwayRateTip(rate,ctx.inflation))}</small></div>
       </div>
       <div class="runway-field"><label>Cộng khi đạt mục tiêu <small class="goal-muted">(phần còn thiếu, giá hôm nay)</small></label>${goals}</div>
       <div class="runway-field"><label for="runwayDropMonth">Chi phí về già giảm từ</label><input type="month" id="runwayDropMonth" data-runway-input="drop" min="${todayMonth}" value="${esc(drop?.from||'')}" placeholder="${monthPlus(ctx.today,264)}"><small class="goal-muted">Hạng mục sẽ không còn (con cái, hiếu hỉ…): trừ đúng trung bình 6 tháng của chúng${ctx.livingSpan?` (${ctx.livingSpan})`:''}.</small>${catList}<p class="goal-note">${dropText}</p></div>`;

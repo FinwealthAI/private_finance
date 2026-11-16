@@ -731,7 +731,7 @@ const pensionPerson=person=>({
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 function runwayPlan(session){
   const scopeId=profileKey(),people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson);
-  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people}};
+  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people},inflation:inflationSteps()};
 }
 // Một lần lúc khởi động (lặp lại vô hại): mục tiêu "Số tháng sống được" còn theo dõi → mốc của nó thành mốc dài hạn của hồ sơ/nhóm (nếu chưa đặt), mục tiêu chuyển lưu trữ.
 function retireRunwayGoals(){
