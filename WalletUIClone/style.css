@@ -3029,6 +3029,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .runway-checks label span { flex:1; min-width:0; }
 .runway-checks label em { font-style:normal; color:var(--text-muted, #6b7280); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .runway-scenario .goal-actions { margin-top:10px; }
+.runway-warn { color:#b45309; font-weight:600; }
 .runway-tools-head { margin:14px 0 2px; padding-top:16px; border-top:1px dashed var(--border, #d7dbe2); }
 .runway-tools-head h3 { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:17px; color:var(--text-h, #111827); }
 .runway-tools-head h3 svg { width:18px; height:18px; }
