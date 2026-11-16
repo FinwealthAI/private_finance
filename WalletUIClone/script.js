@@ -2114,9 +2114,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!calc)return wrap(`${people}<p class="goal-note">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>${caveat}`);
     const without=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,costSteps:ctx.costSteps}).months,forever=calc.months===Infinity,monthsValue=value=>Number.isFinite(value)?goalMonthsText(value):'—';
     const firstStart=ctx.people.filter(person=>person.monthly>0).sort((a,b)=>a.startIn-b.startIn)[0];
-    const gain=forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${calc.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(ctx.today,calc.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt.</span></div>`
-      :firstStart&&calc.months-without<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có đủ ${goalMonthsText(without)}, hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa làm tăng số tháng sống được bằng số dư hôm nay${ctx.target?`; nó giảm số tiền cần có cho phần sau ${monthOfDay(firstStart.startDate)}`:''}.</span></div>`:'';
-    const metrics=[goalMetric('Sống được bằng số dư hiện có',forever?'Lâu dài':monthsValue(calc.months),`không tính BHXH: ${monthsValue(without)}`)];
+    // Không lặp lại số thực tế (số tháng sống được ở trên): chỉ hiện điều BHXH làm thay đổi.
+    const streams=ctx.people.filter(person=>person.monthly>0),total=streams.reduce((sum,person)=>sum+person.monthly,0),last=streams.slice().sort((a,b)=>b.startIn-a.startIn)[0];
+    const costLater=last?(ctx.costSteps.length&&last.startIn>=ctx.costSteps[0].at?ctx.costSteps[0].cost:ctx.living):ctx.living;
+    const bridge=firstStart&&firstStart.startIn>0?GOALS.drawdownNeeded({livingCost:ctx.living,costSteps:ctx.costSteps,startAt:0,endAt:firstStart.startIn}):null;
+    const gain=forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ khoảng ${monthOfDay(goalAddMonths(ctx.today,calc.coveredFrom))} lương hưu đủ trang trải chi phí sinh hoạt.</span></div>`
+      :firstStart&&calc.months-without<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa kéo dài số tháng sống được. Muốn lương hưu đỡ được phần sau thì số dư phải đủ chi tới ${monthOfDay(firstStart.startDate)} (ô bên trên).</span></div>`:'';
+    const metrics=[];
+    if(total>0)metrics.push(goalMetric('Lương hưu bù chi phí',`${Math.round(Math.min(total/costLater,1)*100)}%`,`${streams.length>1?'tổng ':''}${money(Math.round(total))}/tháng khi đã nhận (từ ${monthOfDay(last.startDate)}) · ${total>=costLater-0.5?'đủ chi phí':`còn thiếu ${money(Math.round(costLater-total))}/tháng`}`,total>=costLater-0.5?'pos':''));
+    if(bridge!==null)metrics.push(goalMetric(`Cần có để chi tới lúc nhận lương hưu (${monthOfDay(firstStart.startDate)})`,money(Math.round(bridge)),bridge>ctx.assets+0.5?`đang có ${money(Math.round(ctx.assets))} · thiếu ${money(Math.round(bridge-ctx.assets))}`:'số dư hiện có đủ',bridge>ctx.assets+0.5?'neg':'pos'));
+    if(forever||calc.months-without>=0.05)metrics.push(goalMetric('Sống được nếu tính BHXH',forever?'Lâu dài':monthsValue(calc.months),forever?`thực tế (không tính BHXH): ${monthsValue(without)}`:`thêm ${goalMonthsText(calc.months-without)} so với thực tế`,'pos'));
     if(ctx.target)metrics.push(
       goalMetric(`Cần có để đủ ${goalMonthsText(ctx.target.months)}`,money(Math.round(calc.needed)),`không tính BHXH: ${money(Math.round(calc.neededWithout))}`),
       goalMetric('Còn thiếu (tạm tính)',money(Math.max(Math.round(calc.needed-ctx.assets),0)),`không tính BHXH: ${money(Math.max(Math.round(calc.neededWithout-ctx.assets),0))} · đang có ${money(Math.round(ctx.assets))}`));
