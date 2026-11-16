@@ -1998,14 +1998,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const goalLivingSpan=goal=>{const living=goal.living;return living?.window&&living.from&&living.to?`trung bình ${living.window} tháng ${monthOfDay(living.from+'-01')}–${monthOfDay(living.to+'-01')}`:''};
   // ----- Báo cáo › Số tháng sống được: mốc dài hạn, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
   // Trước 16/11/2026 nằm ở mục tiêu "Số tháng sống được"; nay theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen).
-  // Máy chủ gửi health.runwayPlan: target {months, tier} của phạm vi, canEdit, pension.people (người không sửa được phạm vi chỉ nhận BHXH của chính mình: ownOnly).
+  // Máy chủ gửi health.runwayPlan: target {months, tier} của phạm vi, canEdit, pension.people (mọi người trong phạm vi đã nhập BHXH).
   // Một nhóm tài sản cho cả ba phần (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
   const RUNWAY_TIER_LABELS={tier1:'Nhóm 1 · Thanh khoản + tiết kiệm',tier2:'Nhóm 2 · Thêm tài khoản đầu tư',tier3:'Nhóm 3 · Toàn bộ tài sản ròng'};
   function runwayReportContext(health){
     const runway=health.runway,plan=health.runwayPlan||{},target=plan.target||null;
     const tier=RUNWAY_TIER_LABELS[state.runwayTier]?state.runwayTier:(RUNWAY_TIER_LABELS[target?.tier]?target.tier:'tier3');
     const months=runway.months||[],current=runway.now?.[`${tier}Months`];
-    return {today:health.asOf,tier,target,canEdit:Boolean(plan.canEdit),ownOnly:Boolean(plan.pension?.ownOnly),people:plan.pension?.people||[],
+    return {today:health.asOf,tier,target,canEdit:Boolean(plan.canEdit),people:plan.pension?.people||[],
       living:Number(runway.livingCost)||0,assets:Number(runway.now?.[tier])||0,current:Number.isFinite(current)?current:null,
       livingSpan:months.length?`trung bình ${runway.window} tháng ${monthOfDay(`${months[0].month}-01`)}–${monthOfDay(`${months.at(-1).month}-01`)}`:''};
   }
@@ -2026,9 +2026,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   // Tạm tính nếu đóng đủ BHXH: chỉ để hoạch định, không vào số dư hay số tháng ở trên. Cùng giả định với dòng thời gian (giá hôm nay, không lãi, không thu nhập).
   function runwayPensionHtml(ctx){
-    const head=`<div class="report-card-heading"><div><h3>Tạm tính nếu đóng đủ BHXH</h3><p>Chỉ để hoạch định: không cộng vào số dư hay số tháng ở trên.${ctx.ownOnly?' Chỉ gồm BHXH của chính bạn.':''}</p></div></div>`;
+    const head=`<div class="report-card-heading"><div><h3>Tạm tính nếu đóng đủ BHXH</h3><p>Chỉ để hoạch định: không cộng vào số dư hay số tháng ở trên. Gồm mọi người trong hồ sơ/nhóm này đã nhập BHXH (mỗi người nhập ở hồ sơ của mình).</p></div></div>`;
     const wrap=inner=>`<div class="report-chart-card goal-pension">${head}${inner}</div>`;
-    if(!ctx.people.length)return wrap(`<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng)${ctx.ownOnly?' của bạn':' trong hồ sơ/nhóm này'}. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giúp được bao nhiêu.</p>`);
+    if(!ctx.people.length)return wrap(`<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng) trong hồ sơ/nhóm này. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giúp được bao nhiêu.</p>`);
     const people=`<ul class="goal-pension-people">${ctx.people.map(person=>`<li><b>${esc(person.label||'Bạn')}</b>: ${person.monthly>0?`lương hưu ước tính <b>${money(person.monthly)}/tháng</b> từ ${monthOfDay(person.startDate)}${person.eligibleNow?' (đang đủ điều kiện)':` (còn ${spanText(person.until)})`}`:`chưa đủ điều kiện hưởng: ${esc(person.reason||'')}`} · đã đóng ${spanText(person.paid)}${person.minYears?` / tối thiểu ${person.minYears} năm`:''}${person.monthly>0?` · đóng tiếp đến tuổi nghỉ hưu: ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%`:''}</li>`).join('')}</ul>`;
     const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu. Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; chi phí sinh hoạt giữ như hiện nay${ctx.living?` (${money(Math.round(ctx.living))}/tháng)`:''}; số dư không tính lãi.</p>`;
     const calc=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,pensions:ctx.people,targetMonths:ctx.target?.months||0});
@@ -2082,7 +2082,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const body=[...rows].sort((a,b)=>a[0]-b[0]).map(([month,labels])=>`<tr><td>${labels.join(' · ')}<small class="goal-muted"> ${at(month)}</small></td>${data.lines.map(line=>`<td class="num-col">${cell(line,month)}</td>`).join('')}</tr>`).join('');
     const base=data.lines[0],firstPension=Math.min(...data.streams.map(stream=>stream.startIn));
     const same=line=>line.pension&&line.result.emptyAt!==null&&base.result.emptyAt!==null&&Math.abs(line.result.emptyAt-base.result.emptyAt)<0.01;
-    const pensionNote=line=>{const total=line.pensions.reduce((sum,item)=>sum+item.monthly,0);return total>=line.living-0.5?`từ đó lương hưu ${goalShort(total)}/tháng đủ chi phí`:`từ đó lương hưu ${goalShort(total)}/tháng chỉ bù ${Math.round(total/line.living*100)}% chi phí, vẫn thiếu ${goalShort(line.living-total)}/tháng`};
+    // Nhiều người nhận lương hưu ở các tháng khác nhau: nói tổng khi TẤT CẢ đã nhận, không gán tổng cho tháng người đầu tiên bắt đầu.
+    const pensionNote=line=>{
+      const total=line.pensions.reduce((sum,item)=>sum+item.monthly,0),last=Math.max(...line.pensions.map(item=>item.startIn));
+      const lead=line.pensions.length>1?`khi tất cả đã nhận (từ ${at(last)}) tổng lương hưu ${goalShort(total)}/tháng`:`từ đó lương hưu ${goalShort(total)}/tháng`;
+      return total>=line.living-0.5?`${lead} đủ chi phí`:`${lead} chỉ bù ${Math.round(total/line.living*100)}% chi phí, vẫn thiếu ${goalShort(line.living-total)}/tháng`;
+    };
     const ends=data.lines.map(line=>same(line)?`${esc(line.label)}: trùng đường trên — hết tiền trước khi nhận lương hưu (${at(firstPension)}); ${pensionNote(line)}`:`${esc(line.label)}: ${line.result.emptyAt!==null?`hết tiền ${at(line.result.emptyAt)} (sau ${goalMonthsText(line.result.emptyAt)})`:line.result.forever?'lương hưu đủ trang trải, không hết tiền':`còn tiền tới ${at(data.horizon)}`}`).join(' · ');
     return `<div class="report-chart-card"><div class="report-card-heading"><div><h3>Dòng thời gian số dư</h3><p>Nếu từ hôm nay không còn thu nhập: số dư ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (${money(Math.round(ctx.assets))}) trừ dần chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${ctx.livingSpan?`${ctx.livingSpan}, `:''}giá hôm nay), không tính lãi.${data.streams.length?' Đường BHXH là tạm tính nếu đóng đủ.':''}</p></div></div>`
       +`<p class="goal-note">${ends}</p><div class="goal-chart runway"><canvas id="runwayTimelineChart" role="img" aria-label="Số dư còn lại theo thời gian nếu không còn thu nhập; số liệu ở bảng bên dưới"></canvas></div>`

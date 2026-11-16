@@ -725,11 +725,11 @@ const pensionPerson=person=>({
   profileId:person.profileId,label:person.profileName,monthly:person.pension.monthly||0,startDate:person.pension.startDate,startIn:person.pension.monthsUntilStart,until:person.pension.until,
   eligibleNow:person.pension.eligibleNow,reason:person.pension.reason||null,rate:person.pension.rate,paid:person.paid?{years:person.paid.years,months:person.paid.months}:null,
   minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears});
-// Lương hưu gần như cho biết mức lương: người không sửa được phạm vi (vd. Madam xem "Cả nhà") chỉ nhận lương hưu ước tính của chính mình.
+// Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Boss và Madam, mỗi người nhập ở hồ sơ của mình), cùng giả định,
+// ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 function runwayPlan(session){
-  const scopeId=profileKey(),canEdit=scopeEditable(session,scopeId),own=new Set(visibleProfiles(session).map(profile=>profile.id));
-  const people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension&&(canEdit||own.has(person.profileId))).map(pensionPerson);
-  return {target:runwayTargets()[scopeId]||null,canEdit,pension:{people,ownOnly:!canEdit}};
+  const scopeId=profileKey(),people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson);
+  return {target:runwayTargets()[scopeId]||null,canEdit:scopeEditable(session,scopeId),pension:{people}};
 }
 // Một lần lúc khởi động (lặp lại vô hại): mục tiêu "Số tháng sống được" còn theo dõi → mốc của nó thành mốc dài hạn của hồ sơ/nhóm (nếu chưa đặt), mục tiêu chuyển lưu trữ.
 function retireRunwayGoals(){
