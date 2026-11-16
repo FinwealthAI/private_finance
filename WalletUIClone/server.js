@@ -1037,9 +1037,9 @@ async function goalsOverviewOwn(){
   };
   const pensionView=goal=>{
     if(goal.kind!=='runway'||!health)return null;
-    const people=[...pensionPeople,...sharedPeople(goal)];
-    if(!people.length)return {people:[]};
-    const assets=health.runway?.now?.[goal.tier||'tier1'],livingCost=health.runway?.livingCost,calc=goalsLib.runwayWithPensions({assets,livingCost,pensions:people,targetMonths:goal.target});
+    const people=[...pensionPeople,...sharedPeople(goal)],assets=health.runway?.now?.[goal.tier||'tier1'],livingCost=health.runway?.livingCost;
+    if(!people.length)return {people:[],assets,livingCost};
+    const calc=goalsLib.runwayWithPensions({assets,livingCost,pensions:people,targetMonths:goal.target});
     if(!calc)return {people,noLivingCost:true};
     return {people,assets,livingCost,monthsWithout:Number.isFinite(assets/livingCost)?assets/livingCost:null,months:Number.isFinite(calc.months)?calc.months:null,forever:calc.months===Infinity,needed:calc.needed,neededWithout:calc.neededWithout,coveredFrom:calc.coveredFrom};
   };

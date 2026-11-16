@@ -686,3 +686,18 @@ test('runwayWithPensions: số dư hiện có chi dần; từ tháng hưởng l�
   assert.equal(goals.runwayWithPensions({assets:-cost,livingCost:cost,pensions:[{monthly:1,startIn:0}],targetMonths:6}).months,-1);
   assert.equal(goals.runwayWithPensions({assets:cost,livingCost:0,pensions:[]}),null);
 });
+
+test('drawdown: số dư giảm dần đúng như runwayWithPensions; lương hưu làm chậm lại; số dư tại mốc bất kỳ',()=>{
+  const cost=50_000_000,pensions=[{monthly:30_000_000,startIn:100}];
+  const plain=goals.drawdown({assets:120*cost,livingCost:cost,horizon:600});
+  assert.equal(plain.emptyAt,120);assert.equal(plain.points[12].balance,108*cost);assert.equal(goals.balanceAt(plain.points,200),0);
+  const withPension=goals.drawdown({assets:120*cost,livingCost:cost,pensions,horizon:600});
+  near(withPension.emptyAt,goals.runwayWithPensions({assets:120*cost,livingCost:cost,pensions}).months,1e-9);
+  assert.equal(goals.balanceAt(withPension.points,100),20*cost);
+  assert.equal(goals.balanceAt(withPension.points,101),20*cost-20_000_000);
+  near(goals.balanceAt(withPension.points,50.5),(120-50.5)*cost,1e-6);
+  // Lương hưu lo hết chi phí: không hết tiền trong horizon
+  const forever=goals.drawdown({assets:100*cost,livingCost:cost,pensions:[{monthly:cost,startIn:24}],horizon:120});
+  assert.equal(forever.emptyAt,null);assert.equal(forever.forever,true);assert.equal(goals.balanceAt(forever.points,120),76*cost);
+  assert.equal(goals.drawdown({assets:-5,livingCost:cost,horizon:12}).emptyAt,0);
+});

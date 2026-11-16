@@ -500,6 +500,30 @@ function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0}){
   return {months,needed,neededWithout:cost*target,coveredFrom};
 }
 
+// Đường số dư giảm dần cho dòng thời gian số tháng sống được: từ số dư hiện có, cuối mỗi tháng trừ chi phí sinh hoạt − lương hưu của những người đã tới tháng hưởng
+// (không âm). Cùng giả định với runwayWithPensions: giá hôm nay, không lãi, không thu nhập. Dừng khi về 0 hoặc tới horizon tháng.
+// Trả points [{month, balance}] (month 0 = hôm nay; điểm về 0 có month lẻ), emptyAt (tháng thứ mấy hết tiền, null nếu không hết trong horizon), forever (chi phí đã được lương hưu lo hết).
+function drawdown({assets,livingCost,pensions=[],horizon}){
+  const cost=num(livingCost),streams=pensions.filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
+  const burnAt=month=>Math.max(cost-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
+  let balance=num(assets);
+  const points=[{month:0,balance}],end=Math.max(1,Math.round(num(horizon)));
+  if(balance<=0)return {points,emptyAt:0,forever:false};
+  for(let month=0;month<end;month++){
+    const burn=burnAt(month);
+    if(burn>0&&balance-burn<=0){const at=month+balance/burn;points.push({month:at,balance:0});return {points,emptyAt:at,forever:false}}
+    balance-=burn;points.push({month:month+1,balance});
+  }
+  return {points,emptyAt:null,forever:burnAt(end)<=0};
+}
+// Số dư của một đường tại tháng bất kỳ (nội suy giữa hai điểm; sau khi hết tiền là 0).
+function balanceAt(points,month){
+  if(!points.length)return 0;
+  if(month<=points[0].month)return points[0].balance;
+  for(let index=1;index<points.length;index++){const a=points[index-1],b=points[index];if(month<=b.month)return a.balance+(b.balance-a.balance)*(month-a.month)/(b.month-a.month||1)}
+  return points.at(-1).balance<=0?0:points.at(-1).balance;
+}
+
 // ----- Tháng này cần góp: việc cần làm, không phải dự báo -----
 // Góp đều = đặt mức góp mỗi tháng hoặc bật góp tự động; mục tiêu góp khi có phát sinh / chờ tài sản tăng giá không có khoản góp tháng nào (chỉ được đếm ở `adhoc`).
 const contributesMonthly=goal=>num(goal.monthlyPlan)>0||goal.contribution?.mode==='auto';
@@ -572,5 +596,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

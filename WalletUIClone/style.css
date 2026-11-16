@@ -2891,6 +2891,9 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-month-row { color:var(--text-p); }
 .goal-month-row > b { grid-area:amount; white-space:nowrap; color:var(--text-h); }
 .goal-month-status { grid-area:status; color:var(--text-muted); font-size:12px; }
+.goal-chart.runway { height:340px; }
+.goal-runway-table td small { margin-left:4px; }
+@media (max-width:640px) { .goal-chart.runway { height:280px; } }
 .goal-pension-people { margin:0 0 12px; padding-left:18px; display:grid; gap:4px; font-size:13px; color:var(--text-p); }
 .goal-pension-grid { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:10px; }
 @media (max-width:640px) { .goal-pension-grid { grid-template-columns:1fr; } }
