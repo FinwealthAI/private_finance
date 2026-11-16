@@ -1019,16 +1019,6 @@ async function goalsOverviewOwn(){
     eligibleNow:person.pension.eligibleNow,reason:person.pension.reason||null,rate:person.pension.rate,paid:person.paid?{years:person.paid.years,months:person.paid.months}:null,
     minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears});
   const pensionPeople=live.some(goal=>goal.kind==='runway')?(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson):[];
-  // Quỹ riêng (hồ sơ fund) của thành viên trong phạm vi mà phạm vi không gồm: tài sản và chi phí sinh hoạt của quỹ, để mục tiêu số tháng sống được có một dòng
-  // "nếu tính cả quỹ" (chỉ người xem được quỹ thấy, goalPayload lọc). Không đổi tiến độ.
-  const fundIds=live.some(goal=>goal.kind==='runway')?profiles.filter(profile=>profile.fund&&covered.has(profile.fundOwner)&&!covered.has(profile.id)).map(profile=>profile.id):[];
-  const fundHealth=fundIds.length?(await Promise.all(fundIds.map(async id=>{const scope=scopeById(id);try{return {id,name:scope.name,health:await scope.run(getHealth)}}catch(error){console.error(`Không tính được quỹ ${scope?.name||id} cho mục tiêu số tháng sống được: ${error.message}`);return null}}))).filter(Boolean):[];
-  const fundView=goal=>{
-    if(goal.kind!=='runway'||!health||!fundHealth.length)return null;
-    const tier=goal.tier||'tier1',assets=fundHealth.reduce((total,fund)=>total+(Number(fund.health.runway?.now?.[tier])||0),0),living=fundHealth.reduce((total,fund)=>total+(Number(fund.health.runway?.livingCost)||0),0);
-    const baseAssets=Number(health.runway?.now?.[tier])||0,baseLiving=Number(health.runway?.livingCost)||0;
-    return {funds:fundHealth.map(fund=>({id:fund.id,name:fund.name})),assets,living,months:baseLiving+living>0?(baseAssets+assets)/(baseLiving+living):null};
-  };
   // Người được chia sẻ mục tiêu (hồ sơ riêng của họ nằm ngoài phạm vi): lương hưu của họ cũng vào tạm tính, cùng giả định.
   const sharedPeople=goal=>{
     const inScope=new Set([...scopeProfileIds(),...pensionPeople.map(person=>person.profileId)]),owners=ownerCheck.list||[];
@@ -1043,13 +1033,15 @@ async function goalsOverviewOwn(){
     if(!calc)return {people,noLivingCost:true};
     return {people,assets,livingCost,monthsWithout:Number.isFinite(assets/livingCost)?assets/livingCost:null,months:Number.isFinite(calc.months)?calc.months:null,forever:calc.months===Infinity,needed:calc.needed,neededWithout:calc.neededWithout,coveredFrom:calc.coveredFrom};
   };
+  // Chi phí sinh hoạt dùng cho mục tiêu số tháng sống được: trung bình window tháng đã qua (health.js), kèm khoảng tháng để trang chi tiết ghi rõ.
+  const livingInfo=health?.runway?{cost:health.runway.livingCost,window:health.runway.window,from:health.runway.months?.[0]?.month||null,to:health.runway.months?.at(-1)?.month||null}:null;
   const rows=goals.map(goal=>{
     const resolved=goalsLib.resolveLinks(goal.links,accounts,goal.kind),own=entries.get(goal.id)||[],shots=snapshots.get(goal.id)||[];
     const fallback=shots.length?shots.at(-1).amount:goal.startValue;
     // Số tháng sống được theo nhóm tài sản của mục tiêu (tier1/2/3 của trang Sức khỏe); không tính được (chưa có chi phí sinh hoạt, hoặc lỗi đọc) thì giữ số chụp gần nhất.
     const months=goal.kind==='runway'?health?.runway?.now?.[`${goal.tier||'tier1'}Months`]:null,runwayMonths=Number.isFinite(months)?Math.round(months*100)/100:fallback;
     const view=goalsLib.evaluate(goal,{inflationSteps:steps,entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
-    return {goal,view,pension:pensionView(goal),fund:fundView(goal),links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
+    return {goal,view,pension:pensionView(goal),living:goal.kind==='runway'?livingInfo:null,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
   });
   // Không ghi ảnh chụp khi nguồn số liệu của mục tiêu lỗi lần này (giá vàng/ngoại tệ, trang Sức khỏe): số tạm thay thế (giá sổ sách, số chụp cũ) sẽ nằm lại trong lịch sử và làm sai đà, ngày dự kiến đạt, tình trạng.
   const unreliable=row=>(['networth','runway'].includes(row.goal.kind)&&!health)||(accounts.marketFailed&&row.links.some(link=>!link.missing&&['gold','forex'].includes(link.group)));
@@ -1100,8 +1092,7 @@ function nestedGoalGroups(){
 const goalsHaveDeadlines=()=>[profileKey(),...(groupMembers()||[]).map(member=>member.id),...nestedGoalGroups().map(group=>group.id)].some(id=>store.goals(id).some(goal=>goal.status==='active'&&goal.targetDate));
 function goalPayload(row,detail=false){
   const {goal,view}=row,{series,ideal,...light}=view,access=goalAccess(requestContext.getStore()?.session,goal);
-  const session=requestContext.getStore()?.session,canSeeFunds=row.fund&&row.fund.funds.every(fund=>visibleProfiles(session).some(profile=>profile.id===fund.id));
-  return {access,pension:access==='shared'||access==='owner'?row.pension||null:null,fund:canSeeFunds?row.fund:null,sharedWith:access==='owner'?(goal.sharedWith||[]).map(email=>({email,label:shareLabelOf(email)})):[],id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
+  return {access,pension:access==='shared'||access==='owner'?row.pension||null:null,living:row.living||null,sharedWith:access==='owner'?(goal.sharedWith||[]).map(email=>({email,label:shareLabelOf(email)})):[],id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
     view:detail?view:light,...(detail?{entries:[...row.entries].reverse()}:{})};
 }
 // Khả năng tiết kiệm trung bình, chi phí sinh hoạt tháng và tài sản ròng từ trang Sức khỏe (gọi riêng vì trang này có thể tải chậm khi đệm nguội).
