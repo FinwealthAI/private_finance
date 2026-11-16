@@ -1641,7 +1641,7 @@ document.addEventListener('DOMContentLoaded', () => {
       +(shared?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu <b>${esc(goal.owner?.label||'')}</b> chia sẻ với bạn. Bạn sửa được thông tin và góp bằng cách <b>gắn tài khoản của bạn</b> (nút Sửa › Tài khoản gắn với mục tiêu): số dư tài khoản đó tự cộng vào tiến độ, ghi rõ phần của bạn. Chỉ người tạo mới xóa, hoàn thành hoặc đổi danh sách chia sẻ.</span></div>`
       :goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
-      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`
+      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`+goalPensionHtml(goal)
       +`<section class="health-section"><div class="health-section-head"><h2>Tiến độ theo thời gian</h2><p>${view.ideal?'Đường nét đứt là kế hoạch từ lúc bắt đầu đến hạn.':!goalRegular(goal)&&goal.targetDate?(view.growth?`Mục tiêu không góp đều nên không có đường kế hoạch góp. Đường nét đứt là giá trị nếu chỉ chờ tăng ${numberText(goal.annualRate,2)}%/năm, không góp thêm.`:'Mục tiêu không góp đều nên không có đường kế hoạch góp; đường xanh là mức mục tiêu.'):'Chưa đặt hạn nên chưa có đường kế hoạch.'}</p></div><div class="goal-chart"><canvas id="goalChart" aria-label="Biểu đồ tiến độ mục tiêu" role="img"></canvas></div></section>`
       +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
@@ -1985,6 +1985,27 @@ document.addEventListener('DOMContentLoaded', () => {
   function goalDoneItemFromState(id){
     const goal=state.goals?.goals.find(item=>String(item.id)===String(id));if(!goal)return null;
     return {id:goal.id,scopeId:state.currentProfileId,name:goal.name,kind:goal.kind,current:goal.view.current,goalAmount:goal.view.goalAmount,presentTarget:goalTargetNow(goal),percent:goal.view.percent,achieved:goal.view.achieved,unit:goal.view.unit,links:goal.links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))};
+  }
+  // ----- Tạm tính nếu đóng đủ BHXH (mục tiêu số tháng sống được): chỉ để hoạch định, không vào số dư / tiến độ / tình trạng -----
+  const spanText=span=>!span?'—':[span.years?`${span.years} năm`:'',span.months?`${span.months} tháng`:''].filter(Boolean).join(' ')||'0 tháng';
+  const monthOfDay=day=>day?`${day.slice(5,7)}/${day.slice(0,4)}`:'—';
+  function goalPensionHtml(goal){
+    const data=goal.pension;if(goal.kind!=='runway'||!data)return '';
+    const head=`<div class="health-section-head"><h2>Tạm tính nếu đóng đủ BHXH</h2><p>Chỉ để hoạch định: không cộng vào số dư, tiến độ hay tình trạng của mục tiêu.</p></div>`;
+    if(!data.people.length)return `<section class="health-section">${head}<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng) trong phạm vi này. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giảm số tiền cần có bao nhiêu.</p></section>`;
+    const people=data.people.map(person=>`<li><b>${esc(person.label||'Bạn')}</b>: ${person.monthly>0?`lương hưu ước tính <b>${money(person.monthly)}/tháng</b> từ ${monthOfDay(person.startDate)}${person.eligibleNow?' (đang đủ điều kiện)':` (còn ${spanText(person.until)})`}`:`chưa đủ điều kiện hưởng: ${esc(person.reason||'')}`} · đã đóng ${spanText(person.paid)}${person.minYears?` / tối thiểu ${person.minYears} năm`:''}${person.monthly>0?` · đóng tiếp đến tuổi nghỉ hưu: ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%`:''}</li>`).join('');
+    const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu. Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; chi phí sinh hoạt giữ như hiện nay${data.livingCost?` (${money(data.livingCost)}/tháng)`:''}; số dư không tính lãi.</p>`;
+    if(data.noLivingCost)return `<section class="health-section">${head}<ul class="goal-pension-people">${people}</ul><p class="goal-note">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>${caveat}</section>`;
+    const firstStart=data.people.filter(person=>person.monthly>0).sort((a,b)=>a.startIn-b.startIn)[0];
+    const monthsValue=value=>value===null?'—':goalMonthsText(value);
+    const gain=data.forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${data.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(state.goals.today,data.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt hiện tại.</span></div>`
+      :firstStart&&data.months!==null&&data.monthsWithout!==null&&data.months-data.monthsWithout<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có đủ ${goalMonthsText(data.monthsWithout)}, hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa làm tăng số tháng sống được bằng số dư hôm nay; nó giảm số tiền cần có cho phần sau ${monthOfDay(firstStart.startDate)}.</span></div>`:'';
+    const metrics=[
+      goalMetric('Sống được bằng số dư hiện có',data.forever?'Lâu dài':monthsValue(data.months),`không tính BHXH: ${monthsValue(data.monthsWithout)}`),
+      goalMetric(`Cần có để đủ ${goalMonthsText(goal.target)}`,money(Math.round(data.needed)),`không tính BHXH: ${money(Math.round(data.neededWithout))}`),
+      goalMetric('Còn thiếu (tạm tính)',money(Math.max(Math.round(data.needed-data.assets),0)),`không tính BHXH: ${money(Math.max(Math.round(data.neededWithout-data.assets),0))} · đang có ${money(Math.round(data.assets))}`)
+    ];
+    return `<section class="health-section goal-pension">${head}<ul class="goal-pension-people">${people}</ul><div class="report-metric-grid goal-pension-grid">${metrics.join('')}</div>${gain}${caveat}</section>`;
   }
   // ----- Chia sẻ mục tiêu: chọn người dùng (user Firefly có hồ sơ trong app) được cùng sửa và gắn tài khoản của họ -----
   async function openGoalShare(id){

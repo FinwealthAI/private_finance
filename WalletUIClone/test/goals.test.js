@@ -664,3 +664,25 @@ test('monthPlan: tháng này cần góp — mức người dùng đặt (hoặc 
   assert.equal(plan.overCapacity,true);assert.equal(plan.adhoc,1);assert.equal(plan.month,'2026-11');
   assert.equal(goals.monthPlan(rows,'2026-11-16',null).overCapacity,false);
 });
+
+test('runwayWithPensions: số dư hiện có chi dần; từ tháng hưởng lương hưu chỉ phải bù phần còn lại; không lãi, không thu nhập tương lai',()=>{
+  const cost=50_000_000;
+  // Số dư 122 tháng, lương hưu từ tháng 331: tiền hết trước khi hưởng nên số tháng không đổi; nhưng cần có cho 480 tháng giảm phần lương hưu lo được.
+  const early=goals.runwayWithPensions({assets:122*cost,livingCost:cost,pensions:[{monthly:14_000_000,startIn:331}],targetMonths:480});
+  near(early.months,122,1e-9);
+  assert.equal(early.neededWithout,480*cost);
+  assert.equal(early.needed,331*cost+(480-331)*(cost-14_000_000));
+  assert.equal(early.coveredFrom,null);
+  // Đủ tiền tới lúc hưởng: sau đó chi chậm lại
+  const bridge=goals.runwayWithPensions({assets:120*cost,livingCost:cost,pensions:[{monthly:30_000_000,startIn:100}],targetMonths:200});
+  near(bridge.months,100+20*cost/(cost-30_000_000),1e-9);
+  // Hai người, lương hưu cộng lại đủ chi phí: sống được lâu dài
+  const both=goals.runwayWithPensions({assets:60*cost,livingCost:cost,pensions:[{monthly:30_000_000,startIn:24},{monthly:25_000_000,startIn:48}],targetMonths:480});
+  assert.equal(both.months,Infinity);assert.equal(both.coveredFrom,48);
+  assert.equal(both.needed,24*cost+24*(cost-30_000_000));
+  // Không có lương hưu: trùng cách tính thường; số dư âm giữ nguyên tỷ lệ
+  const plain=goals.runwayWithPensions({assets:10*cost,livingCost:cost,pensions:[],targetMonths:6});
+  assert.equal(plain.months,10);assert.equal(plain.needed,plain.neededWithout);
+  assert.equal(goals.runwayWithPensions({assets:-cost,livingCost:cost,pensions:[{monthly:1,startIn:0}],targetMonths:6}).months,-1);
+  assert.equal(goals.runwayWithPensions({assets:cost,livingCost:0,pensions:[]}),null);
+});

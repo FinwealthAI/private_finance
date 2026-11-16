@@ -469,6 +469,37 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
   }
   return keys.map(month=>rows.get(month));
 }
+// ----- Tạm tính: số tháng sống được nếu đóng đủ BHXH (chỉ để hoạch định, KHÔNG vào tiến độ / tình trạng / số dư) -----
+// Số dư hiện có (nhóm tài sản của mục tiêu) chi dần từng tháng; mỗi tháng chi = chi phí sinh hoạt − lương hưu của những người đã tới tháng hưởng (không âm).
+// Mọi số theo giá hôm nay. Không tính lãi, thu nhập, tăng giá hay tăng lương ngoài các mốc lương đóng đã nhập (lương hưu do social.js tính từ các mốc đó).
+// pensions: [{monthly, startIn}] — startIn: số tháng từ nay tới tháng bắt đầu hưởng (0 nếu đang hưởng). targetMonths: số tháng của mục tiêu.
+// Trả: months (sống được bao nhiêu tháng; Infinity nếu lương hưu đủ trang trải trước khi hết tiền), needed / neededWithout (cần có để đủ targetMonths,
+// có / không tính BHXH), coveredFrom (tháng thứ mấy kể từ nay thì lương hưu đủ trang trải chi phí, null nếu không bao giờ).
+function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0}){
+  const cost=num(livingCost);
+  if(!(cost>0))return null;
+  const streams=pensions.filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
+  const burnFrom=month=>Math.max(cost-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
+  const bounds=[...new Set([0,...streams.map(item=>item.at)])].sort((a,b)=>a-b);
+  const segments=bounds.map((from,index)=>({from,to:index+1<bounds.length?bounds[index+1]:Infinity,burn:burnFrom(from)}));
+  const coveredFrom=segments.find(segment=>segment.burn<=0)?.from??null;
+  let months;
+  if(num(assets)<=0)months=num(assets)/cost;
+  else{
+    let left=num(assets);
+    for(const segment of segments){
+      if(segment.burn<=0){months=Infinity;break}
+      const span=segment.to-segment.from;
+      if(left<segment.burn*span){months=segment.from+left/segment.burn;break}
+      left-=segment.burn*span;
+    }
+  }
+  const target=Math.max(num(targetMonths),0);
+  let needed=0;
+  for(const segment of segments){const to=Math.min(segment.to,target);if(to<=segment.from)break;needed+=segment.burn*(to-segment.from)}
+  return {months,needed,neededWithout:cost*target,coveredFrom};
+}
+
 // ----- Tháng này cần góp: việc cần làm, không phải dự báo -----
 // Góp đều = đặt mức góp mỗi tháng hoặc bật góp tự động; mục tiêu góp khi có phát sinh / chờ tài sản tăng giá không có khoản góp tháng nào (chỉ được đếm ở `adhoc`).
 const contributesMonthly=goal=>num(goal.monthlyPlan)>0||goal.contribution?.mode==='auto';
@@ -541,5 +572,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;
