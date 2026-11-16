@@ -1174,8 +1174,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const excluded=runway.groups.filter(group=>group.key!=='living'&&group.amount>0);
     $('#healthRunwayNote').innerHTML=`Mức khuyến nghị ${runway.min}–${runway.target} tháng (hai vạch đứt). Chi phí sinh hoạt chỉ gồm các hạng mục thuộc nhóm “Chi phí sinh hoạt”${excluded.length?`; đã loại (TB/tháng): ${excluded.map(group=>`${esc(group.label)} ${money(group.amount)}`).join(', ')}`:''}. Đổi cách phân nhóm trong <a href="#settings-categories" data-open-settings="categories" class="card-link">Cài đặt</a>.${runway.overdrawn.length?` Ví đang âm (chi hộ chưa ghi nguồn tiền) không tính: ${runway.overdrawn.map(item=>`${esc(item.name)} −${money(item.amount)}`).join(', ')}.`:''}`;
     const plan=runwayReportContext(health),scenario=runwayScenario(plan),timeline=runwayTimelineData(plan,scenario);
-    $('#healthRunwayPlan').innerHTML=runwayTargetHtml(plan)+runwayScenarioHtml(plan,scenario,timeline?.result);
-    $('#healthRunwayFuture').innerHTML=runwayTimelineHtml(plan,timeline)+runwayPensionHtml(plan);
+    // Số liệu thực tế trước (thẻ 3 nhóm, mốc dài hạn, diễn biến theo tháng); nhóm "Công cụ" tính toán giả định ở dưới, kịch bản về hưu cuối cùng.
+    $('#healthRunwayPlan').innerHTML=runwayTargetHtml(plan);
+    $('#healthRunwayFuture').innerHTML=runwayToolsHead(plan)+runwayTimelineHtml(plan,timeline)+runwayPensionHtml(plan)+runwayScenarioHtml(plan,scenario,timeline?.result);
     drawRunwayTimeline(plan,timeline);if(window.lucide)lucide.createIcons();
     state.healthCharts.runway?.destroy();
     const series=runway.series||[];
@@ -2037,6 +2038,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const chosen=new Set(retire.goalIds||[]),goals=(goalList||[]).filter(goal=>chosen.has(goal.id)),added=goals.reduce((total,goal)=>total+goal.remaining,0);
     return {month:retire.month,realRate:Number(retire.realRate)||0,goalList,goals,added,assets:ctx.assets+added,startAt:Math.max(monthsFromToday(ctx.today,retire.month),0),people,loading:goalList===undefined||people===undefined};
   }
+  // Tiêu đề nhóm "Công cụ": mọi phần bên dưới là phép tính giả định trên số dư hiện có, không phải số liệu đã xảy ra.
+  const runwayToolsHead=ctx=>`<div class="runway-tools-head"><h3><i data-lucide="calculator"></i> Công cụ: tính toán giả định</h3><p>Các phần dưới đây là phép tính “nếu…” trên số dư hiện có của ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (đổi ở ô “Tính trên”), giá hôm nay: không còn thu nhập từ hôm nay, đóng đủ BHXH, hoặc nghỉ làm từ một tháng bạn chọn. Không làm thay đổi số liệu thực tế ở trên.</p></div>`;
   function runwayTargetHtml(ctx){
     const target=ctx.target,editing=Boolean(state.runwayEditing&&ctx.canEdit);
     const select=`<label class="runway-tier"><span>Tính trên</span><select id="runwayTier">${Object.entries(RUNWAY_TIER_LABELS).map(([key,label])=>`<option value="${key}" ${key===ctx.tier?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`;
@@ -2088,7 +2091,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const save=ctx.canEdit?`<div class="goal-actions"><button type="button" class="btn-save" data-runway-action="save-plan" ${draft.dirty?'':'disabled'}>Lưu kịch bản</button>${draft.dirty?'<button type="button" class="btn-cancel" data-runway-action="reset-plan">Hoàn tác</button>':''}</div>`
       :'<p class="goal-muted">Bạn thử thay đổi được; chỉ người quản lý hồ sơ/nhóm này mới lưu kịch bản.</p>';
-    return `<div class="report-chart-card runway-scenario"><div class="report-card-heading"><div><h3>Kịch bản về hưu</h3><p>Nếu nghỉ làm từ một tháng trong tương lai: tiền đủ tới khi nào. Lương hưu tính lại vì ngừng đóng BHXH từ lúc nghỉ; đường "Nghỉ …" hiện trên dòng thời gian bên dưới.</p></div></div>${inputs}${out}${save}</div>`;
+    return `<div class="report-chart-card runway-scenario"><div class="report-card-heading"><div><h3>Kịch bản về hưu</h3><p>Nếu nghỉ làm từ một tháng trong tương lai: tiền đủ tới khi nào. Lương hưu tính lại vì ngừng đóng BHXH từ lúc nghỉ; đường "Nghỉ …" hiện trên dòng thời gian ở trên.</p></div></div>${inputs}${out}${save}</div>`;
   }
   // Tạm tính nếu đóng đủ BHXH: chỉ để hoạch định, không vào số dư hay số tháng ở trên. Cùng giả định với dòng thời gian (giá hôm nay, không lãi, không thu nhập).
   function runwayPensionHtml(ctx){
