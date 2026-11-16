@@ -1641,7 +1641,7 @@ document.addEventListener('DOMContentLoaded', () => {
       +(shared?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu <b>${esc(goal.owner?.label||'')}</b> chia sẻ với bạn. Bạn sửa được thông tin và góp bằng cách <b>gắn tài khoản của bạn</b> (nút Sửa › Tài khoản gắn với mục tiêu): số dư tài khoản đó tự cộng vào tiến độ, ghi rõ phần của bạn. Chỉ người tạo mới xóa, hoàn thành hoặc đổi danh sách chia sẻ.</span></div>`
       :goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
-      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`+goalPensionHtml(goal)
+      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`+goalFundHtml(goal)+goalPensionHtml(goal)
       +`<section class="health-section"><div class="health-section-head"><h2>Tiến độ theo thời gian</h2><p>${view.ideal?'Đường nét đứt là kế hoạch từ lúc bắt đầu đến hạn.':!goalRegular(goal)&&goal.targetDate?(view.growth?`Mục tiêu không góp đều nên không có đường kế hoạch góp. Đường nét đứt là giá trị nếu chỉ chờ tăng ${numberText(goal.annualRate,2)}%/năm, không góp thêm.`:'Mục tiêu không góp đều nên không có đường kế hoạch góp; đường xanh là mức mục tiêu.'):'Chưa đặt hạn nên chưa có đường kế hoạch.'}</p></div><div class="goal-chart"><canvas id="goalChart" aria-label="Biểu đồ tiến độ mục tiêu" role="img"></canvas></div></section>`
       +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
@@ -1989,6 +1989,12 @@ document.addEventListener('DOMContentLoaded', () => {
   // ----- Tạm tính nếu đóng đủ BHXH (mục tiêu số tháng sống được): chỉ để hoạch định, không vào số dư / tiến độ / tình trạng -----
   const spanText=span=>!span?'—':[span.years?`${span.years} năm`:'',span.months?`${span.months} tháng`:''].filter(Boolean).join(' ')||'0 tháng';
   const monthOfDay=day=>day?`${day.slice(5,7)}/${day.slice(0,4)}`:'—';
+  // Dòng "nếu tính cả quỹ riêng" cho mục tiêu số tháng sống được (máy chủ chỉ gửi cho người xem được quỹ): chỉ để xem, tiến độ không đổi.
+  function goalFundHtml(goal){
+    const fund=goal.fund;if(goal.kind!=='runway'||!fund||fund.months===null)return '';
+    const names=fund.funds.map(item=>`<b>${esc(item.name)}</b>`).join(', ');
+    return `<div class="goal-alert info goal-fund-line"><i data-lucide="eye-off"></i><span>Nếu tính cả ${names}: <b>${goalMonthsText(fund.months)}</b> (thêm tài sản ${money(Math.round(fund.assets))}${fund.living>0.5?`, chi phí sinh hoạt thêm ${money(Math.round(fund.living))}/tháng`:''}). Chỉ người xem được quỹ thấy dòng này; tiến độ mục tiêu không đổi.</span></div>`;
+  }
   function goalPensionHtml(goal){
     const data=goal.pension;if(goal.kind!=='runway'||!data)return '';
     const head=`<div class="health-section-head"><h2>Tạm tính nếu đóng đủ BHXH</h2><p>Chỉ để hoạch định: không cộng vào số dư, tiến độ hay tình trạng của mục tiêu.</p></div>`;
@@ -2918,7 +2924,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const socPct=value=>numberText(Math.round(value*1000)/10,1);
   const socForbidden=()=>document.body.classList.contains('not-owner');
   // Chỉ xem: người không phải chủ hoặc đang xem hồ sơ gộp (ghi phải ở hồ sơ cụ thể).
-  const socReadOnly=()=>socForbidden()||Boolean(state.social?.group);
+  // BHXH: chỉ xem ở hồ sơ nhóm; người không phải chủ chỉ sửa được ở hồ sơ của chính họ (không ở hồ sơ thành viên khác đang xem nhờ nhóm).
+  const socReadOnly=()=>Boolean(state.social?.group)||(socForbidden()&&Boolean(state.profiles.find(item=>item.id===state.currentProfileId)?.shared));
   function socPersonForm(person){
     return `<form class="soc-form" data-soc-form="person"><div class="soc-form-fields"><label>Ngày sinh<input type="date" class="form-input" id="socBirth" value="${esc(person?.birth||'')}" required></label><label>Giới tính<select class="form-input" id="socSex"><option value="male" ${person?.sex==='male'?'selected':''}>Nam (nghỉ hưu 62 tuổi)</option><option value="female" ${person?.sex==='female'?'selected':''}>Nữ (nghỉ hưu 60 tuổi)</option></select></label></div><button type="submit" class="health-link-btn"><i data-lucide="check"></i> Lưu thông tin</button></form>`;
   }

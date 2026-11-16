@@ -2336,7 +2336,8 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .soc-sources summary { cursor:pointer; }
 .soc-sources ul { margin:8px 0 0 18px; line-height:1.6; }
 .soc-sources li.muted { color:var(--text-faint); }
-.not-owner .soc-edit,.group-readonly .soc-edit,.not-owner .soc-del,.group-readonly .soc-del { display:none!important; }
+/* BHXH: ai cũng sửa được ở hồ sơ của chính mình; chỉ ẩn khi đang xem nhóm hoặc hồ sơ thành viên khác (chỉ xem). */
+.group-readonly .soc-edit,.group-readonly .soc-del { display:none!important; }
 @media (max-width:860px){
   .soc-detail .invest-detail-title { flex-wrap:wrap; }
   .soc-detail .invest-detail-title .ins-chips { margin-left:0; width:100%; justify-content:flex-start; }
