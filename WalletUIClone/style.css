@@ -2892,6 +2892,16 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-month-row > b { grid-area:amount; white-space:nowrap; color:var(--text-h); }
 .goal-month-status { grid-area:status; color:var(--text-muted); font-size:12px; }
 .goal-chart.runway { height:340px; }
+.runway-target .report-card-heading { align-items:flex-start; }
+.runway-target-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin:4px 0 10px; }
+.runway-tier { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted, #6b7280); }
+.runway-tier select { max-width:100%; }
+.runway-target-line { display:flex; align-items:baseline; gap:10px; font-size:15px; }
+.runway-target-line b { font-size:20px; }
+.runway-target-form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; margin:6px 0; }
+.runway-target-form label { display:flex; flex-direction:column; gap:4px; font-size:13px; }
+.runway-target-form input { width:140px; }
+.runway-target .goal-bar { margin:8px 0; }
 .goal-runway-table td small { margin-left:4px; }
 @media (max-width:640px) { .goal-chart.runway { height:280px; } }
 .goal-pension-people { margin:0 0 12px; padding-left:18px; display:grid; gap:4px; font-size:13px; color:var(--text-p); }

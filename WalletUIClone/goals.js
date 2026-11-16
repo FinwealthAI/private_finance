@@ -20,7 +20,9 @@ const KINDS={
   lend:{label:'Cho người khác vay / mượn',hint:'Chuẩn bị đủ một khoản để cho người khác vay/mượn trước một ngày. Tiền đã chuẩn bị tính từ các khoản góp bạn ghi và số dư tài khoản gắn kèm, như mục tiêu tiết kiệm. Đến hạn bấm Hoàn thành để ghi bút toán cho vay.'},
   debt:{label:'Trả nợ',hint:'Giảm dư nợ các khoản vay xuống một mức. Tiến độ tự tính từ dư nợ trong Firefly.'},
   networth:{label:'Tài sản ròng',hint:'Đạt một mức tài sản ròng (tài sản trừ nợ). Số hiện tại lấy tự động từ trang Sức khỏe.'},
-  runway:{label:'Số tháng sống được',hint:'Đạt đủ số tháng chi phí sinh hoạt (ví dụ 6 tháng). Số hiện tại lấy tự động từ trang Sức khỏe, theo nhóm tài sản bạn chọn.'}
+  // Ngừng tạo mới từ 16/11/2026: số tháng sống được là báo cáo (Sức khỏe › Số tháng sống được, có mốc dài hạn), không góp thẳng vào được.
+  // Giữ để mục tiêu cũ (đã lưu trữ) vẫn hiện đúng.
+  runway:{label:'Số tháng sống được',retired:true,hint:'Không tạo mới: xem Báo cáo › Số tháng sống được và đặt mốc dài hạn ở đó.'}
 };
 // Nhóm tài sản tính số tháng sống được, đúng ba nhóm của trang Sức khỏe: nhóm 1 = thanh khoản + tiết kiệm, nhóm 2 = thêm đầu tư, nhóm 3 = toàn bộ tài sản ròng.
 const TIERS={tier1:'Thanh khoản + tiết kiệm (quỹ khẩn cấp)',tier2:'Cả đầu tư (vàng, ngoại tệ, chứng khoán, bất động sản)',tier3:'Toàn bộ tài sản ròng'};
@@ -43,8 +45,7 @@ const PRESETS=[
   {key:'retire',kind:'save',name:'Hưu trí',icon:'sunset',color:'green'},
   {key:'lend',kind:'lend',name:'Cho người khác vay',icon:'handshake',color:'teal',hint:'Chuẩn bị số tiền định cho vay/mượn; đến hạn hoàn thành thì ghi bút toán cho vay.'},
   {key:'debt',kind:'debt',name:'Trả hết nợ',icon:'hand-coins',color:'orange'},
-  {key:'networth',kind:'networth',name:'Tài sản ròng',icon:'landmark',color:'purple'},
-  {key:'runway',kind:'runway',name:'Số tháng sống được',icon:'life-buoy',color:'red',months:6,hint:'Thường 3–6 tháng chi phí sinh hoạt. Theo dõi tự động từ trang Sức khỏe.'}
+  {key:'networth',kind:'networth',name:'Tài sản ròng',icon:'landmark',color:'purple'}
 ];
 // covered / short: chỉ cho mục tiêu KHÔNG góp đều (không có đường kế hoạch góp để so "vượt/chậm"): số đang có tự tăng theo lãi / tăng giá kỳ vọng có đủ khi tới hạn không.
 const STATUS_LABELS={covered:'Tự đủ khi tới hạn',short:'Còn thiếu khi tới hạn',ahead:'Vượt tiến độ',on_track:'Đúng tiến độ',behind:'Chậm tiến độ',overdue:'Quá hạn',open:'Không đặt hạn',achieved:'Đã đạt mục tiêu',done:'Hoàn thành',paused:'Tạm dừng',archived:'Lưu trữ'};
@@ -475,6 +476,14 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // pensions: [{monthly, startIn}] — startIn: số tháng từ nay tới tháng bắt đầu hưởng (0 nếu đang hưởng). targetMonths: số tháng của mục tiêu.
 // Trả: months (sống được bao nhiêu tháng; Infinity nếu lương hưu đủ trang trải trước khi hết tiền), needed / neededWithout (cần có để đủ targetMonths,
 // có / không tính BHXH), coveredFrom (tháng thứ mấy kể từ nay thì lương hưu đủ trang trải chi phí, null nếu không bao giờ).
+// Mốc dài hạn của báo cáo số tháng sống được (một mốc cho mỗi hồ sơ/nhóm): số tháng + nhóm tài sản tính số tháng. Trống hoặc 0 = bỏ mốc (null).
+function cleanRunwayTarget(input={}){
+  const raw=input.months;
+  if(raw===null||raw===undefined||raw===''||Number(raw)===0)return null;
+  const months=monthsField(raw,'Mốc số tháng'),tier=String(input.tier||'tier3');
+  if(!TIERS[tier])throw bad('Nhóm tài sản tính số tháng sống được không hợp lệ.');
+  return {months,tier};
+}
 function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0}){
   const cost=num(livingCost);
   if(!(cost>0))return null;
@@ -596,5 +605,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={cleanRunwayTarget,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

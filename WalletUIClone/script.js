@@ -1173,6 +1173,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#healthRunwayCards').innerHTML=tiers.map(tier=>`<div class="report-metric runway-${tier.key}"><span>${tier.label}${tip('runway.'+tier.key)}</span><strong class="${runwayClass(now[`${tier.key}Months`],health)}">${monthsText(now[`${tier.key}Months`])}</strong><small>${money(now[tier.key])} · ${tier.detail}</small></div>`).join('');
     const excluded=runway.groups.filter(group=>group.key!=='living'&&group.amount>0);
     $('#healthRunwayNote').innerHTML=`Mức khuyến nghị ${runway.min}–${runway.target} tháng (hai vạch đứt). Chi phí sinh hoạt chỉ gồm các hạng mục thuộc nhóm “Chi phí sinh hoạt”${excluded.length?`; đã loại (TB/tháng): ${excluded.map(group=>`${esc(group.label)} ${money(group.amount)}`).join(', ')}`:''}. Đổi cách phân nhóm trong <a href="#settings-categories" data-open-settings="categories" class="card-link">Cài đặt</a>.${runway.overdrawn.length?` Ví đang âm (chi hộ chưa ghi nguồn tiền) không tính: ${runway.overdrawn.map(item=>`${esc(item.name)} −${money(item.amount)}`).join(', ')}.`:''}`;
+    const plan=runwayReportContext(health),timeline=runwayTimelineData(plan);
+    $('#healthRunwayPlan').innerHTML=runwayTargetHtml(plan);
+    $('#healthRunwayFuture').innerHTML=runwayTimelineHtml(plan,timeline)+runwayPensionHtml(plan);
+    drawRunwayTimeline(plan,timeline);if(window.lucide)lucide.createIcons();
     state.healthCharts.runway?.destroy();
     const series=runway.series||[];
     if(typeof Chart==='undefined'||!series.length)return;
@@ -1541,7 +1545,7 @@ document.addEventListener('DOMContentLoaded', () => {
     state.goalDetailId=String(id);history.replaceState(null,'',`#goals-${id}`);
     try{state.goalDetail=(await api(`/goals/${id}`)).data;renderGoals();$('.pages')?.scrollTo?.({top:0})}catch(error){state.goalDetailId=null;history.replaceState(null,'','#goals');toast(error.message,true);renderGoals()}
   }
-  function closeGoalDetail(){state.goalDetailId=null;state.goalDetail=null;state.goalRunwayChart?.destroy();state.goalRunwayChart=null;if(state.goalChart){state.goalChart.destroy();state.goalChart=null}history.replaceState(null,'','#goals');renderGoals()}
+  function closeGoalDetail(){state.goalDetailId=null;state.goalDetail=null;if(state.goalChart){state.goalChart.destroy();state.goalChart=null}history.replaceState(null,'','#goals');renderGoals()}
 
   // ----- Trang chi tiết -----
   function goalWhatIf(goal,monthly){
@@ -1592,7 +1596,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function renderGoalDetail(){
     const goal=state.goalDetail,box=$('#goalDetail');if(!goal||!box)return;
-    const runwayData=runwayTimelineData(goal);
     const view=goal.view,canEdit=goalEditable(goal),shared=goal.access==='shared',words=GOAL_WORDS[goal.kind],today=state.goals.today,status=goal.status;
     // Người được chia sẻ: sửa + tạm dừng/tiếp tục; góp bằng tài khoản của họ (không góp tay/tự động), không hoàn thành/lưu trữ/xóa/chia sẻ.
     const actions=shared?[
@@ -1605,7 +1608,8 @@ document.addEventListener('DOMContentLoaded', () => {
       status==='active'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="pause"><i data-lucide="pause"></i> Tạm dừng</button>':status==='paused'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="play"></i> Tiếp tục</button>':'',
       ['active','paused'].includes(status)?`<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="done"><i data-lucide="circle-check"></i> Hoàn thành</button>`:'',
       status==='done'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="rotate-ccw"></i> Mở lại</button>':'',
-      status==='archived'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="archive-restore"></i> Khôi phục</button>':status!=='archived'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="archive"><i data-lucide="archive"></i> Lưu trữ</button>':'',
+      // Loại đã ngừng (số tháng sống được → báo cáo): không khôi phục được.
+      status==='archived'?(state.goals.meta.kinds[goal.kind]?.retired?'':'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="resume"><i data-lucide="archive-restore"></i> Khôi phục</button>'):status!=='archived'?'<button type="button" class="icon-action-btn goal-text-btn" data-goal-action="archive"><i data-lucide="archive"></i> Lưu trữ</button>':'',
       '<button type="button" class="icon-action-btn goal-text-btn danger" data-goal-action="delete"><i data-lucide="trash-2"></i> Xóa</button>'
     ].join(''):'';
     const lead=view.lead===null?'':view.lead>=0?`Nhanh hơn kế hoạch ${Math.abs(view.lead).toLocaleString('vi-VN',{maximumFractionDigits:1})} tháng`:`Chậm hơn kế hoạch ${Math.abs(view.lead).toLocaleString('vi-VN',{maximumFractionDigits:1})} tháng`;
@@ -1643,11 +1647,11 @@ document.addEventListener('DOMContentLoaded', () => {
       +(shared?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu <b>${esc(goal.owner?.label||'')}</b> chia sẻ với bạn. Bạn sửa được thông tin và góp bằng cách <b>gắn tài khoản của bạn</b> (nút Sửa › Tài khoản gắn với mục tiêu): số dư tài khoản đó tự cộng vào tiến độ, ghi rõ phần của bạn. Chỉ người tạo mới xóa, hoàn thành hoặc đổi danh sách chia sẻ.</span></div>`
       :goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
-      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`+runwayTimelineHtml(goal,runwayData)+goalPensionHtml(goal)
+      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`
       +`<section class="health-section"><div class="health-section-head"><h2>Tiến độ theo thời gian</h2><p>${view.ideal?'Đường nét đứt là kế hoạch từ lúc bắt đầu đến hạn.':!goalRegular(goal)&&goal.targetDate?(view.growth?`Mục tiêu không góp đều nên không có đường kế hoạch góp. Đường nét đứt là giá trị nếu chỉ chờ tăng ${numberText(goal.annualRate,2)}%/năm, không góp thêm.`:'Mục tiêu không góp đều nên không có đường kế hoạch góp; đường xanh là mức mục tiêu.'):'Chưa đặt hạn nên chưa có đường kế hoạch.'}</p></div><div class="goal-chart"><canvas id="goalChart" aria-label="Biểu đồ tiến độ mục tiêu" role="img"></canvas></div></section>`
       +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
-    lucide.createIcons();drawGoalChart(goal);drawRunwayTimeline(runwayData);
+    lucide.createIcons();drawGoalChart(goal);
   }
   function drawGoalChart(goal){
     const canvas=$('#goalChart');if(state.goalChart){state.goalChart.destroy();state.goalChart=null}
@@ -1811,7 +1815,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const manual=goal?(goal.entries||[]).reduce((total,entry)=>total+entry.amount,0):0;
       state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name,profileLabel:link.profileLabel||'',held:link.held,missing:Boolean(link.missing),group:link.group}))||[],shared:goal?.access==='shared',manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
       $('#goalModalTitle').textContent=goal?(goal.access==='shared'?'Sửa mục tiêu được chia sẻ':'Sửa mục tiêu'):goalsGroupView()?'Thêm mục tiêu chung của nhóm':'Thêm mục tiêu';
-      $('#goalKind').innerHTML=Object.entries(goalKinds()).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('');
+      $('#goalKind').innerHTML=Object.entries(goalKinds()).filter(([,item])=>goal||!item.retired).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('');
       $('#goalKind').value=state.goalModal.kind;$('#goalKind').disabled=Boolean(goal);
       $('#goalPresetRow').hidden=Boolean(goal);
       $('#goalPresets').innerHTML=state.goalOptions.meta.presets.map(preset=>`<button type="button" class="goal-preset" data-goal-preset="${preset.key}"><span class="goal-icon sm" style="--goal-color:${GOAL_COLORS[preset.color]}"><i data-lucide="${preset.icon}"></i></span>${esc(preset.name)}</button>`).join('');
@@ -1840,8 +1844,7 @@ document.addEventListener('DOMContentLoaded', () => {
     modal.links=preset.kind===modal.kind?goalReadForm().links:[];modal.debtNow=null;
     modal.kind=preset.kind;modal.icon=preset.icon;modal.color=preset.color;$('#goalKind').value=preset.kind;$('#goalName').value=preset.name;
     goalSyncPickers();goalSyncKind();
-    if(preset.kind==='runway'){$('#goalTarget').value=preset.months;goalFormHints()}
-    else if(preset.months){
+    if(preset.months){
       const cap=state.goalCapacity||await api('/goals/capacity').then(result=>result.data).catch(()=>null);
       if(cap&&cap.livingCost>0&&state.goalModal){
         state.goalCapacity=cap;
@@ -1988,44 +1991,87 @@ document.addEventListener('DOMContentLoaded', () => {
     const goal=state.goals?.goals.find(item=>String(item.id)===String(id));if(!goal)return null;
     return {id:goal.id,scopeId:state.currentProfileId,name:goal.name,kind:goal.kind,current:goal.view.current,goalAmount:goal.view.goalAmount,presentTarget:goalTargetNow(goal),percent:goal.view.percent,achieved:goal.view.achieved,unit:goal.view.unit,links:goal.links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))};
   }
-  // ----- Tạm tính nếu đóng đủ BHXH (mục tiêu số tháng sống được): chỉ để hoạch định, không vào số dư / tiến độ / tình trạng -----
+  // Định dạng dùng chung cho báo cáo số tháng sống được (và mục tiêu cũ đã lưu trữ).
   const spanText=span=>!span?'—':[span.years?`${span.years} năm`:'',span.months?`${span.months} tháng`:''].filter(Boolean).join(' ')||'0 tháng';
   const monthOfDay=day=>day?`${day.slice(5,7)}/${day.slice(0,4)}`:'—';
   // Chi phí sinh hoạt của mục tiêu số tháng sống được là trung bình N tháng đã qua (không gồm tháng này), tự trượt mỗi đầu tháng.
   const goalLivingSpan=goal=>{const living=goal.living;return living?.window&&living.from&&living.to?`trung bình ${living.window} tháng ${monthOfDay(living.from+'-01')}–${monthOfDay(living.to+'-01')}`:''};
-  // ----- Dòng thời gian số dư (mục tiêu số tháng sống được): nếu từ hôm nay không còn thu nhập, số dư hiện có trừ dần chi phí sinh hoạt -----
-  // Hai đường: chỉ số dư → + BHXH nếu đóng đủ (chỉ khi máy chủ gửi phần tạm tính). Muốn tính cả Quỹ đen: tạo mục tiêu ở "Tất cả" (phạm vi gồm quỹ).
-  // Giá hôm nay, không lãi, không thu nhập (GOALS.drawdown, cùng giả định với phần tạm tính). Màu theo thứ tự cố định của bảng màu đã kiểm (EXPENSE_COLORS).
-  function runwayTimelineData(goal){
-    if(goal.kind!=='runway'||!['active','paused'].includes(goal.status))return null;
-    const view=goal.view,pension=goal.pension,living=Number(pension?.livingCost)||Number(view.livingCost)||0;
-    if(!(living>0))return null;
-    const assets=Number.isFinite(Number(pension?.assets))?Number(pension.assets):Number(view.current)*living;
-    const streams=(pension?.people||[]).filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
+  // ----- Báo cáo › Số tháng sống được: mốc dài hạn, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
+  // Trước 16/11/2026 nằm ở mục tiêu "Số tháng sống được"; nay theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen).
+  // Máy chủ gửi health.runwayPlan: target {months, tier} của phạm vi, canEdit, pension.people (người không sửa được phạm vi chỉ nhận BHXH của chính mình: ownOnly).
+  // Một nhóm tài sản cho cả ba phần (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
+  const RUNWAY_TIER_LABELS={tier1:'Nhóm 1 · Thanh khoản + tiết kiệm',tier2:'Nhóm 2 · Thêm tài khoản đầu tư',tier3:'Nhóm 3 · Toàn bộ tài sản ròng'};
+  function runwayReportContext(health){
+    const runway=health.runway,plan=health.runwayPlan||{},target=plan.target||null;
+    const tier=RUNWAY_TIER_LABELS[state.runwayTier]?state.runwayTier:(RUNWAY_TIER_LABELS[target?.tier]?target.tier:'tier3');
+    const months=runway.months||[],current=runway.now?.[`${tier}Months`];
+    return {today:health.asOf,tier,target,canEdit:Boolean(plan.canEdit),ownOnly:Boolean(plan.pension?.ownOnly),people:plan.pension?.people||[],
+      living:Number(runway.livingCost)||0,assets:Number(runway.now?.[tier])||0,current:Number.isFinite(current)?current:null,
+      livingSpan:months.length?`trung bình ${runway.window} tháng ${monthOfDay(`${months[0].month}-01`)}–${monthOfDay(`${months.at(-1).month}-01`)}`:''};
+  }
+  function runwayTargetHtml(ctx){
+    const target=ctx.target,editing=Boolean(state.runwayEditing&&ctx.canEdit);
+    const select=`<label class="runway-tier"><span>Tính trên</span><select id="runwayTier">${Object.entries(RUNWAY_TIER_LABELS).map(([key,label])=>`<option value="${key}" ${key===ctx.tier?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`;
+    let body;
+    if(editing)body=`<div class="runway-target-form"><label>Mốc số tháng<input id="runwayTargetMonths" type="number" min="0.1" max="600" step="0.1" value="${target?.months??''}" placeholder="vd. 480"></label><button type="button" class="btn-save" data-runway-action="save">Lưu</button>${target?'<button type="button" class="btn-cancel" data-runway-action="remove">Bỏ mốc</button>':''}<button type="button" class="btn-cancel" data-runway-action="cancel">Hủy</button></div><p class="goal-muted">Lưu cùng nhóm tài sản đang chọn ở ô "Tính trên". Mỗi hồ sơ/nhóm một mốc; ai xem được hồ sơ/nhóm này đều thấy.</p>`;
+    else if(target){
+      const pct=ctx.current===null?null:Math.max(0,Math.min(ctx.current/target.months,1)),left=ctx.current===null?null:Math.max(target.months-ctx.current,0);
+      const note=left===null?'Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.':left<0.05?'Đã đạt mốc.':`Còn thiếu ${goalMonthsText(left)} ≈ ${money(Math.round(left*ctx.living))} theo chi phí sinh hoạt ${money(Math.round(ctx.living))}/tháng${ctx.livingSpan?` (${ctx.livingSpan})`:''}.`;
+      body=`<div class="runway-target-line"><b>${ctx.current===null?'—':goalMonthsText(ctx.current)}</b><span>/ ${goalMonthsText(target.months)}</span><span class="goal-pct">${pct===null?'—':`${Math.round(pct*100)}%`}</span></div>`
+        +`<div class="goal-bar"><i style="width:${(pct||0)*100}%;background:${EXPENSE_COLORS[0]}"></i></div><p class="goal-muted">${note}${target.tier!==ctx.tier?` Mốc được đặt theo ${esc(RUNWAY_TIER_LABELS[target.tier]||target.tier)}.`:''}</p>`;
+    }
+    else body=`<p class="goal-muted">${ctx.canEdit?'Chưa đặt mốc (vd. 480 tháng ≈ 40 năm). Đặt để xem đã đạt bao nhiêu % và có vạch mốc trên dòng thời gian.':'Hồ sơ/nhóm này chưa có mốc dài hạn.'}</p>`;
+    return `<div class="report-chart-card runway-target"><div class="report-card-heading"><div><h3>Mốc dài hạn</h3><p>Số tháng sống được muốn đạt. Chỉ để theo dõi, không phải mục tiêu góp tiền.</p></div>${ctx.canEdit&&!editing?`<button type="button" class="chart-btn" data-runway-action="edit">${target?'Sửa mốc':'Đặt mốc'}</button>`:''}</div>`
+      +`<div class="runway-target-top">${select}</div>${body}</div>`;
+  }
+  // Tạm tính nếu đóng đủ BHXH: chỉ để hoạch định, không vào số dư hay số tháng ở trên. Cùng giả định với dòng thời gian (giá hôm nay, không lãi, không thu nhập).
+  function runwayPensionHtml(ctx){
+    const head=`<div class="report-card-heading"><div><h3>Tạm tính nếu đóng đủ BHXH</h3><p>Chỉ để hoạch định: không cộng vào số dư hay số tháng ở trên.${ctx.ownOnly?' Chỉ gồm BHXH của chính bạn.':''}</p></div></div>`;
+    const wrap=inner=>`<div class="report-chart-card goal-pension">${head}${inner}</div>`;
+    if(!ctx.people.length)return wrap(`<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng)${ctx.ownOnly?' của bạn':' trong hồ sơ/nhóm này'}. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giúp được bao nhiêu.</p>`);
+    const people=`<ul class="goal-pension-people">${ctx.people.map(person=>`<li><b>${esc(person.label||'Bạn')}</b>: ${person.monthly>0?`lương hưu ước tính <b>${money(person.monthly)}/tháng</b> từ ${monthOfDay(person.startDate)}${person.eligibleNow?' (đang đủ điều kiện)':` (còn ${spanText(person.until)})`}`:`chưa đủ điều kiện hưởng: ${esc(person.reason||'')}`} · đã đóng ${spanText(person.paid)}${person.minYears?` / tối thiểu ${person.minYears} năm`:''}${person.monthly>0?` · đóng tiếp đến tuổi nghỉ hưu: ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%`:''}</li>`).join('')}</ul>`;
+    const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu. Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; chi phí sinh hoạt giữ như hiện nay${ctx.living?` (${money(Math.round(ctx.living))}/tháng)`:''}; số dư không tính lãi.</p>`;
+    const calc=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,pensions:ctx.people,targetMonths:ctx.target?.months||0});
+    if(!calc)return wrap(`${people}<p class="goal-note">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>${caveat}`);
+    const without=ctx.assets/ctx.living,forever=calc.months===Infinity,monthsValue=value=>Number.isFinite(value)?goalMonthsText(value):'—';
+    const firstStart=ctx.people.filter(person=>person.monthly>0).sort((a,b)=>a.startIn-b.startIn)[0];
+    const gain=forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${calc.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(ctx.today,calc.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt hiện tại.</span></div>`
+      :firstStart&&calc.months-without<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có đủ ${goalMonthsText(without)}, hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa làm tăng số tháng sống được bằng số dư hôm nay${ctx.target?`; nó giảm số tiền cần có cho phần sau ${monthOfDay(firstStart.startDate)}`:''}.</span></div>`:'';
+    const metrics=[goalMetric('Sống được bằng số dư hiện có',forever?'Lâu dài':monthsValue(calc.months),`không tính BHXH: ${monthsValue(without)}`)];
+    if(ctx.target)metrics.push(
+      goalMetric(`Cần có để đủ ${goalMonthsText(ctx.target.months)}`,money(Math.round(calc.needed)),`không tính BHXH: ${money(Math.round(calc.neededWithout))}`),
+      goalMetric('Còn thiếu (tạm tính)',money(Math.max(Math.round(calc.needed-ctx.assets),0)),`không tính BHXH: ${money(Math.max(Math.round(calc.neededWithout-ctx.assets),0))} · đang có ${money(Math.round(ctx.assets))}`));
+    return wrap(`${people}<div class="report-metric-grid goal-pension-grid">${metrics.join('')}</div>${gain}${caveat}`);
+  }
+  // Dòng thời gian số dư: nếu từ hôm nay không còn thu nhập, số dư hiện có (nhóm đang chọn) trừ dần chi phí sinh hoạt. Hai đường: chỉ số dư → + BHXH nếu đóng đủ.
+  // Giá hôm nay, không lãi, không thu nhập (GOALS.drawdown). Màu theo thứ tự cố định của bảng màu đã kiểm (EXPENSE_COLORS).
+  function runwayTimelineData(ctx){
+    const living=ctx.living;if(!(living>0))return null;
+    const assets=ctx.assets,streams=ctx.people.filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
     const lines=[{label:'Chỉ số dư hiện có',assets,living,pensions:[],color:EXPENSE_COLORS[0]}];
     // Đường BHXH nét đứt: là số tạm tính, và khi trùng đường trên (hết tiền trước khi nhận lương hưu) vẫn thấy được cả hai.
     if(streams.length)lines.push({label:'+ BHXH (nếu đóng đủ)',assets,living,pensions:streams,color:EXPENSE_COLORS[1],dashed:true,pension:true});
-    // Trục thời gian: tới mốc mục tiêu, lúc hết tiền muộn nhất (+1 năm), lương hưu cuối cùng (+5 năm); tối đa 60 năm.
-    const target=Number(goal.target)||0,lastStart=Math.max(0,...streams.map(stream=>stream.startIn));
-    let horizon=Math.min(720,Math.max(24,Math.ceil(target),...lines.map(line=>Math.ceil(line.assets/line.living)+12),streams.length?lastStart+60:0));
+    // Trục thời gian: tới mốc dài hạn, lúc hết tiền muộn nhất (+1 năm), lương hưu cuối cùng (+5 năm); tối đa 60 năm.
+    const target=Number(ctx.target?.months)||0,lastStart=Math.max(0,...streams.map(stream=>stream.startIn));
+    let horizon=Math.min(720,Math.max(24,Math.ceil(target),...lines.map(line=>Math.ceil(Math.max(line.assets,0)/line.living)+12),streams.length?lastStart+60:0));
     for(const line of lines)line.result=GOALS.drawdown({assets:line.assets,livingCost:line.living,pensions:line.pensions,horizon});
     const latest=Math.max(...lines.map(line=>line.result.emptyAt??0));if(latest+12>horizon)horizon=Math.min(720,Math.ceil(latest)+12);
     return {lines,horizon,target,streams,living};
   }
-  function runwayTimelineHtml(goal,data){
+  function runwayTimelineHtml(ctx,data){
     if(!data)return '';
-    const today=state.goals.today,at=month=>monthOfDay(goalAddMonths(today,Math.floor(month)));
-    const rows=new Map(),add=(month,label,event=true)=>{if(month>data.horizon)return;const key=Math.round(month*100)/100,row=rows.get(key)||{labels:[],event:false};row.labels.push(label);row.event=row.event||event;rows.set(key,row)};
-    // Mốc năm cố định chỉ giữ khi còn ít nhất một đường có tiền; mốc sự kiện (lương hưu, hết tiền, mục tiêu) luôn giữ.
+    const at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
+    const rows=new Map(),add=(month,label)=>{if(month>data.horizon)return;const key=Math.round(month*100)/100;rows.set(key,[...(rows.get(key)||[]),label])};
+    // Mốc năm cố định chỉ giữ khi còn ít nhất một đường có tiền; mốc sự kiện (lương hưu, hết tiền, mốc dài hạn) luôn giữ.
     const anyLeft=month=>data.lines.some(line=>line.result.emptyAt===null||month<line.result.emptyAt-0.01);
-    [0,12,36,60,120,240,360,480,600].forEach(month=>{if(month===0||anyLeft(month))add(month,month===0?'Hôm nay':`Sau ${month/12} năm`,false)});
+    [0,12,36,60,120,240,360,480,600].forEach(month=>{if(month===0||anyLeft(month))add(month,month===0?'Hôm nay':`Sau ${month/12} năm`)});
     data.streams.forEach(stream=>add(stream.startIn,`${esc(stream.label)} bắt đầu nhận lương hưu +${money(Math.round(stream.monthly))}/tháng`));
     // Các đường hết tiền cùng tháng gộp một dòng.
     const empties=new Map();data.lines.forEach(line=>{if(line.result.emptyAt===null)return;const key=Math.round(line.result.emptyAt*100)/100;empties.set(key,[...(empties.get(key)||[]),esc(line.label)])});
     empties.forEach((labels,month)=>add(month,`Hết tiền: ${labels.join(', ')}`));
-    if(data.target)add(data.target,`Mốc mục tiêu ${goalMonthsText(data.target)}`);
-    // Mốc đã làm tròn 0,01 tháng: tới (hoặc qua) lúc hết tiền của đường thì ghi "hết", không để sót vài trăm nghìn do làm tròn.
-    // Lương hưu là tiền vào hằng tháng để trả chi phí, không cộng dồn vào số dư: khi số dư đã hết thì ghi lương hưu bù được bao nhiêu và còn thiếu bao nhiêu mỗi tháng.
+    if(data.target)add(data.target,`Mốc dài hạn ${goalMonthsText(data.target)}`);
+    // Mốc làm tròn 0,01 tháng: tới (hoặc qua) lúc hết tiền thì ghi "hết", không để sót vài trăm nghìn do làm tròn.
+    // Lương hưu là tiền vào hằng tháng để trả chi phí, không cộng dồn vào số dư: khi số dư đã hết thì ghi lương hưu còn thiếu bao nhiêu mỗi tháng.
     const pensionAt=(line,month)=>line.pensions.filter(item=>Math.round(item.startIn)<=month+0.01).reduce((total,item)=>total+item.monthly,0);
     const gapText=(line,covered)=>covered>=line.living-0.5?'lương hưu đủ chi phí':`thiếu ${money(Math.round(line.living-covered))}/tháng`;
     const cell=(line,month)=>{
@@ -2033,27 +2079,27 @@ document.addEventListener('DOMContentLoaded', () => {
       const covered=pensionAt(line,month);
       return `<span class="goal-muted">hết${covered>0?` · ${gapText(line,covered)}`:''}</span>`;
     };
-    const body=[...rows].sort((a,b)=>a[0]-b[0]).map(([month,{labels}])=>`<tr><td>${labels.join(' · ')}<small class="goal-muted"> ${at(month)}</small></td>${data.lines.map(line=>`<td class="num-col">${cell(line,month)}</td>`).join('')}</tr>`).join('');
+    const body=[...rows].sort((a,b)=>a[0]-b[0]).map(([month,labels])=>`<tr><td>${labels.join(' · ')}<small class="goal-muted"> ${at(month)}</small></td>${data.lines.map(line=>`<td class="num-col">${cell(line,month)}</td>`).join('')}</tr>`).join('');
     const base=data.lines[0],firstPension=Math.min(...data.streams.map(stream=>stream.startIn));
     const same=line=>line.pension&&line.result.emptyAt!==null&&base.result.emptyAt!==null&&Math.abs(line.result.emptyAt-base.result.emptyAt)<0.01;
     const pensionNote=line=>{const total=line.pensions.reduce((sum,item)=>sum+item.monthly,0);return total>=line.living-0.5?`từ đó lương hưu ${goalShort(total)}/tháng đủ chi phí`:`từ đó lương hưu ${goalShort(total)}/tháng chỉ bù ${Math.round(total/line.living*100)}% chi phí, vẫn thiếu ${goalShort(line.living-total)}/tháng`};
     const ends=data.lines.map(line=>same(line)?`${esc(line.label)}: trùng đường trên — hết tiền trước khi nhận lương hưu (${at(firstPension)}); ${pensionNote(line)}`:`${esc(line.label)}: ${line.result.emptyAt!==null?`hết tiền ${at(line.result.emptyAt)} (sau ${goalMonthsText(line.result.emptyAt)})`:line.result.forever?'lương hưu đủ trang trải, không hết tiền':`còn tiền tới ${at(data.horizon)}`}`).join(' · ');
-    return `<section class="health-section"><div class="health-section-head"><h2>Dòng thời gian số dư</h2><p>Nếu từ hôm nay không còn thu nhập: số dư hiện có trừ dần chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${goalLivingSpan(goal)?`${goalLivingSpan(goal)}, `:''}giá hôm nay), không tính lãi.${data.streams.length?' Đường BHXH là tạm tính nếu đóng đủ.':''}</p></div>`
-      +`<p class="goal-note">${ends}</p><div class="goal-chart runway"><canvas id="goalRunwayChart" role="img" aria-label="Số dư còn lại theo thời gian nếu không còn thu nhập; số liệu ở bảng bên dưới"></canvas></div>`
-      +`<div class="health-table-wrap"><table class="invest-table goal-runway-table"><thead><tr><th>Mốc</th>${data.lines.map(line=>`<th class="num-col"><span class="report-series-swatch" style="background:${line.color}"></span>${esc(line.label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+    return `<div class="report-chart-card"><div class="report-card-heading"><div><h3>Dòng thời gian số dư</h3><p>Nếu từ hôm nay không còn thu nhập: số dư ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (${money(Math.round(ctx.assets))}) trừ dần chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${ctx.livingSpan?`${ctx.livingSpan}, `:''}giá hôm nay), không tính lãi.${data.streams.length?' Đường BHXH là tạm tính nếu đóng đủ.':''}</p></div></div>`
+      +`<p class="goal-note">${ends}</p><div class="goal-chart runway"><canvas id="runwayTimelineChart" role="img" aria-label="Số dư còn lại theo thời gian nếu không còn thu nhập; số liệu ở bảng bên dưới"></canvas></div>`
+      +`<div class="health-table-wrap"><table class="invest-table goal-runway-table"><thead><tr><th>Mốc</th>${data.lines.map(line=>`<th class="num-col"><span class="report-series-swatch" style="background:${line.color}"></span>${esc(line.label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
-  function drawRunwayTimeline(data){
-    state.goalRunwayChart?.destroy();state.goalRunwayChart=null;
-    const canvas=$('#goalRunwayChart');if(!canvas||!data||!window.Chart)return;
-    const today=state.goals.today,at=month=>monthOfDay(goalAddMonths(today,Math.floor(month)));
+  function drawRunwayTimeline(ctx,data){
+    state.healthCharts.runwayTimeline?.destroy();state.healthCharts.runwayTimeline=null;
+    const canvas=$('#runwayTimelineChart');if(!canvas||!data||!window.Chart)return;
+    const at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
     const marks=[...data.streams.map(stream=>({month:stream.startIn,text:`${stream.label} nhận lương hưu ${monthOfDay(stream.startDate)} · +${goalShort(stream.monthly)}/tháng`})),...(data.target?[{month:data.target,text:`Mốc ${goalMonthsText(data.target)}`}]:[])].filter(mark=>mark.month<=data.horizon).sort((a,b)=>a.month-b.month);
     // Vạch dọc nét đứt cho các mốc (nhãn xếp tầng để khỏi chồng chữ) và chấm "hết tiền" màu của đường trên trục 0.
     const markers={id:'runwayMarks',afterDatasetsDraw(chart){
-      const {ctx,chartArea,scales:{x,y}}=chart;ctx.save();ctx.font='11px Inter, system-ui, sans-serif';ctx.textBaseline='top';
-      marks.forEach((mark,index)=>{const px=x.getPixelForValue(mark.month);ctx.strokeStyle='#c3c2b7';ctx.lineWidth=1;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(px,chartArea.top);ctx.lineTo(px,chartArea.bottom);ctx.stroke();ctx.setLineDash([]);
-        const width=ctx.measureText(mark.text).width;ctx.fillStyle='#52514e';ctx.fillText(mark.text,Math.max(chartArea.left,Math.min(px+4,chartArea.right-width)),chartArea.top+4+index*15)});
-      data.lines.forEach(line=>{const month=line.result.emptyAt;if(month===null||month>data.horizon)return;const px=x.getPixelForValue(month),py=y.getPixelForValue(0);ctx.fillStyle=line.color;ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py,5,0,Math.PI*2);ctx.fill();ctx.stroke()});
-      ctx.restore();
+      const {ctx:draw,chartArea,scales:{x,y}}=chart;draw.save();draw.font='11px Inter, system-ui, sans-serif';draw.textBaseline='top';
+      marks.forEach((mark,index)=>{const px=x.getPixelForValue(mark.month);draw.strokeStyle='#c3c2b7';draw.lineWidth=1;draw.setLineDash([4,4]);draw.beginPath();draw.moveTo(px,chartArea.top);draw.lineTo(px,chartArea.bottom);draw.stroke();draw.setLineDash([]);
+        const width=draw.measureText(mark.text).width;draw.fillStyle='#52514e';draw.fillText(mark.text,Math.max(chartArea.left,Math.min(px+4,chartArea.right-width)),chartArea.top+4+index*15)});
+      data.lines.forEach(line=>{const month=line.result.emptyAt;if(month===null||month>data.horizon)return;const px=x.getPixelForValue(month),py=y.getPixelForValue(0);draw.fillStyle=line.color;draw.strokeStyle='#ffffff';draw.lineWidth=2;draw.beginPath();draw.arc(px,py,5,0,Math.PI*2);draw.fill();draw.stroke()});
+      draw.restore();
     }};
     // Rê chuột: mỗi đường đúng MỘT điểm — tháng gần con trỏ nhất. Không dùng mode 'x': điểm tháng cách nhau vài px nên con trỏ trúng hai tháng liền nhau, mỗi đường ra hai giá trị.
     if(!Chart.Interaction.modes.runwayMonth)Chart.Interaction.modes.runwayMonth=(chart,event)=>{
@@ -2065,32 +2111,25 @@ document.addEventListener('DOMContentLoaded', () => {
         return meta.data[best]?[{element:meta.data[best],datasetIndex,index:best}]:[];
       });
     };
-    state.goalRunwayChart=new Chart(canvas,{type:'line',plugins:[markers],
+    state.healthCharts.runwayTimeline=new Chart(canvas,{type:'line',plugins:[markers],
       data:{datasets:data.lines.map(line=>({label:line.label,data:line.result.points.map(point=>({x:point.month,y:point.balance})),borderColor:line.color,backgroundColor:line.color,borderWidth:2,borderDash:line.dashed?[6,5]:[],order:line.dashed?0:1,pointRadius:0,pointHoverRadius:4,fill:false,tension:0}))},
       options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'runwayMonth',intersect:false},
-        scales:{x:{type:'linear',min:0,max:data.horizon,grid:{display:false},ticks:{stepSize:data.horizon>240?60:12,maxRotation:0,color:'#6b7280',callback:value=>goalAddMonths(today,Math.round(value)).slice(0,4)}},
+        scales:{x:{type:'linear',min:0,max:data.horizon,grid:{display:false},ticks:{stepSize:data.horizon>240?60:12,maxRotation:0,color:'#6b7280',callback:value=>goalAddMonths(ctx.today,Math.round(value)).slice(0,4)}},
           y:{min:0,grid:{color:'#eef0f3'},ticks:{color:'#6b7280',callback:value=>goalShort(value)}}},
         // order 0 đưa đường nét đứt lên trên; chú giải và tooltip vẫn theo thứ tự các đường, ô màu chú giải không vẽ nét đứt.
         plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,color:'#374151',font:{size:11},sort:(a,b)=>a.datasetIndex-b.datasetIndex,generateLabels:chart=>Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item=>({...item,lineDash:[]}))}},
           tooltip:{itemSort:(a,b)=>a.datasetIndex-b.datasetIndex,callbacks:{title:items=>{const month=items[0]?.parsed.x||0;return `${at(month)} · sau ${goalMonthsText(month)}`},label:item=>`${item.dataset.label}: ${item.parsed.y<=0.5?`hết tiền từ ${at(item.parsed.x)}`:money(Math.round(item.parsed.y))}`}}}}});
   }
-  function goalPensionHtml(goal){
-    const data=goal.pension;if(goal.kind!=='runway'||!data)return '';
-    const head=`<div class="health-section-head"><h2>Tạm tính nếu đóng đủ BHXH</h2><p>Chỉ để hoạch định: không cộng vào số dư, tiến độ hay tình trạng của mục tiêu.</p></div>`;
-    if(!data.people.length)return `<section class="health-section">${head}<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng) trong phạm vi này. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giảm số tiền cần có bao nhiêu.</p></section>`;
-    const people=data.people.map(person=>`<li><b>${esc(person.label||'Bạn')}</b>: ${person.monthly>0?`lương hưu ước tính <b>${money(person.monthly)}/tháng</b> từ ${monthOfDay(person.startDate)}${person.eligibleNow?' (đang đủ điều kiện)':` (còn ${spanText(person.until)})`}`:`chưa đủ điều kiện hưởng: ${esc(person.reason||'')}`} · đã đóng ${spanText(person.paid)}${person.minYears?` / tối thiểu ${person.minYears} năm`:''}${person.monthly>0?` · đóng tiếp đến tuổi nghỉ hưu: ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%`:''}</li>`).join('');
-    const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu. Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; chi phí sinh hoạt giữ như hiện nay${data.livingCost?` (${money(data.livingCost)}/tháng)`:''}; số dư không tính lãi.</p>`;
-    if(data.noLivingCost)return `<section class="health-section">${head}<ul class="goal-pension-people">${people}</ul><p class="goal-note">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>${caveat}</section>`;
-    const firstStart=data.people.filter(person=>person.monthly>0).sort((a,b)=>a.startIn-b.startIn)[0];
-    const monthsValue=value=>value===null?'—':goalMonthsText(value);
-    const gain=data.forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${data.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(state.goals.today,data.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt hiện tại.</span></div>`
-      :firstStart&&data.months!==null&&data.monthsWithout!==null&&data.months-data.monthsWithout<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có đủ ${goalMonthsText(data.monthsWithout)}, hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa làm tăng số tháng sống được bằng số dư hôm nay; nó giảm số tiền cần có cho phần sau ${monthOfDay(firstStart.startDate)}.</span></div>`:'';
-    const metrics=[
-      goalMetric('Sống được bằng số dư hiện có',data.forever?'Lâu dài':monthsValue(data.months),`không tính BHXH: ${monthsValue(data.monthsWithout)}`),
-      goalMetric(`Cần có để đủ ${goalMonthsText(goal.target)}`,money(Math.round(data.needed)),`không tính BHXH: ${money(Math.round(data.neededWithout))}`),
-      goalMetric('Còn thiếu (tạm tính)',money(Math.max(Math.round(data.needed-data.assets),0)),`không tính BHXH: ${money(Math.max(Math.round(data.neededWithout-data.assets),0))} · đang có ${money(Math.round(data.assets))}`)
-    ];
-    return `<section class="health-section goal-pension">${head}<ul class="goal-pension-people">${people}</ul><div class="report-metric-grid goal-pension-grid">${metrics.join('')}</div>${gain}${caveat}</section>`;
+  async function handleRunwayAction(action){
+    if(!state.health)return;
+    if(action==='edit'||action==='cancel'){state.runwayEditing=action==='edit';renderHealthRunway(state.health);if(action==='edit')$('#runwayTargetMonths')?.focus();return}
+    const tier=runwayReportContext(state.health).tier,months=action==='remove'?null:$('#runwayTargetMonths')?.value;
+    if(action==='save'&&!(Number(months)>0))return toast('Nhập số tháng của mốc (lớn hơn 0).',true);
+    try{
+      const target=(await api('/health/runway-target',{method:'PUT',body:JSON.stringify({months,tier})})).data.target;
+      state.health.runwayPlan={...(state.health.runwayPlan||{}),target};state.runwayEditing=false;renderHealthRunway(state.health);
+      toast(target?`Đã đặt mốc ${goalMonthsText(target.months)}.`:'Đã bỏ mốc dài hạn.');
+    }catch(error){toast(error.message,true)}
   }
   // ----- Chia sẻ mục tiêu: chọn người dùng (user Firefly có hồ sơ trong app) được cùng sửa và gắn tài khoản của họ -----
   async function openGoalShare(id){
@@ -2141,6 +2180,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#openAddGoal').addEventListener('click',()=>openGoalModal());
   $('#closeGoalModal').addEventListener('click',closeGoalModal);$('#cancelGoalModal').addEventListener('click',closeGoalModal);
   $('#saveGoal').addEventListener('click',saveGoal);
+  document.addEventListener('click',event=>{const button=event.target.closest('[data-runway-action]');if(button)handleRunwayAction(button.dataset.runwayAction)});
+  document.addEventListener('change',event=>{if(event.target.id==='runwayTier'&&state.health){state.runwayTier=event.target.value;renderHealthRunway(state.health)}});
   $('#goalKind').addEventListener('change',()=>{if(!state.goalModal)return;state.goalModal.kind=$('#goalKind').value;state.goalModal.links=[];state.goalModal.debtNow=null;goalSyncKind()});
   $('#goalPresets').addEventListener('click',event=>{const button=event.target.closest('[data-goal-preset]');if(button)applyGoalPreset(button.dataset.goalPreset)});
   $('#goalColors').addEventListener('click',event=>{const button=event.target.closest('[data-goal-color]');if(!button||!state.goalModal)return;state.goalModal.color=button.dataset.goalColor;goalSyncPickers()});

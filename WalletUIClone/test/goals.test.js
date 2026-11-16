@@ -701,3 +701,14 @@ test('drawdown: số dư giảm dần đúng như runwayWithPensions; lương h�
   assert.equal(forever.emptyAt,null);assert.equal(forever.forever,true);assert.equal(goals.balanceAt(forever.points,120),76*cost);
   assert.equal(goals.drawdown({assets:-5,livingCost:cost,horizon:12}).emptyAt,0);
 });
+
+test('số tháng sống được là báo cáo: không còn tạo mục tiêu mới, mốc dài hạn hợp lệ',()=>{
+  assert.equal(goals.KINDS.runway.retired,true);
+  assert.equal(goals.PRESETS.some(preset=>preset.kind==='runway'),false);
+  assert.deepEqual(goals.cleanRunwayTarget({months:'480',tier:'tier3'}),{months:480,tier:'tier3'});
+  assert.deepEqual(goals.cleanRunwayTarget({months:6.25}),{months:6.3,tier:'tier3'});
+  assert.equal(goals.cleanRunwayTarget({months:''}),null);
+  assert.equal(goals.cleanRunwayTarget({months:0,tier:'tier1'}),null);
+  assert.equal(goals.cleanRunwayTarget({months:null}),null);
+  for(const bad of [{months:-3},{months:601},{months:'abc'},{months:12,tier:'tier9'}])assert.throws(()=>goals.cleanRunwayTarget(bad),error=>error.status===400);
+});
