@@ -707,19 +707,21 @@ async function getInsurance({all=false}={}){
     profiles:listed.map(item=>({id:item.id,name:item.name})),currentProfileId:profileKey(),group:memberIds?{name:groups.find(group=>group.id===profileKey())?.name||'',members:members.map(member=>member.name)}:null,otherProfiles,people:[...new Set(contracts.map(item=>item.insured))]};
 }
 // Bảo hiểm xã hội: hồ sơ cụ thể trả về một người; hồ sơ gộp trả về từng thành viên đã có dữ liệu BHXH (chỉ xem, ghi vẫn phải ở hồ sơ cụ thể).
-function socialOf(profile){
-  const data=socialLib.compute({person:store.socialPerson(profile.id),salaries:store.socialSalaries(profile.id),today:todayLocal(),config:healthConfig});
+// options.stopMonth: ngừng đóng từ tháng đó (kịch bản nghỉ làm sớm của báo cáo số tháng sống được).
+function socialOf(profile,options={}){
+  const data=socialLib.compute({person:store.socialPerson(profile.id),salaries:store.socialSalaries(profile.id),today:todayLocal(),config:healthConfig,stopMonth:options.stopMonth||null});
   return {profileId:profile.id,profileName:profile.name||'',...data};
 }
-function getSocialInsurance(){
+function getSocialInsurance(options={}){
   const members=groupMembers();
-  if(!members)return {available:true,group:false,people:[socialOf(profiles.find(item=>item.id===profileKey())||{id:profileKey(),name:''})]};
-  const people=members.map(socialOf).filter(item=>item.needs!=='person');
+  if(!members)return {available:true,group:false,people:[socialOf(profiles.find(item=>item.id===profileKey())||{id:profileKey(),name:''},options)]};
+  const people=members.map(member=>socialOf(member,options)).filter(item=>item.needs!=='person');
   return {available:people.length>0,group:true,people};
 }
 // ----- Báo cáo số tháng sống được (Sức khỏe): mốc dài hạn + tạm tính nếu đóng đủ BHXH -----
 // Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ đen).
-// Mốc dài hạn: app_settings 'runway_targets' = {scopeId: {months, tier}}, một mốc cho mỗi hồ sơ/nhóm; người sửa được phạm vi mới đặt được.
+// Kế hoạch theo hồ sơ/nhóm: app_settings 'runway_targets' = {scopeId: {target, costDrop, retire}} (goals.normalizeRunwayPlan đọc cả bản cũ {months, tier});
+// người sửa được phạm vi mới lưu được.
 const runwayTargets=()=>store.setting('runway_targets')||{};
 const pensionPerson=person=>({
   profileId:person.profileId,label:person.profileName,monthly:person.pension.monthly||0,startDate:person.pension.startDate,startIn:person.pension.monthsUntilStart,until:person.pension.until,
@@ -729,14 +731,14 @@ const pensionPerson=person=>({
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 function runwayPlan(session){
   const scopeId=profileKey(),people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson);
-  return {target:runwayTargets()[scopeId]||null,canEdit:scopeEditable(session,scopeId),pension:{people}};
+  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people}};
 }
 // Một lần lúc khởi động (lặp lại vô hại): mục tiêu "Số tháng sống được" còn theo dõi → mốc của nó thành mốc dài hạn của hồ sơ/nhóm (nếu chưa đặt), mục tiêu chuyển lưu trữ.
 function retireRunwayGoals(){
   const targets=runwayTargets();let moved=0;
   for(const scopeId of new Set([...profiles.map(profile=>profile.id),...groups.map(group=>group.id)]))for(const goal of store.goals(scopeId)){
     if(goal.kind!=='runway'||!['active','paused'].includes(goal.status))continue;
-    if(!targets[scopeId])targets[scopeId]={months:goal.target,tier:goal.tier||'tier1',fromGoal:goal.id};
+    if(!targets[scopeId])targets[scopeId]={target:{months:goal.target,tier:goal.tier||'tier1'},costDrop:null,retire:null,fromGoal:goal.id};
     store.saveGoal(scopeId,goal.id,{...goal,status:'archived'});moved++;
   }
   if(moved){store.saveSetting('runway_targets',targets);console.log(`Đã chuyển ${moved} mục tiêu số tháng sống được sang báo cáo (mốc dài hạn), mục tiêu đã lưu trữ.`)}
@@ -1586,7 +1588,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-target|goals(\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   if(req.method==='POST'&&url.pathname==='/api/refresh'){clearProfileCaches();return json(res,200,{data:{refreshed:true}})}
   // Ngân sách chung của nhóm: thiết lập ở Cài đặt (chủ), xem ở Báo cáo. Nhóm chọn bằng ?group=<id>; không có thì dùng nhóm đang xem.
@@ -2048,13 +2050,20 @@ async function handleApi(req, res, url) {
   }
   // runwayPlan theo phiên (quyền xem lương hưu), không nằm trong đệm getHealth dùng chung.
   if(req.method==='GET'&&url.pathname==='/api/health')return json(res,200,{data:{...await getHealth(),runwayPlan:runwayPlan(session)}});
-  if(req.method==='PUT'&&url.pathname==='/api/health/runway-target'){
+  // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier = mốc dài hạn, costDrop, retire).
+  if(req.method==='PUT'&&url.pathname==='/api/health/runway-plan'){
     const scopeId=profileKey();
-    if(!scopeEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới đặt được mốc dài hạn.'),{status:403});
-    const target=goalsLib.cleanRunwayTarget(await readJsonBody(req)),all=runwayTargets();
-    if(target)all[scopeId]=target;else delete all[scopeId];
+    if(!scopeEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới lưu được kế hoạch.'),{status:403});
+    const all=runwayTargets(),plan=goalsLib.cleanRunwayPlan(await readJsonBody(req),all[scopeId]);
+    if(plan.target||plan.costDrop||plan.retire)all[scopeId]=plan;else delete all[scopeId];
     store.saveSetting('runway_targets',all);
-    return json(res,200,{data:{target:all[scopeId]||null}});
+    return json(res,200,{data:plan});
+  }
+  // Kịch bản về hưu: lương hưu ước tính khi NGỪNG đóng BHXH từ tháng nghỉ, cho mọi người trong phạm vi (cùng phạm vi với trang BHXH).
+  if(req.method==='GET'&&url.pathname==='/api/health/runway-scenario'){
+    const retire=String(url.searchParams.get('retire')||'');
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(retire))throw badRequest('Tháng nghỉ làm không hợp lệ.');
+    return json(res,200,{data:{retire,people:(getSocialInsurance({stopMonth:retire}).people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson)}});
   }
   if(req.method==='GET'&&url.pathname==='/api/sponsor-topups')return json(res,200,{data:{enabled:Boolean(healthConfig.sponsorTopUp),plans:await sponsorPlans()}});
   // Phân nhóm hạng mục chi dùng chung cho mọi hồ sơ (lưu theo tên hạng mục trong cơ sở dữ liệu): liệt kê toàn bộ hạng mục chi của tất cả hồ sơ,

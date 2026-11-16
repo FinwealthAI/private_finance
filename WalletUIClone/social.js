@@ -83,7 +83,8 @@ const monthsUntil=(from,to)=>{
 };
 
 // person: {birth,sex} | null; salaries: [{id,fromMonth,salary,note}]; today: 'YYYY-MM-DD'.
-function compute({person,salaries,today,config}){
+// stopMonth ('YYYY-MM', tùy chọn): ngừng đóng từ tháng đó (vd. nghỉ làm sớm) — tháng cuối có đóng là tháng liền trước; lương hưu vẫn nhận từ tuổi nghỉ hưu.
+function compute({person,salaries,today,config,stopMonth=null}){
   const cfg=settings(config);
   if(!person)return {configured:false,needs:'person'};
   const rows=[...salaries].sort((a,b)=>a.fromMonth.localeCompare(b.fromMonth));
@@ -104,7 +105,8 @@ function compute({person,salaries,today,config}){
   if(transition&&person.birth.slice(0,7)<transition)notes.push(`Người sinh trước ${transition.slice(5)}/${transition.slice(0,4)} áp dụng lộ trình tuổi nghỉ hưu chuyển tiếp, ${retireAge} tuổi chỉ là ước tính.`);
 
   // Tháng cuối cùng có đóng: đến tháng đủ tuổi; nếu đã đủ tuổi thì chỉ tính đến hết tháng trước.
-  const endIndex=reached?Math.min(reachIndex,todayIndex-1):reachIndex;
+  let endIndex=reached?Math.min(reachIndex,todayIndex-1):reachIndex;
+  if(/^\d{4}-\d{2}$/.test(String(stopMonth||'')))endIndex=Math.min(endIndex,Math.max(monthIndex(stopMonth)-1,todayIndex-1));
   const totalMonths=Math.max(0,endIndex-first+1);
   const reachesMinYears=totalMonths>=cfg.minYears*12;
   const startIndex=Math.max(reachIndex+(cfg.pensionStartsNextMonth?1:0),reachesMinYears?milestoneIndex+1:0);

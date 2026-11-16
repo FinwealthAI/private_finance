@@ -486,7 +486,12 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // pensions: [{monthly, startIn}] — startIn: số tháng từ nay tới tháng bắt đầu hưởng (0 nếu đang hưởng). targetMonths: số tháng của mục tiêu.
 // Trả: months (sống được bao nhiêu tháng; Infinity nếu lương hưu đủ trang trải trước khi hết tiền), needed / neededWithout (cần có để đủ targetMonths,
 // có / không tính BHXH), coveredFrom (tháng thứ mấy kể từ nay thì lương hưu đủ trang trải chi phí, null nếu không bao giờ).
-// Mốc dài hạn của báo cáo số tháng sống được (một mốc cho mỗi hồ sơ/nhóm): số tháng + nhóm tài sản tính số tháng. Trống hoặc 0 = bỏ mốc (null).
+// ----- Báo cáo số tháng sống được: kế hoạch theo hồ sơ/nhóm (app_settings.runway_targets[scopeId]) -----
+// target: mốc dài hạn {months, tier}; costDrop: mốc giảm chi phí {from: 'YYYY-MM', categories: [hạng mục sinh hoạt sẽ không còn]};
+// retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04, goalIds: [mục tiêu cộng phần còn thiếu như thể đã đạt]}.
+// Bản lưu cũ chỉ có {months, tier} (mốc dài hạn): normalizeRunwayPlan đọc được cả hai dạng.
+const MONTH_RE=/^\d{4}-(0[1-9]|1[0-2])$/,RUNWAY_REAL_RATES=[0,0.02,0.04];
+// Mốc dài hạn: số tháng + nhóm tài sản tính số tháng. Trống hoặc 0 = bỏ mốc (null).
 function cleanRunwayTarget(input={}){
   const raw=input.months;
   if(raw===null||raw===undefined||raw===''||Number(raw)===0)return null;
@@ -494,19 +499,60 @@ function cleanRunwayTarget(input={}){
   if(!TIERS[tier])throw bad('Nhóm tài sản tính số tháng sống được không hợp lệ.');
   return {months,tier};
 }
-function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0}){
+function cleanCostDrop(input){
+  if(input===null||input===undefined||input==='')return null;
+  const from=String(input.from||'');
+  if(!MONTH_RE.test(from))throw bad('Tháng bắt đầu giảm chi phí không hợp lệ.');
+  const categories=[...new Set((Array.isArray(input.categories)?input.categories:[]).map(item=>String(item??'').trim().slice(0,120)).filter(Boolean))].slice(0,60);
+  return {from,categories};
+}
+function cleanRetire(input){
+  if(input===null||input===undefined||input==='')return null;
+  const month=String(input.month||'');
+  if(!MONTH_RE.test(month))throw bad('Tháng nghỉ làm không hợp lệ.');
+  const realRate=Number(input.realRate)||0;
+  if(!RUNWAY_REAL_RATES.includes(realRate))throw bad('Lãi thực sau lạm phát chỉ chọn 0%, 2% hoặc 4%/năm.');
+  const goalIds=[...new Set((Array.isArray(input.goalIds)?input.goalIds:[]).map(Number).filter(id=>Number.isInteger(id)&&id>0))].slice(0,30);
+  return {month,realRate,goalIds};
+}
+function normalizeRunwayPlan(raw){
+  if(!raw||typeof raw!=='object')return {target:null,costDrop:null,retire:null};
+  const target=raw.target!==undefined?raw.target:(num(raw.months)>0?{months:num(raw.months),tier:raw.tier||'tier3'}:null);
+  return {target:target||null,costDrop:raw.costDrop||null,retire:raw.retire||null};
+}
+// Cập nhật một phần: trường nào có trong input thì thay (months/tier → mốc dài hạn, costDrop, retire), còn lại giữ như cũ.
+function cleanRunwayPlan(input={},existing=null){
+  const plan=normalizeRunwayPlan(existing);
+  if('months' in input||'tier' in input)plan.target=cleanRunwayTarget(input);
+  if('costDrop' in input)plan.costDrop=cleanCostDrop(input.costDrop);
+  if('retire' in input)plan.retire=cleanRetire(input.retire);
+  return plan;
+}
+
+// ----- Chi dần số dư (dòng thời gian, tạm tính BHXH, kịch bản về hưu) -----
+// Giá hôm nay; tháng 0 = tháng này. Chi phí sinh hoạt đổi theo các mốc costSteps [{at, cost}] (vd. về già không còn chi phí con cái);
+// lương hưu của mỗi người trừ vào chi phí từ tháng hưởng (startIn). Phần còn lại mới phải rút từ số dư (không âm).
+const cleanCostSteps=steps=>(steps||[]).filter(step=>Number.isFinite(Number(step?.at))&&Number(step.at)>=0&&Number.isFinite(Number(step.cost))).map(step=>({at:Math.round(Number(step.at)),cost:Math.max(Number(step.cost),0)})).sort((a,b)=>a.at-b.at);
+const pensionStreams=pensions=>(pensions||[]).filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
+function costAt(livingCost,steps,month){let cost=num(livingCost);for(const step of steps)if(month>=step.at)cost=step.cost;return cost}
+function burnFunction({livingCost,pensions=[],costSteps=[]}){
+  const steps=cleanCostSteps(costSteps),streams=pensionStreams(pensions);
+  return month=>Math.max(costAt(livingCost,steps,month)-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
+}
+// Không lãi, chi từ hôm nay: số tháng sống được, số cần có để đủ targetMonths (có / không tính lương hưu), tháng lương hưu bắt đầu lo hết chi phí.
+// Chi phí chỉ giảm theo thời gian (mốc giảm chi phí, lương hưu cộng dần) nên phần phải rút không tăng lại.
+function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0,costSteps=[]}){
   const cost=num(livingCost);
   if(!(cost>0))return null;
-  const streams=pensions.filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
-  const burnFrom=month=>Math.max(cost-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
-  const bounds=[...new Set([0,...streams.map(item=>item.at)])].sort((a,b)=>a-b);
-  const segments=bounds.map((from,index)=>({from,to:index+1<bounds.length?bounds[index+1]:Infinity,burn:burnFrom(from)}));
-  const coveredFrom=segments.find(segment=>segment.burn<=0)?.from??null;
+  const steps=cleanCostSteps(costSteps),streams=pensionStreams(pensions),burn=burnFunction({livingCost,pensions,costSteps:steps}),bare=burnFunction({livingCost,costSteps:steps});
+  const bounds=[...new Set([0,...streams.map(item=>item.at),...steps.map(step=>step.at)])].sort((a,b)=>a-b);
+  const segments=fn=>bounds.map((from,index)=>({from,to:index+1<bounds.length?bounds[index+1]:Infinity,burn:fn(from)}));
+  const withPension=segments(burn),coveredFrom=withPension.find(segment=>segment.burn<=0)?.from??null;
   let months;
   if(num(assets)<=0)months=num(assets)/cost;
   else{
     let left=num(assets);
-    for(const segment of segments){
+    for(const segment of withPension){
       if(segment.burn<=0){months=Infinity;break}
       const span=segment.to-segment.from;
       if(left<segment.burn*span){months=segment.from+left/segment.burn;break}
@@ -514,26 +560,31 @@ function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0}){
     }
   }
   const target=Math.max(num(targetMonths),0);
-  let needed=0;
-  for(const segment of segments){const to=Math.min(segment.to,target);if(to<=segment.from)break;needed+=segment.burn*(to-segment.from)}
-  return {months,needed,neededWithout:cost*target,coveredFrom};
+  const total=list=>{let need=0;for(const segment of list){const to=Math.min(segment.to,target);if(to<=segment.from)break;need+=segment.burn*(to-segment.from)}return need};
+  return {months,needed:total(withPension),neededWithout:total(segments(bare)),coveredFrom};
 }
-
-// Đường số dư giảm dần cho dòng thời gian số tháng sống được: từ số dư hiện có, cuối mỗi tháng trừ chi phí sinh hoạt − lương hưu của những người đã tới tháng hưởng
-// (không âm). Cùng giả định với runwayWithPensions: giá hôm nay, không lãi, không thu nhập. Dừng khi về 0 hoặc tới horizon tháng.
-// Trả points [{month, balance}] (month 0 = hôm nay; điểm về 0 có month lẻ), emptyAt (tháng thứ mấy hết tiền, null nếu không hết trong horizon), forever (chi phí đã được lương hưu lo hết).
-function drawdown({assets,livingCost,pensions=[],horizon}){
-  const cost=num(livingCost),streams=pensions.filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
-  const burnAt=month=>Math.max(cost-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
+// Đường số dư theo tháng. Trước startAt (còn đi làm) số dư giữ nguyên; từ startAt mỗi tháng sinh lời thực realRate/năm (sau lạm phát) rồi trừ phần phải rút.
+// Mặc định (startAt 0, realRate 0) cùng giả định với runwayWithPensions. Dừng khi về 0 hoặc tới horizon tháng.
+// Trả points [{month, balance}] (điểm về 0 có month lẻ), emptyAt (tháng thứ mấy hết tiền, null nếu không hết trong horizon), forever (lương hưu đã lo hết chi phí).
+function drawdown({assets,livingCost,pensions=[],horizon,costSteps=[],startAt=0,realRate=0}){
+  const burn=burnFunction({livingCost,pensions,costSteps}),start=Math.max(0,Math.round(num(startAt))),growth=num(realRate)>0?Math.pow(1+num(realRate),1/12)-1:0;
   let balance=num(assets);
   const points=[{month:0,balance}],end=Math.max(1,Math.round(num(horizon)));
-  if(balance<=0)return {points,emptyAt:0,forever:false};
+  if(balance<=0)return {points,emptyAt:start,forever:false};
   for(let month=0;month<end;month++){
-    const burn=burnAt(month);
-    if(burn>0&&balance-burn<=0){const at=month+balance/burn;points.push({month:at,balance:0});return {points,emptyAt:at,forever:false}}
-    balance-=burn;points.push({month:month+1,balance});
+    if(month<start){points.push({month:month+1,balance});continue}
+    const need=burn(month),grown=balance*(1+growth);
+    if(need>0&&grown-need<=0){const at=month+grown/need;points.push({month:at,balance:0});return {points,emptyAt:at,forever:false}}
+    balance=grown-need;points.push({month:month+1,balance});
   }
-  return {points,emptyAt:null,forever:burnAt(end)<=0};
+  return {points,emptyAt:null,forever:burn(end)<=0};
+}
+// Số cần có ở tháng startAt để chi đủ tới tháng endAt (cùng cách tính với drawdown: sinh lời trước, rút sau).
+function drawdownNeeded({livingCost,pensions=[],costSteps=[],startAt=0,endAt,realRate=0}){
+  const burn=burnFunction({livingCost,pensions,costSteps}),start=Math.max(0,Math.round(num(startAt))),growth=num(realRate)>0?Math.pow(1+num(realRate),1/12)-1:0;
+  let need=0;
+  for(let month=start;month<Math.round(num(endAt));month++)need+=burn(month)/Math.pow(1+growth,month-start+1);
+  return need;
 }
 // Số dư của một đường tại tháng bất kỳ (nội suy giữa hai điểm; sau khi hết tiền là 0).
 function balanceAt(points,month){
@@ -615,5 +666,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={contributionAnchor,cleanRunwayTarget,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

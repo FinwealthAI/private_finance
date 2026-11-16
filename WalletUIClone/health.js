@@ -75,14 +75,14 @@ function defaultCategoryGroup(name,config){
 function monthlyFlow(transactions,months,config,groupOfCategory=name=>defaultCategoryGroup(name,config)){
   // Hạng mục chuyển vốn (capitalCategories) loại khỏi thu/chi, trừ khi server đã gắn cờ capital=false cho giao dịch (tiền nhận từ quỹ riêng là thu nhập).
   const debtCategories=new Set((config.debtCategories||[]).map(norm)),capitalCategories=new Set((config.capitalCategories||[]).map(norm)),repayCategories=new Set((config.repayCategories||[]).map(norm));
-  const rows=new Map(months.map(month=>[month,{month,income:0,expense:0,livingExpense:0,exemptExpense:0,repay:0,groups:{}}]));
+  const rows=new Map(months.map(month=>[month,{month,income:0,expense:0,livingExpense:0,exemptExpense:0,repay:0,groups:{},living:{}}]));
   for(const item of transactions){
     const row=rows.get(day(item.date).slice(0,7));if(!row||!['deposit','withdrawal'].includes(item.type))continue;
     const category=norm(item.category),amount=num(item.amount),isRepay=(item.tags||[]).includes('wallet-ui:repay')||repayCategories.has(category);
     if(item.type==='withdrawal'&&isRepay)row.repay+=amount;
     if((item.tags||[]).some(tag=>DEBT_TAGS.has(String(tag)))||debtCategories.has(category)||(item.capital===undefined?capitalCategories.has(category):item.capital))continue;
     if(item.type==='deposit')row.income+=amount;
-    else{const group=groupOfCategory(item.category);row.expense+=amount;row.groups[group]=(row.groups[group]||0)+amount;if(group==='living')row.livingExpense+=amount;if(SAVINGS_EXEMPT_GROUPS.has(group))row.exemptExpense+=amount}
+    else{const group=groupOfCategory(item.category);row.expense+=amount;row.groups[group]=(row.groups[group]||0)+amount;if(group==='living'){row.livingExpense+=amount;const name=String(item.category||'').trim()||'(Chưa phân loại)';row.living[name]=(row.living[name]||0)+amount}if(SAVINGS_EXEMPT_GROUPS.has(group))row.exemptExpense+=amount}
   }
   return months.map(month=>{const row=rows.get(month);return {...row,net:row.income-row.expense,saved:row.income-row.expense+row.exemptExpense,rate:row.income>0?(row.income-row.expense+row.exemptExpense)/row.income:null}});
 }
@@ -99,6 +99,10 @@ function buildSavings(books,transactions,today,config){
   return {rows,principal:sum(rows,item=>item.principal),rate:ratedPrincipal?sum(rated,item=>item.principal*item.rate)/ratedPrincipal:null,accrued:sum(rows,item=>item.accrued),yearly:sum(rows,item=>item.yearly),realized12m};
 }
 
+function livingCategories(rows,window){
+  const totals={};for(const row of rows)for(const [name,amount] of Object.entries(row.living||{}))totals[name]=(totals[name]||0)+amount;
+  return Object.entries(totals).map(([name,amount])=>({name,amount:amount/window})).filter(item=>item.amount>0.5).sort((a,b)=>b.amount-a.amount);
+}
 function buildHealth({today,config,assets,liabilities,transactions,budgets,prices,categoryGroups=new Map()}){
   const month=today.slice(0,7),window=config.windowMonths||6;
   const groupOfCategory=name=>{const saved=categoryGroups.get(norm(name));return CATEGORY_GROUP_KEYS.has(saved)?saved:defaultCategoryGroup(name,config)};
@@ -182,7 +186,8 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
     netWorth:{series:netWorthSeries,history:netWorthHistoryData,current:netWorthSeries.at(-1).value,
       composition:[['cash','Tiền mặt & ngân hàng'],['savings','Tiết kiệm'],['securities','Chứng khoán'],['gold','Vàng'],['forex','Ngoại tệ'],['realEstate','Bất động sản'],['fixed','Tài sản khác'],['earmarked','Quỹ có mục đích riêng'],['receivables','Cho vay (phải thu)']].map(([key,label])=>({key,label,value:totals[key]||0})).filter(item=>item.value>0),
       assets:assetTotal,debt:debtTotal,overdrawn},
-    runway:{livingCost,window,months:previous.map(row=>({month:row.month,value:row.livingExpense})),
+    // categories: chi phí sinh hoạt trung bình theo từng hạng mục (cùng cửa sổ window tháng) — để báo cáo trừ đúng các hạng mục sẽ không còn khi về già.
+    runway:{livingCost,window,months:previous.map(row=>({month:row.month,value:row.livingExpense})),categories:livingCategories(previous,window),
       groups:CATEGORY_GROUPS.map(group=>({...group,amount:(groupTotals[group.key]||0)/window})),
       now:runwayNow,series:runwaySeries,overdrawn,
       min:config.emergencyMonths.min,target:config.emergencyMonths.target},

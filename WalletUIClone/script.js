@@ -1173,8 +1173,8 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#healthRunwayCards').innerHTML=tiers.map(tier=>`<div class="report-metric runway-${tier.key}"><span>${tier.label}${tip('runway.'+tier.key)}</span><strong class="${runwayClass(now[`${tier.key}Months`],health)}">${monthsText(now[`${tier.key}Months`])}</strong><small>${money(now[tier.key])} · ${tier.detail}</small></div>`).join('');
     const excluded=runway.groups.filter(group=>group.key!=='living'&&group.amount>0);
     $('#healthRunwayNote').innerHTML=`Mức khuyến nghị ${runway.min}–${runway.target} tháng (hai vạch đứt). Chi phí sinh hoạt chỉ gồm các hạng mục thuộc nhóm “Chi phí sinh hoạt”${excluded.length?`; đã loại (TB/tháng): ${excluded.map(group=>`${esc(group.label)} ${money(group.amount)}`).join(', ')}`:''}. Đổi cách phân nhóm trong <a href="#settings-categories" data-open-settings="categories" class="card-link">Cài đặt</a>.${runway.overdrawn.length?` Ví đang âm (chi hộ chưa ghi nguồn tiền) không tính: ${runway.overdrawn.map(item=>`${esc(item.name)} −${money(item.amount)}`).join(', ')}.`:''}`;
-    const plan=runwayReportContext(health),timeline=runwayTimelineData(plan);
-    $('#healthRunwayPlan').innerHTML=runwayTargetHtml(plan);
+    const plan=runwayReportContext(health),scenario=runwayScenario(plan),timeline=runwayTimelineData(plan,scenario);
+    $('#healthRunwayPlan').innerHTML=runwayTargetHtml(plan)+runwayScenarioHtml(plan,scenario,timeline?.result);
     $('#healthRunwayFuture').innerHTML=runwayTimelineHtml(plan,timeline)+runwayPensionHtml(plan);
     drawRunwayTimeline(plan,timeline);if(window.lucide)lucide.createIcons();
     state.healthCharts.runway?.destroy();
@@ -1987,18 +1987,55 @@ document.addEventListener('DOMContentLoaded', () => {
   const monthOfDay=day=>day?`${day.slice(5,7)}/${day.slice(0,4)}`:'—';
   // Chi phí sinh hoạt của mục tiêu số tháng sống được là trung bình N tháng đã qua (không gồm tháng này), tự trượt mỗi đầu tháng.
   const goalLivingSpan=goal=>{const living=goal.living;return living?.window&&living.from&&living.to?`trung bình ${living.window} tháng ${monthOfDay(living.from+'-01')}–${monthOfDay(living.to+'-01')}`:''};
-  // ----- Báo cáo › Số tháng sống được: mốc dài hạn, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
-  // Trước 16/11/2026 nằm ở mục tiêu "Số tháng sống được"; nay theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen).
-  // Máy chủ gửi health.runwayPlan: target {months, tier} của phạm vi, canEdit, pension.people (mọi người trong phạm vi đã nhập BHXH).
-  // Một nhóm tài sản cho cả ba phần (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
+  // ----- Báo cáo › Số tháng sống được: mốc dài hạn, kịch bản về hưu, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
+  // Theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen). Máy chủ gửi health.runwayPlan: target, costDrop, retire (kế hoạch đã lưu của phạm vi), canEdit,
+  // pension.people (mọi người trong phạm vi đã nhập BHXH, giả định đóng đủ tới tuổi nghỉ hưu). Kịch bản về hưu lấy thêm lương hưu khi NGỪNG đóng từ tháng nghỉ
+  // (GET /health/runway-scenario) và danh sách mục tiêu (GET /goals). Người xem thử thay đổi được (state.runwayDraft); chỉ người sửa được phạm vi mới lưu.
+  // Một nhóm tài sản cho cả báo cáo (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
   const RUNWAY_TIER_LABELS={tier1:'Nhóm 1 · Thanh khoản + tiết kiệm',tier2:'Nhóm 2 · Thêm tài khoản đầu tư',tier3:'Nhóm 3 · Toàn bộ tài sản ròng'};
+  const RUNWAY_RATES=[[0,'0%'],[0.02,'2%/năm'],[0.04,'4%/năm']];
+  const monthsFromToday=(today,month)=>{const [ty,tm]=today.slice(0,7).split('-').map(Number),[y,m]=month.split('-').map(Number);return (y-ty)*12+(m-tm)};
+  const monthText=month=>month?`${month.slice(5,7)}/${month.slice(0,4)}`:'—';
+  const monthPlus=(today,months)=>goalAddMonths(today,months).slice(0,7);
+  // Dữ liệu tải thêm cho kịch bản (mục tiêu, lương hưu khi ngừng đóng): mỗi khóa tải một lần, xong thì vẽ lại nếu vẫn đang ở báo cáo này.
+  // Bộ nhớ gắn với lần tải số liệu Sức khỏe: tải lại (đổi hồ sơ, quá 60 giây) thì tải lại mục tiêu và lương hưu.
+  function runwayLoad(key,loader,fallback){
+    if(state.runwayCacheFor!==state.health){state.runwayCache={};state.runwayPending=new Set();state.runwayCacheFor=state.health}
+    if(key in state.runwayCache||state.runwayPending.has(key))return state.runwayCache[key];
+    state.runwayPending.add(key);
+    loader().then(value=>{state.runwayCache[key]=value}).catch(error=>{console.error(error);state.runwayCache[key]=fallback})
+      .finally(()=>{state.runwayPending.delete(key);if(state.health&&state.reportView==='runway')renderHealthRunway(state.health)});
+    return undefined;
+  }
+  // Mục tiêu tiết kiệm đang theo đuổi còn thiếu tiền: phần còn thiếu theo giá hôm nay (đã có trong tài khoản gắn thì đã nằm trong tài sản, không cộng trùng).
+  const runwayGoalList=data=>(data?.goals||[]).filter(goal=>goal.kind==='save'&&['active','paused'].includes(goal.status)&&Number(goal.view?.remaining)>0.5)
+    .map(goal=>({id:Number(goal.id),name:goal.name,remaining:Number(goal.view.remaining),owner:goal.owner?.name||goal.owner?.label||''}));
   function runwayReportContext(health){
-    const runway=health.runway,plan=health.runwayPlan||{},target=plan.target||null;
+    const runway=health.runway,plan=health.runwayPlan||{},scope=state.currentProfileId,today=health.asOf;
+    // Bản nháp là BẢN SAO của kế hoạch đã lưu: sửa nháp không được đổi kế hoạch trong bộ nhớ (để "Hoàn tác" về đúng bản đã lưu).
+    if(state.runwayDraft?.scope!==scope)state.runwayDraft={scope,dirty:false,costDrop:plan.costDrop?{...plan.costDrop,categories:[...(plan.costDrop.categories||[])]}:null,retire:plan.retire?{...plan.retire,goalIds:[...(plan.retire.goalIds||[])]}:null};
+    const draft=state.runwayDraft,target=plan.target||null;
     const tier=RUNWAY_TIER_LABELS[state.runwayTier]?state.runwayTier:(RUNWAY_TIER_LABELS[target?.tier]?target.tier:'tier3');
-    const months=runway.months||[],current=runway.now?.[`${tier}Months`];
-    return {today:health.asOf,tier,target,canEdit:Boolean(plan.canEdit),people:plan.pension?.people||[],
-      living:Number(runway.livingCost)||0,assets:Number(runway.now?.[tier])||0,current:Number.isFinite(current)?current:null,
+    const months=runway.months||[],current=runway.now?.[`${tier}Months`],living=Number(runway.livingCost)||0,categories=runway.categories||[];
+    // Mốc giảm chi phí: từ tháng đã chọn, trừ đúng trung bình 6 tháng của các hạng mục sinh hoạt sẽ không còn (số thật, không đoán tỷ lệ).
+    let drop=null;
+    if(draft.costDrop?.from){
+      const chosen=new Set(draft.costDrop.categories||[]),less=categories.filter(item=>chosen.has(item.name)).reduce((total,item)=>total+item.amount,0);
+      drop={from:draft.costDrop.from,at:Math.max(monthsFromToday(today,draft.costDrop.from),0),less,cost:Math.max(living-less,0),chosen};
+    }
+    return {today,tier,target,draft,drop,categories,canEdit:Boolean(plan.canEdit),people:plan.pension?.people||[],living,costSteps:drop&&drop.less>0?[{at:drop.at,cost:drop.cost}]:[],
+      assets:Number(runway.now?.[tier])||0,current:Number.isFinite(current)?current:null,
       livingSpan:months.length?`trung bình ${runway.window} tháng ${monthOfDay(`${months[0].month}-01`)}–${monthOfDay(`${months.at(-1).month}-01`)}`:''};
+  }
+  // Kịch bản về hưu: trước tháng nghỉ thu nhập lo chi phí (tài sản giữ nguyên theo giá hôm nay); lúc nghỉ cộng phần còn thiếu của các mục tiêu chọn như thể đã đạt;
+  // từ lúc nghỉ chi dần, tài sản sinh lời thực realRate/năm; lương hưu tính lại vì ngừng đóng BHXH từ tháng nghỉ (vẫn chỉ nhận từ tuổi nghỉ hưu).
+  function runwayScenario(ctx){
+    const retire=ctx.draft.retire,scope=state.currentProfileId;
+    const goalList=runwayLoad(`goals:${scope}`,async()=>runwayGoalList((await api('/goals')).data),[]);
+    if(!retire?.month)return {month:null,goalList};
+    const people=runwayLoad(`pension:${scope}:${retire.month}`,async()=>(await api(`/health/runway-scenario?retire=${retire.month}`)).data.people,[]);
+    const chosen=new Set(retire.goalIds||[]),goals=(goalList||[]).filter(goal=>chosen.has(goal.id)),added=goals.reduce((total,goal)=>total+goal.remaining,0);
+    return {month:retire.month,realRate:Number(retire.realRate)||0,goalList,goals,added,assets:ctx.assets+added,startAt:Math.max(monthsFromToday(ctx.today,retire.month),0),people,loading:goalList===undefined||people===undefined};
   }
   function runwayTargetHtml(ctx){
     const target=ctx.target,editing=Boolean(state.runwayEditing&&ctx.canEdit);
@@ -2015,18 +2052,57 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<div class="report-chart-card runway-target"><div class="report-card-heading"><div><h3>Mốc dài hạn</h3><p>Số tháng sống được muốn đạt. Chỉ để theo dõi, không phải mục tiêu góp tiền.</p></div>${ctx.canEdit&&!editing?`<button type="button" class="chart-btn" data-runway-action="edit">${target?'Sửa mốc':'Đặt mốc'}</button>`:''}</div>`
       +`<div class="runway-target-top">${select}</div>${body}</div>`;
   }
+  // Thẻ "Kịch bản về hưu": nghỉ làm từ tháng nào, lãi thực sau khi nghỉ, cộng mục tiêu nào khi đạt, chi phí về già giảm từ khi nào (bớt hạng mục nào); kết quả ngay bên dưới.
+  function runwayScenarioHtml(ctx,scenario,result){
+    const draft=ctx.draft,retire=draft.retire||{},rate=Number(retire.realRate)||0,todayMonth=ctx.today.slice(0,7);
+    const goalList=scenario.goalList,chosenGoals=new Set(retire.goalIds||[]);
+    const goals=goalList===undefined?'<p class="goal-muted">Đang tải mục tiêu…</p>':!goalList.length?'<p class="goal-muted">Không có mục tiêu tiết kiệm nào đang theo đuổi còn thiếu tiền.</p>'
+      :`<div class="runway-checks">${goalList.map(goal=>`<label><input type="checkbox" data-runway-goal="${goal.id}" ${chosenGoals.has(goal.id)?'checked':''}><span>${esc(goal.name)}${goal.owner?` <small class="goal-muted">· ${esc(goal.owner)}</small>`:''}</span><em>còn thiếu ${money(Math.round(goal.remaining))}</em></label>`).join('')}</div>`;
+    const drop=ctx.drop,cats=ctx.categories;
+    const catList=!cats.length?'<p class="goal-muted">Chưa có chi phí sinh hoạt trong các tháng gần đây.</p>'
+      :`<div class="runway-checks runway-cats">${cats.map(item=>`<label><input type="checkbox" data-runway-cat="${esc(item.name)}" ${drop?.chosen.has(item.name)?'checked':''}><span>${esc(item.name)}</span><em>${money(Math.round(item.amount))}/tháng</em></label>`).join('')}</div>`;
+    const dropText=!drop?'Chưa đặt: chi phí sinh hoạt giữ như hiện nay suốt quãng đời.':drop.less>0?`Từ ${monthText(drop.from)} chi phí còn <b>${money(Math.round(drop.cost))}/tháng</b> (bớt ${money(Math.round(drop.less))}/tháng so với ${money(Math.round(ctx.living))}).`:`Đã chọn tháng ${monthText(drop.from)}; tích các hạng mục sẽ không còn để biết chi phí giảm bao nhiêu.`;
+    const inputs=`<div class="runway-scenario-grid">
+        <div class="runway-field"><label for="runwayRetireMonth">Nghỉ làm từ</label><input type="month" id="runwayRetireMonth" data-runway-input="retire" min="${todayMonth}" value="${esc(retire.month||'')}"><small class="goal-muted">Trước đó thu nhập lo chi phí, tài sản giữ nguyên (giá hôm nay).</small></div>
+        <div class="runway-field"><label>Lãi thực sau khi nghỉ <small class="goal-muted">(sau lạm phát; 0% = như các phần khác)</small></label><div class="goal-seg">${RUNWAY_RATES.map(([value,label])=>`<button type="button" class="goal-seg-btn ${value===rate?'active':''}" data-runway-rate="${value}">${label}</button>`).join('')}</div></div>
+      </div>
+      <div class="runway-field"><label>Cộng khi đạt mục tiêu <small class="goal-muted">(phần còn thiếu, giá hôm nay)</small></label>${goals}</div>
+      <div class="runway-field"><label for="runwayDropMonth">Chi phí về già giảm từ</label><input type="month" id="runwayDropMonth" data-runway-input="drop" min="${todayMonth}" value="${esc(drop?.from||'')}" placeholder="${monthPlus(ctx.today,264)}"><small class="goal-muted">Hạng mục sẽ không còn (con cái, hiếu hỉ…): trừ đúng trung bình 6 tháng của chúng${ctx.livingSpan?` (${ctx.livingSpan})`:''}.</small>${catList}<p class="goal-note">${dropText}</p></div>`;
+    let out;
+    if(!scenario.month)out='<p class="goal-muted">Chọn tháng nghỉ làm để xem tiền đủ tới khi nào.</p>';
+    else if(scenario.loading)out='<p class="goal-muted">Đang tính lương hưu khi ngừng đóng BHXH…</p>';
+    else if(!result)out='<p class="goal-muted">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>';
+    else{
+      const people=scenario.people||[],years=months=>`${(months/12).toLocaleString('vi-VN',{maximumFractionDigits:1})} năm`;
+      const pensionText=!people.length?'Chưa có dữ liệu BHXH trong hồ sơ/nhóm này.':people.map(person=>`${esc(person.label)}: ${person.monthly>0?`${money(Math.round(person.monthly))}/tháng từ ${monthOfDay(person.startDate)} (đóng ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%)`:esc(person.reason||'chưa đủ điều kiện hưởng')}`).join(' · ');
+      const firstPension=Math.min(...people.filter(person=>person.monthly>0).map(person=>person.startIn));
+      const empty=result.line.result.emptyAt,at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
+      const outcome=empty!==null?goalMetric('Kết quả',`Hết tiền ${at(empty)}`,`sau ${years(empty-scenario.startAt)} nghỉ làm${Number.isFinite(firstPension)&&empty<firstPension?` · trước khi nhận lương hưu ${years(firstPension-empty)}`:''}`,'neg')
+        :goalMetric('Kết quả',ctx.target?`Đủ tới mốc ${goalMonthsText(ctx.target.months)}`:`Còn tiền tới ${at(result.horizon)}`,result.leftAtEnd>0.5?`còn ${money(Math.round(result.leftAtEnd))} (giá hôm nay)`:'','pos');
+      const metrics=[
+        goalMetric('Tài sản lúc nghỉ (giá hôm nay)',money(Math.round(scenario.assets)),`hiện có ${money(Math.round(ctx.assets))}${scenario.added?` + ${scenario.goals.map(goal=>esc(goal.name)).join(', ')} ${money(Math.round(scenario.added))}`:''}`),
+        outcome,
+        ...(result.needed!==null?[goalMetric(`Cần có lúc nghỉ để đủ tới mốc ${goalMonthsText(ctx.target.months)}`,money(Math.round(result.needed)),result.needed>scenario.assets+0.5?`còn thiếu ${money(Math.round(result.needed-scenario.assets))}`:'đủ',result.needed>scenario.assets+0.5?'neg':'pos')]:[])
+      ];
+      out=`<div class="report-metric-grid goal-pension-grid">${metrics.join('')}</div><p class="goal-note"><b>Lương hưu nếu ngừng đóng BHXH từ ${monthText(scenario.month)}:</b> ${pensionText}</p>`;
+    }
+    const save=ctx.canEdit?`<div class="goal-actions"><button type="button" class="btn-save" data-runway-action="save-plan" ${draft.dirty?'':'disabled'}>Lưu kịch bản</button>${draft.dirty?'<button type="button" class="btn-cancel" data-runway-action="reset-plan">Hoàn tác</button>':''}</div>`
+      :'<p class="goal-muted">Bạn thử thay đổi được; chỉ người quản lý hồ sơ/nhóm này mới lưu kịch bản.</p>';
+    return `<div class="report-chart-card runway-scenario"><div class="report-card-heading"><div><h3>Kịch bản về hưu</h3><p>Nếu nghỉ làm từ một tháng trong tương lai: tiền đủ tới khi nào. Lương hưu tính lại vì ngừng đóng BHXH từ lúc nghỉ; đường "Nghỉ …" hiện trên dòng thời gian bên dưới.</p></div></div>${inputs}${out}${save}</div>`;
+  }
   // Tạm tính nếu đóng đủ BHXH: chỉ để hoạch định, không vào số dư hay số tháng ở trên. Cùng giả định với dòng thời gian (giá hôm nay, không lãi, không thu nhập).
   function runwayPensionHtml(ctx){
-    const head=`<div class="report-card-heading"><div><h3>Tạm tính nếu đóng đủ BHXH</h3><p>Chỉ để hoạch định: không cộng vào số dư hay số tháng ở trên. Gồm mọi người trong hồ sơ/nhóm này đã nhập BHXH (mỗi người nhập ở hồ sơ của mình).</p></div></div>`;
+    const head=`<div class="report-card-heading"><div><h3>Tạm tính nếu đóng đủ BHXH</h3><p>Chỉ để hoạch định: không cộng vào số dư hay số tháng ở trên. Gồm mọi người trong hồ sơ/nhóm này đã nhập BHXH (mỗi người nhập ở hồ sơ của mình), giả định đóng tới tuổi nghỉ hưu.</p></div></div>`;
     const wrap=inner=>`<div class="report-chart-card goal-pension">${head}${inner}</div>`;
     if(!ctx.people.length)return wrap(`<p class="goal-note">Chưa có dữ liệu BHXH (ngày sinh và các mốc lương đóng) trong hồ sơ/nhóm này. Nhập ở mục Bảo hiểm › BHXH để xem lương hưu ước tính giúp được bao nhiêu.</p>`);
     const people=`<ul class="goal-pension-people">${ctx.people.map(person=>`<li><b>${esc(person.label||'Bạn')}</b>: ${person.monthly>0?`lương hưu ước tính <b>${money(person.monthly)}/tháng</b> từ ${monthOfDay(person.startDate)}${person.eligibleNow?' (đang đủ điều kiện)':` (còn ${spanText(person.until)})`}`:`chưa đủ điều kiện hưởng: ${esc(person.reason||'')}`} · đã đóng ${spanText(person.paid)}${person.minYears?` / tối thiểu ${person.minYears} năm`:''}${person.monthly>0?` · đóng tiếp đến tuổi nghỉ hưu: ${spanText(person.atRetirement)}, hưởng ${Math.round((person.rate||0)*100)}%`:''}</li>`).join('')}</ul>`;
-    const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu. Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; chi phí sinh hoạt giữ như hiện nay${ctx.living?` (${money(Math.round(ctx.living))}/tháng)`:''}; số dư không tính lãi.</p>`;
-    const calc=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,pensions:ctx.people,targetMonths:ctx.target?.months||0});
+    const costNote=ctx.drop&&ctx.drop.less>0?`chi phí sinh hoạt ${money(Math.round(ctx.living))}/tháng, từ ${monthText(ctx.drop.from)} còn ${money(Math.round(ctx.drop.cost))}/tháng`:`chi phí sinh hoạt giữ như hiện nay${ctx.living?` (${money(Math.round(ctx.living))}/tháng)`:''}`;
+    const caveat=`<p class="goal-muted">Lương hưu chỉ có nếu đóng đủ số năm tối thiểu và đóng tiếp đến tuổi nghỉ hưu (nghỉ sớm thì xem thẻ Kịch bản về hưu). Tính theo giá hôm nay, từ các mốc lương đóng đã nhập ở trang BHXH (kể cả mốc tăng lương tương lai bạn nhập), không tự giả định tăng lương; ${costNote}; số dư không tính lãi.</p>`;
+    const calc=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,pensions:ctx.people,targetMonths:ctx.target?.months||0,costSteps:ctx.costSteps});
     if(!calc)return wrap(`${people}<p class="goal-note">Chưa tính được vì chưa có chi phí sinh hoạt trong các tháng gần đây.</p>${caveat}`);
-    const without=ctx.assets/ctx.living,forever=calc.months===Infinity,monthsValue=value=>Number.isFinite(value)?goalMonthsText(value):'—';
+    const without=GOALS.runwayWithPensions({assets:ctx.assets,livingCost:ctx.living,costSteps:ctx.costSteps}).months,forever=calc.months===Infinity,monthsValue=value=>Number.isFinite(value)?goalMonthsText(value):'—';
     const firstStart=ctx.people.filter(person=>person.monthly>0).sort((a,b)=>a.startIn-b.startIn)[0];
-    const gain=forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${calc.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(ctx.today,calc.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt hiện tại.</span></div>`
+    const gain=forever?`<div class="goal-alert info"><i data-lucide="sunrise"></i><span>Số dư hiện có đủ dùng tới khi nhận lương hưu; từ tháng thứ ${calc.coveredFrom} (khoảng ${monthOfDay(goalAddMonths(ctx.today,calc.coveredFrom))}) lương hưu đủ trang trải chi phí sinh hoạt.</span></div>`
       :firstStart&&calc.months-without<0.05?`<div class="goal-alert info"><i data-lucide="info"></i><span>Số dư hiện có đủ ${goalMonthsText(without)}, hết trước khi bắt đầu nhận lương hưu (${monthOfDay(firstStart.startDate)}), nên BHXH chưa làm tăng số tháng sống được bằng số dư hôm nay${ctx.target?`; nó giảm số tiền cần có cho phần sau ${monthOfDay(firstStart.startDate)}`:''}.</span></div>`:'';
     const metrics=[goalMetric('Sống được bằng số dư hiện có',forever?'Lâu dài':monthsValue(calc.months),`không tính BHXH: ${monthsValue(without)}`)];
     if(ctx.target)metrics.push(
@@ -2034,61 +2110,83 @@ document.addEventListener('DOMContentLoaded', () => {
       goalMetric('Còn thiếu (tạm tính)',money(Math.max(Math.round(calc.needed-ctx.assets),0)),`không tính BHXH: ${money(Math.max(Math.round(calc.neededWithout-ctx.assets),0))} · đang có ${money(Math.round(ctx.assets))}`));
     return wrap(`${people}<div class="report-metric-grid goal-pension-grid">${metrics.join('')}</div>${gain}${caveat}`);
   }
-  // Dòng thời gian số dư: nếu từ hôm nay không còn thu nhập, số dư hiện có (nhóm đang chọn) trừ dần chi phí sinh hoạt. Hai đường: chỉ số dư → + BHXH nếu đóng đủ.
-  // Giá hôm nay, không lãi, không thu nhập (GOALS.drawdown). Màu theo thứ tự cố định của bảng màu đã kiểm (EXPENSE_COLORS).
-  function runwayTimelineData(ctx){
+  // Dòng thời gian số dư: chỉ số dư hiện có (nghỉ từ hôm nay) → + BHXH nếu đóng đủ → kịch bản "Nghỉ MM/YYYY". Chi phí theo mốc giảm (nếu có), giá hôm nay.
+  // Màu theo thứ tự cố định của bảng màu đã kiểm (EXPENSE_COLORS).
+  function runwayTimelineData(ctx,scenario){
     const living=ctx.living;if(!(living>0))return null;
-    const assets=ctx.assets,streams=ctx.people.filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
+    const assets=ctx.assets,costSteps=ctx.costSteps,streams=ctx.people.filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
     const lines=[{label:'Chỉ số dư hiện có',assets,living,pensions:[],color:EXPENSE_COLORS[0]}];
     // Đường BHXH nét đứt: là số tạm tính, và khi trùng đường trên (hết tiền trước khi nhận lương hưu) vẫn thấy được cả hai.
     if(streams.length)lines.push({label:'+ BHXH (nếu đóng đủ)',assets,living,pensions:streams,color:EXPENSE_COLORS[1],dashed:true,pension:true});
-    // Trục thời gian: tới mốc dài hạn, lúc hết tiền muộn nhất (+1 năm), lương hưu cuối cùng (+5 năm); tối đa 60 năm.
+    let plan=null;
+    if(scenario.month&&!scenario.loading){
+      const stopped=(scenario.people||[]).filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
+      plan={label:`Nghỉ ${monthText(scenario.month)}`,assets:scenario.assets,living,pensions:stopped,startAt:scenario.startAt,realRate:scenario.realRate,color:EXPENSE_COLORS[2],scenario:true};
+      lines.push(plan);
+    }
+    // Trục thời gian: tới mốc dài hạn, lúc hết tiền muộn nhất (+1 năm), lương hưu cuối cùng (+5 năm), tháng nghỉ (+5 năm); tối đa 60 năm.
     const target=Number(ctx.target?.months)||0,lastStart=Math.max(0,...streams.map(stream=>stream.startIn));
-    let horizon=Math.min(720,Math.max(24,Math.ceil(target),...lines.map(line=>Math.ceil(Math.max(line.assets,0)/line.living)+12),streams.length?lastStart+60:0));
-    for(const line of lines)line.result=GOALS.drawdown({assets:line.assets,livingCost:line.living,pensions:line.pensions,horizon});
-    const latest=Math.max(...lines.map(line=>line.result.emptyAt??0));if(latest+12>horizon)horizon=Math.min(720,Math.ceil(latest)+12);
-    return {lines,horizon,target,streams,living};
+    let horizon=Math.min(720,Math.max(24,Math.ceil(target),...lines.map(line=>(line.startAt||0)+Math.ceil(Math.max(line.assets,0)/line.living)+12),streams.length?lastStart+60:0,plan?plan.startAt+60:0));
+    const run=()=>{for(const line of lines)line.result=GOALS.drawdown({assets:line.assets,livingCost:line.living,pensions:line.pensions,horizon,costSteps,startAt:line.startAt||0,realRate:line.realRate||0})};
+    run();
+    const latest=Math.max(...lines.map(line=>line.result.emptyAt??0));if(latest+12>horizon){horizon=Math.min(720,Math.ceil(latest)+12);run()}
+    // Kết quả kịch bản: còn bao nhiêu ở cuối trục (hoặc mốc dài hạn), cần có lúc nghỉ để đủ tới mốc dài hạn.
+    let result=null;
+    if(plan){
+      const end=target>plan.startAt?target:horizon;
+      result={line:plan,horizon,leftAtEnd:GOALS.balanceAt(plan.result.points,end),
+        needed:target>plan.startAt?GOALS.drawdownNeeded({livingCost:living,pensions:plan.pensions,costSteps,startAt:plan.startAt,endAt:target,realRate:plan.realRate}):null};
+    }
+    return {lines,horizon,target,streams,living,plan,result,drop:ctx.drop&&ctx.drop.less>0?ctx.drop:null};
   }
   function runwayTimelineHtml(ctx,data){
     if(!data)return '';
     const at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
     const rows=new Map(),add=(month,label)=>{if(month>data.horizon)return;const key=Math.round(month*100)/100;rows.set(key,[...(rows.get(key)||[]),label])};
-    // Mốc năm cố định chỉ giữ khi còn ít nhất một đường có tiền; mốc sự kiện (lương hưu, hết tiền, mốc dài hạn) luôn giữ.
+    // Mốc năm cố định chỉ giữ khi còn ít nhất một đường có tiền; mốc sự kiện (nghỉ làm, giảm chi phí, lương hưu, hết tiền, mốc dài hạn) luôn giữ.
     const anyLeft=month=>data.lines.some(line=>line.result.emptyAt===null||month<line.result.emptyAt-0.01);
     [0,12,36,60,120,240,360,480,600].forEach(month=>{if(month===0||anyLeft(month))add(month,month===0?'Hôm nay':`Sau ${month/12} năm`)});
-    data.streams.forEach(stream=>add(stream.startIn,`${esc(stream.label)} bắt đầu nhận lương hưu +${money(Math.round(stream.monthly))}/tháng`));
+    if(data.plan&&data.plan.startAt>0)add(data.plan.startAt,`Nghỉ làm (kịch bản)`);
+    if(data.drop)add(data.drop.at,`Chi phí giảm còn ${money(Math.round(data.drop.cost))}/tháng`);
+    data.streams.forEach(stream=>add(stream.startIn,`${esc(stream.label)} bắt đầu nhận lương hưu +${money(Math.round(stream.monthly))}/tháng (nếu đóng đủ)`));
     // Các đường hết tiền cùng tháng gộp một dòng.
     const empties=new Map();data.lines.forEach(line=>{if(line.result.emptyAt===null)return;const key=Math.round(line.result.emptyAt*100)/100;empties.set(key,[...(empties.get(key)||[]),esc(line.label)])});
     empties.forEach((labels,month)=>add(month,`Hết tiền: ${labels.join(', ')}`));
     if(data.target)add(data.target,`Mốc dài hạn ${goalMonthsText(data.target)}`);
     // Mốc làm tròn 0,01 tháng: tới (hoặc qua) lúc hết tiền thì ghi "hết", không để sót vài trăm nghìn do làm tròn.
-    // Lương hưu là tiền vào hằng tháng để trả chi phí, không cộng dồn vào số dư: khi số dư đã hết thì ghi lương hưu còn thiếu bao nhiêu mỗi tháng.
+    // Lương hưu là tiền vào hằng tháng để trả chi phí, không cộng dồn vào số dư: khi số dư đã hết thì ghi còn thiếu bao nhiêu mỗi tháng.
     const pensionAt=(line,month)=>line.pensions.filter(item=>Math.round(item.startIn)<=month+0.01).reduce((total,item)=>total+item.monthly,0);
-    const gapText=(line,covered)=>covered>=line.living-0.5?'lương hưu đủ chi phí':`thiếu ${money(Math.round(line.living-covered))}/tháng`;
+    const costOf=month=>data.drop&&month>=data.drop.at-0.01?data.drop.cost:data.living;
+    const gapText=(line,month,covered)=>covered>=costOf(month)-0.5?'lương hưu đủ chi phí':`thiếu ${money(Math.round(costOf(month)-covered))}/tháng`;
     const cell=(line,month)=>{
       if(line.result.emptyAt===null||month<line.result.emptyAt-0.01)return money(Math.round(GOALS.balanceAt(line.result.points,month)));
       const covered=pensionAt(line,month);
-      return `<span class="goal-muted">hết${covered>0?` · ${gapText(line,covered)}`:''}</span>`;
+      return `<span class="goal-muted">hết${covered>0?` · ${gapText(line,month,covered)}`:''}</span>`;
     };
     const body=[...rows].sort((a,b)=>a[0]-b[0]).map(([month,labels])=>`<tr><td>${labels.join(' · ')}<small class="goal-muted"> ${at(month)}</small></td>${data.lines.map(line=>`<td class="num-col">${cell(line,month)}</td>`).join('')}</tr>`).join('');
     const base=data.lines[0],firstPension=Math.min(...data.streams.map(stream=>stream.startIn));
     const same=line=>line.pension&&line.result.emptyAt!==null&&base.result.emptyAt!==null&&Math.abs(line.result.emptyAt-base.result.emptyAt)<0.01;
     // Nhiều người nhận lương hưu ở các tháng khác nhau: nói tổng khi TẤT CẢ đã nhận, không gán tổng cho tháng người đầu tiên bắt đầu.
     const pensionNote=line=>{
-      const total=line.pensions.reduce((sum,item)=>sum+item.monthly,0),last=Math.max(...line.pensions.map(item=>item.startIn));
+      const total=line.pensions.reduce((sum,item)=>sum+item.monthly,0),last=Math.max(...line.pensions.map(item=>item.startIn)),cost=costOf(last);
       const lead=line.pensions.length>1?`khi tất cả đã nhận (từ ${at(last)}) tổng lương hưu ${goalShort(total)}/tháng`:`từ đó lương hưu ${goalShort(total)}/tháng`;
-      return total>=line.living-0.5?`${lead} đủ chi phí`:`${lead} chỉ bù ${Math.round(total/line.living*100)}% chi phí, vẫn thiếu ${goalShort(line.living-total)}/tháng`;
+      return total>=cost-0.5?`${lead} đủ chi phí`:`${lead} chỉ bù ${Math.round(total/cost*100)}% chi phí, vẫn thiếu ${goalShort(cost-total)}/tháng`;
     };
-    const ends=data.lines.map(line=>same(line)?`${esc(line.label)}: trùng đường trên — hết tiền trước khi nhận lương hưu (${at(firstPension)}); ${pensionNote(line)}`:`${esc(line.label)}: ${line.result.emptyAt!==null?`hết tiền ${at(line.result.emptyAt)} (sau ${goalMonthsText(line.result.emptyAt)})`:line.result.forever?'lương hưu đủ trang trải, không hết tiền':`còn tiền tới ${at(data.horizon)}`}`).join(' · ');
-    return `<div class="report-chart-card"><div class="report-card-heading"><div><h3>Dòng thời gian số dư</h3><p>Nếu từ hôm nay không còn thu nhập: số dư ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (${money(Math.round(ctx.assets))}) trừ dần chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${ctx.livingSpan?`${ctx.livingSpan}, `:''}giá hôm nay), không tính lãi.${data.streams.length?' Đường BHXH là tạm tính nếu đóng đủ.':''}</p></div></div>`
-      +`<p class="goal-note">${ends}</p><div class="goal-chart runway"><canvas id="runwayTimelineChart" role="img" aria-label="Số dư còn lại theo thời gian nếu không còn thu nhập; số liệu ở bảng bên dưới"></canvas></div>`
+    const ends=data.lines.map(line=>same(line)?`${esc(line.label)}: trùng đường trên — hết tiền trước khi nhận lương hưu (${at(firstPension)}); ${pensionNote(line)}`:`${esc(line.label)}: ${line.result.emptyAt!==null?`hết tiền ${at(line.result.emptyAt)} (${line.scenario?`sau ${((line.result.emptyAt-line.startAt)/12).toLocaleString('vi-VN',{maximumFractionDigits:1})} năm nghỉ làm`:`sau ${goalMonthsText(line.result.emptyAt)}`})`:line.result.forever?'lương hưu đủ trang trải, không hết tiền':`còn tiền tới ${at(data.horizon)}`}`).join(' · ');
+    const costLine=data.drop?`chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${ctx.livingSpan?`${ctx.livingSpan}, `:''}giá hôm nay), từ ${monthText(data.drop.from)} còn ${money(Math.round(data.drop.cost))}/tháng`:`chi phí sinh hoạt ${money(Math.round(data.living))}/tháng (${ctx.livingSpan?`${ctx.livingSpan}, `:''}giá hôm nay)`;
+    const planLine=data.plan?` Đường "${esc(data.plan.label)}": còn đi làm tới ${monthText(ctx.draft.retire.month)} (tài sản giữ nguyên), rồi chi dần${data.plan.realRate?` với lãi thực ${Math.round(data.plan.realRate*100)}%/năm`:''}; lương hưu khi ngừng đóng BHXH lúc nghỉ.`:'';
+    return `<div class="report-chart-card"><div class="report-card-heading"><div><h3>Dòng thời gian số dư</h3><p>Nếu từ hôm nay không còn thu nhập: số dư ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (${money(Math.round(ctx.assets))}) trừ dần ${costLine}, không tính lãi.${data.streams.length?' Đường BHXH là tạm tính nếu đóng đủ.':''}${planLine}</p></div></div>`
+      +`<p class="goal-note">${ends}</p><div class="goal-chart runway"><canvas id="runwayTimelineChart" role="img" aria-label="Số dư còn lại theo thời gian; số liệu ở bảng bên dưới"></canvas></div>`
       +`<div class="health-table-wrap"><table class="invest-table goal-runway-table"><thead><tr><th>Mốc</th>${data.lines.map(line=>`<th class="num-col"><span class="report-series-swatch" style="background:${line.color}"></span>${esc(line.label)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
   function drawRunwayTimeline(ctx,data){
     state.healthCharts.runwayTimeline?.destroy();state.healthCharts.runwayTimeline=null;
     const canvas=$('#runwayTimelineChart');if(!canvas||!data||!window.Chart)return;
     const at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
-    const marks=[...data.streams.map(stream=>({month:stream.startIn,text:`${stream.label} nhận lương hưu ${monthOfDay(stream.startDate)} · +${goalShort(stream.monthly)}/tháng`})),...(data.target?[{month:data.target,text:`Mốc ${goalMonthsText(data.target)}`}]:[])].filter(mark=>mark.month<=data.horizon).sort((a,b)=>a.month-b.month);
+    const marks=[...(data.plan&&data.plan.startAt>0?[{month:data.plan.startAt,text:`Nghỉ làm ${monthText(ctx.draft.retire.month)}`}]:[]),
+      ...(data.drop?[{month:data.drop.at,text:`Chi phí giảm còn ${goalShort(data.drop.cost)}/tháng`}]:[]),
+      ...data.streams.map(stream=>({month:stream.startIn,text:`${stream.label} nhận lương hưu ${monthOfDay(stream.startDate)} · +${goalShort(stream.monthly)}/tháng`})),
+      ...(data.target?[{month:data.target,text:`Mốc ${goalMonthsText(data.target)}`}]:[])].filter(mark=>mark.month<=data.horizon).sort((a,b)=>a.month-b.month);
     // Vạch dọc nét đứt cho các mốc (nhãn xếp tầng để khỏi chồng chữ) và chấm "hết tiền" màu của đường trên trục 0.
     const markers={id:'runwayMarks',afterDatasetsDraw(chart){
       const {ctx:draw,chartArea,scales:{x,y}}=chart;draw.save();draw.font='11px Inter, system-ui, sans-serif';draw.textBaseline='top';
@@ -2116,16 +2214,39 @@ document.addEventListener('DOMContentLoaded', () => {
         plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,color:'#374151',font:{size:11},sort:(a,b)=>a.datasetIndex-b.datasetIndex,generateLabels:chart=>Chart.defaults.plugins.legend.labels.generateLabels(chart).map(item=>({...item,lineDash:[]}))}},
           tooltip:{itemSort:(a,b)=>a.datasetIndex-b.datasetIndex,callbacks:{title:items=>{const month=items[0]?.parsed.x||0;return `${at(month)} · sau ${goalMonthsText(month)}`},label:item=>`${item.dataset.label}: ${item.parsed.y<=0.5?`hết tiền từ ${at(item.parsed.x)}`:money(Math.round(item.parsed.y))}`}}}}});
   }
+  // Lưu kế hoạch của phạm vi (mốc dài hạn hoặc kịch bản); máy chủ trả kế hoạch đầy đủ sau khi lưu.
+  async function saveRunwayPlan(body,message){
+    const plan=(await api('/health/runway-plan',{method:'PUT',body:JSON.stringify(body)})).data;
+    state.health.runwayPlan={...(state.health.runwayPlan||{}),target:plan.target,costDrop:plan.costDrop,retire:plan.retire};
+    toast(message(plan));return plan;
+  }
   async function handleRunwayAction(action){
     if(!state.health)return;
+    const draft=state.runwayDraft;
     if(action==='edit'||action==='cancel'){state.runwayEditing=action==='edit';renderHealthRunway(state.health);if(action==='edit')$('#runwayTargetMonths')?.focus();return}
-    const tier=runwayReportContext(state.health).tier,months=action==='remove'?null:$('#runwayTargetMonths')?.value;
-    if(action==='save'&&!(Number(months)>0))return toast('Nhập số tháng của mốc (lớn hơn 0).',true);
+    if(action==='reset-plan'){state.runwayDraft=null;renderHealthRunway(state.health);return}
     try{
-      const target=(await api('/health/runway-target',{method:'PUT',body:JSON.stringify({months,tier})})).data.target;
-      state.health.runwayPlan={...(state.health.runwayPlan||{}),target};state.runwayEditing=false;renderHealthRunway(state.health);
-      toast(target?`Đã đặt mốc ${goalMonthsText(target.months)}.`:'Đã bỏ mốc dài hạn.');
+      if(action==='save-plan'){
+        const retire=draft?.retire?.month?{month:draft.retire.month,realRate:Number(draft.retire.realRate)||0,goalIds:draft.retire.goalIds||[]}:null,costDrop=draft?.costDrop?.from?{from:draft.costDrop.from,categories:draft.costDrop.categories||[]}:null;
+        await saveRunwayPlan({retire,costDrop},()=>'Đã lưu kịch bản về hưu.');state.runwayDraft=null;renderHealthRunway(state.health);return;
+      }
+      const tier=runwayReportContext(state.health).tier,months=action==='remove'?null:$('#runwayTargetMonths')?.value;
+      if(action==='save'&&!(Number(months)>0))return toast('Nhập số tháng của mốc (lớn hơn 0).',true);
+      await saveRunwayPlan({months,tier},plan=>plan.target?`Đã đặt mốc ${goalMonthsText(plan.target.months)}.`:'Đã bỏ mốc dài hạn.');
+      state.runwayEditing=false;renderHealthRunway(state.health);
     }catch(error){toast(error.message,true)}
+  }
+  // Ô nhập của thẻ Kịch bản về hưu: đổi bản nháp rồi vẽ lại (chưa lưu cho tới khi bấm "Lưu kịch bản").
+  function handleRunwayInput(target){
+    const draft=state.runwayDraft;if(!draft||!state.health)return false;
+    const retire=()=>(draft.retire=draft.retire||{month:'',realRate:0,goalIds:[]}),drop=()=>(draft.costDrop=draft.costDrop||{from:monthPlus(state.health.asOf,264),categories:[]});
+    if(target.dataset.runwayInput==='retire'){if(target.value)retire().month=target.value;else if(draft.retire)draft.retire.month=''}
+    else if(target.dataset.runwayInput==='drop'){if(target.value)drop().from=target.value;else draft.costDrop=null}
+    else if(target.dataset.runwayRate!==undefined)retire().realRate=Number(target.dataset.runwayRate)||0;
+    else if(target.dataset.runwayGoal!==undefined){const ids=new Set(retire().goalIds),id=Number(target.dataset.runwayGoal);if(target.checked)ids.add(id);else ids.delete(id);draft.retire.goalIds=[...ids]}
+    else if(target.dataset.runwayCat!==undefined){const names=new Set(drop().categories),name=target.dataset.runwayCat;if(target.checked)names.add(name);else names.delete(name);draft.costDrop.categories=[...names]}
+    else return false;
+    draft.dirty=true;renderHealthRunway(state.health);return true;
   }
   // ----- Chia sẻ mục tiêu: chọn người dùng (user Firefly có hồ sơ trong app) được cùng sửa và gắn tài khoản của họ -----
   async function openGoalShare(id){
@@ -2176,8 +2297,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#openAddGoal').addEventListener('click',()=>openGoalModal());
   $('#closeGoalModal').addEventListener('click',closeGoalModal);$('#cancelGoalModal').addEventListener('click',closeGoalModal);
   $('#saveGoal').addEventListener('click',saveGoal);
-  document.addEventListener('click',event=>{const button=event.target.closest('[data-runway-action]');if(button)handleRunwayAction(button.dataset.runwayAction)});
-  document.addEventListener('change',event=>{if(event.target.id==='runwayTier'&&state.health){state.runwayTier=event.target.value;renderHealthRunway(state.health)}});
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-runway-action]');if(button)return handleRunwayAction(button.dataset.runwayAction);
+    const rate=event.target.closest('[data-runway-rate]');if(rate)handleRunwayInput(rate);
+  });
+  document.addEventListener('change',event=>{
+    if(event.target.id==='runwayTier'&&state.health){state.runwayTier=event.target.value;renderHealthRunway(state.health);return}
+    if(event.target.matches?.('[data-runway-input],[data-runway-goal],[data-runway-cat]'))handleRunwayInput(event.target);
+  });
   $('#goalKind').addEventListener('change',()=>{if(!state.goalModal)return;state.goalModal.kind=$('#goalKind').value;state.goalModal.links=[];state.goalModal.debtNow=null;goalSyncKind()});
   $('#goalPresets').addEventListener('click',event=>{const button=event.target.closest('[data-goal-preset]');if(button)applyGoalPreset(button.dataset.goalPreset)});
   $('#goalColors').addEventListener('click',event=>{const button=event.target.closest('[data-goal-color]');if(!button||!state.goalModal)return;state.goalModal.color=button.dataset.goalColor;goalSyncPickers()});

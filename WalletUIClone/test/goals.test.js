@@ -729,3 +729,36 @@ test('góp tự động: ngày 29–31 chạy được, tháng ngắn rơi vào 
   assert.equal(goals.cleanContribution({mode:'auto',profileId:'p',sourceId:'1',targetId:'2',amount:3e6,day:31}).day,31);
   assert.throws(()=>goals.cleanContribution({mode:'auto',profileId:'p',sourceId:'1',targetId:'2',amount:3e6,day:32}),error=>error.status===400);
 });
+
+test('kế hoạch số tháng sống được: đọc bản lưu cũ, cập nhật từng phần, kiểm dữ liệu',()=>{
+  assert.deepEqual(goals.normalizeRunwayPlan({months:480,tier:'tier3',fromGoal:13}),{target:{months:480,tier:'tier3'},costDrop:null,retire:null});
+  assert.deepEqual(goals.normalizeRunwayPlan(null),{target:null,costDrop:null,retire:null});
+  const old={months:480,tier:'tier3'};
+  const plan=goals.cleanRunwayPlan({retire:{month:'2035-03',realRate:0.02,goalIds:['28',28,'x']},costDrop:{from:'2048-11',categories:['Con cái',' Hiếu hỉ ','Con cái','']}},old);
+  assert.deepEqual(plan,{target:{months:480,tier:'tier3'},costDrop:{from:'2048-11',categories:['Con cái','Hiếu hỉ']},retire:{month:'2035-03',realRate:0.02,goalIds:[28]}});
+  assert.deepEqual(goals.cleanRunwayPlan({months:300,tier:'tier2'},plan).target,{months:300,tier:'tier2'});
+  assert.equal(goals.cleanRunwayPlan({months:null},plan).target,null);
+  assert.equal(goals.cleanRunwayPlan({retire:null},plan).retire,null);
+  for(const bad of [{retire:{month:'2035-13'}},{retire:{month:'2035-03',realRate:0.03}},{costDrop:{from:'2048'}}])assert.throws(()=>goals.cleanRunwayPlan(bad,old),error=>error.status===400);
+});
+test('chi dần số dư: mốc giảm chi phí, nghỉ làm sau (startAt), lãi thực; số cần có khớp với đường số dư',()=>{
+  const cost=50_000_000,steps=[{at:24,cost:30_000_000}];
+  // Mốc giảm chi phí: 24 tháng × 50 tr rồi 30 tr/tháng
+  const stepped=goals.drawdown({assets:24*cost+30*30_000_000,livingCost:cost,costSteps:steps,horizon:600});
+  near(stepped.emptyAt,54,1e-9);
+  near(goals.runwayWithPensions({assets:24*cost+30*30_000_000,livingCost:cost,costSteps:steps}).months,54,1e-9);
+  const plan=goals.runwayWithPensions({assets:0,livingCost:cost,costSteps:steps,pensions:[{monthly:10_000_000,startIn:36}],targetMonths:48});
+  assert.equal(plan.needed,24*cost+12*30_000_000+12*20_000_000);assert.equal(plan.neededWithout,24*cost+24*30_000_000);
+  // Nghỉ sau 12 tháng: số dư giữ nguyên 12 tháng rồi mới chi
+  const later=goals.drawdown({assets:10*cost,livingCost:cost,startAt:12,horizon:120});
+  near(later.emptyAt,22,1e-9);assert.equal(goals.balanceAt(later.points,12),10*cost);
+  // Lãi thực: lâu hơn không lãi; số cần có (drawdownNeeded) vừa đủ tới endAt
+  for(const realRate of [0,0.04]){
+    const need=goals.drawdownNeeded({livingCost:cost,pensions:[{monthly:20_000_000,startIn:200}],costSteps:steps,startAt:12,endAt:300,realRate});
+    const run=goals.drawdown({assets:need*1.000001,livingCost:cost,pensions:[{monthly:20_000_000,startIn:200}],costSteps:steps,startAt:12,realRate,horizon:300});
+    assert.equal(run.emptyAt,null);
+    const short=goals.drawdown({assets:need*0.999,livingCost:cost,pensions:[{monthly:20_000_000,startIn:200}],costSteps:steps,startAt:12,realRate,horizon:300});
+    assert.ok(short.emptyAt!==null&&short.emptyAt>290,`thiếu một chút thì hết tiền sát cuối: ${short.emptyAt}`);
+  }
+  assert.ok(goals.drawdown({assets:100*cost,livingCost:cost,realRate:0.04,horizon:600}).emptyAt>goals.drawdown({assets:100*cost,livingCost:cost,horizon:600}).emptyAt);
+});
