@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "savingsRateTarget": 20,
+  "savingsRateTarget": 50,
   "emergencyMonths": {
     "min": 3,
     "target": 6
@@ -34,7 +34,8 @@
     ],
     "fixed": [
       "xe oto",
-      "bảo hiểm"
+      "bảo hiểm",
+      "Nhà HV3"
     ],
     "earmarked": [
       "quỹ ăn chơi sonic"

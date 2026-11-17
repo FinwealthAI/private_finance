@@ -3043,3 +3043,11 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .runway-tools-head h3 { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:17px; color:var(--text-h, #111827); }
 .runway-tools-head h3 svg { width:18px; height:18px; }
 .runway-tools-head p { margin:0; font-size:13px; color:var(--text-muted, #6b7280); }
+
+/* Kịch bản về hưu: chi phí phát sinh khi nghỉ làm, góp đều tới lúc nghỉ */
+.runway-rise-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; align-items:flex-start; }
+.runway-rise-row { display:grid; grid-template-columns:minmax(0,1fr) 150px auto; gap:8px; width:100%; align-items:center; }
+.runway-rise-row input { min-width:0; width:100%; padding:8px 10px; border:1px solid var(--border, #e5e7eb); border-radius:8px; font:inherit; background:var(--card, #ffffff); color:inherit; }
+.runway-toggle { display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:13px; cursor:pointer; }
+.runway-toggle input { margin-top:2px; flex-shrink:0; }
+@media (max-width:860px){ .runway-rise-row { grid-template-columns:minmax(0,1fr) 120px auto; } }
