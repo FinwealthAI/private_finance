@@ -32,6 +32,7 @@ const goalsLib=require('./goals');
 const auth=require('./auth');
 const mailer=require('./mailer');
 const mailSink=require('./mailsink');
+const totp=require('./totp');
 const advisorLib=require('./advisor');
 const advisorFiles=require('./advisor-files');
 const advisorActions=require('./advisor-actions');
@@ -1321,6 +1322,46 @@ async function handleAuth(req,res,url,session){
     loginLimiters.address.reset(address);loginLimiters.email.reset(email);
     return json(res,200,{data:result});
   }
+  // Đăng nhập bằng mã Authenticator: chỉ qua máy này / mạng nội bộ / Tailscale; sai thì cùng một câu (không lộ email nào đã bật).
+  if(req.method==='POST'&&url.pathname==='/api/auth/login-code'){
+    const address=req.socket.remoteAddress||'unknown';
+    if(!totp.isLocalNetwork(address,req.headers))throw Object.assign(new Error('Đăng nhập bằng mã chỉ dùng được qua Tailscale hoặc mạng nội bộ. Hãy dùng mật khẩu.'),{status:403});
+    const input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase(),code=String(input.code||'').replace(/\s/g,'');
+    if(!email||email.length>200||!/^\d{6}$/.test(code))throw badRequest('Nhập email và mã 6 số trong ứng dụng Authenticator.');
+    const wait=Math.max(codeLimiters.address.wait(address),codeLimiters.everyone.wait('*'),codeLimiters.email.wait(email));
+    if(wait){res.setHeader('Retry-After',String(wait));throw Object.assign(new Error(`Nhập sai quá nhiều lần. Thử lại sau ${Math.ceil(wait/60)} phút.`),{status:429})}
+    const entry=totpLogins()[email],step=entry?totp.verify(entry.secret,code,{lastStep:entry.lastStep??null}):null;
+    if(step===null){codeLimiters.address.fail(address);codeLimiters.everyone.fail('*');codeLimiters.email.fail(email);console.error(`Đăng nhập bằng mã sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mã không đúng (hoặc email này chưa bật đăng nhập bằng mã).'),{status:401})}
+    saveTotpLogin(email,{...entry,lastStep:step,lastUsedAt:new Date().toISOString()});
+    const result=await startLoginSession(res,email,address,'mã Authenticator');
+    codeLimiters.address.reset(address);codeLimiters.email.reset(email);
+    return json(res,200,{data:result});
+  }
+  // Cài đặt đăng nhập bằng mã (cho chính email đang đăng nhập).
+  if(url.pathname.startsWith('/api/auth/totp')){
+    if(!session)throw Object.assign(new Error('Cần đăng nhập.'),{status:401});
+    const email=session.email,entry=totpLogins()[email],localNetwork=totp.isLocalNetwork(req.socket.remoteAddress,req.headers);
+    if(req.method==='GET'&&url.pathname==='/api/auth/totp')return json(res,200,{data:{email,enabled:Boolean(entry),enabledAt:entry?.enabledAt||null,lastUsedAt:entry?.lastUsedAt||null,localNetwork}});
+    if(req.method==='POST'&&url.pathname==='/api/auth/totp/setup'){
+      const secret=totp.generateSecret();store.saveSetting('totp_pending',{...totpPending(),[email]:{secret,at:Date.now()}});
+      return json(res,200,{data:{secret:totp.formatSecret(secret),uri:totp.otpauthUri({secret,account:email})}});
+    }
+    if(req.method==='POST'&&url.pathname==='/api/auth/totp/confirm'){
+      const pending=totpPending()[email];if(!pending)throw badRequest('Khóa cài đặt đã hết hạn (15 phút). Bấm "Bật" để tạo khóa mới.');
+      const step=totp.verify(pending.secret,(await readJsonBody(req)).code);
+      if(step===null)throw badRequest('Mã không đúng. Kiểm tra giờ trên điện thoại và nhập mã đang hiện trong ứng dụng.');
+      saveTotpLogin(email,{secret:pending.secret,enabledAt:new Date().toISOString(),lastStep:step});
+      const rest=totpPending();delete rest[email];store.saveSetting('totp_pending',rest);
+      console.log(`Bật đăng nhập bằng mã Authenticator: ${email}`);
+      return json(res,200,{data:{enabled:true}});
+    }
+    if(req.method==='POST'&&url.pathname==='/api/auth/totp/disable'){
+      if(!entry)return json(res,200,{data:{enabled:false}});
+      if(totp.verify(entry.secret,(await readJsonBody(req)).code)===null)throw badRequest('Mã không đúng: cần mã hiện tại trong ứng dụng để tắt.');
+      saveTotpLogin(email,null);console.log(`Tắt đăng nhập bằng mã Authenticator: ${email}`);
+      return json(res,200,{data:{enabled:false}});
+    }
+  }
   // Quên mật khẩu: Firefly không có API đổi mật khẩu nên dùng luồng "quên mật khẩu" của chính Firefly. Firefly gửi thư đặt lại vào hộp thư nội bộ
   // (mailsink.js) → handleFireflyMail gửi email tiếng Việt qua SMTP thật, link về trang đặt lại của app ví. Luôn trả cùng một câu (không lộ email
   // nào có tài khoản); chỉ email đang sở hữu hồ sơ trong app mới được chuyển cho Firefly.
@@ -1336,18 +1377,22 @@ async function handleAuth(req,res,url,session){
       try{await auth.requestFireflyReset(fireflyUrl,email,{hostHeader:fireflyHostHeader});console.log(`[mail] Yêu cầu đặt lại mật khẩu: ${email} từ ${address}`)}
       catch(error){console.error(`[mail] Firefly không nhận yêu cầu đặt lại cho ${email}: ${error.message} ${error.detail||''}`)}
     }else console.log(`[mail] Yêu cầu đặt lại cho email không có hồ sơ trong app: ${email} từ ${address}`);
-    return json(res,200,{data:{message:'Nếu email này có tài khoản, bạn sẽ nhận được email hướng dẫn trong vài phút. Link dùng được 60 phút.'}});
+    return json(res,200,{data:{message:'Nếu email này có tài khoản, bạn sẽ nhận được email hướng dẫn trong vài phút. Link dùng được 15 phút.'}});
   }
   // Đặt mật khẩu mới bằng mã trong link: Firefly kiểm mã và tự băm mật khẩu. Xong thì đăng xuất mọi phiên cũ của email này rồi đăng nhập luôn.
   if(req.method==='POST'&&url.pathname==='/api/auth/reset'){
     const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req);
     const email=String(input.email||'').trim().toLowerCase(),token=String(input.token||''),password=String(input.password||'');
     if(!email||!/^[A-Za-z0-9]{20,128}$/.test(token))throw badRequest('Link đặt lại không hợp lệ. Hãy yêu cầu link mới.');
+    // Firefly giữ mã 60 phút; app ví chỉ nhận link trong 15 phút kể từ lúc gửi email (và chỉ link do chính app ví gửi).
+    const issued=resetLinks()[auth.hash(token)];
+    if(!issued||Date.now()-issued>RESET_LINK_MS)throw badRequest('Link đặt lại đã quá 15 phút hoặc đã dùng rồi. Hãy yêu cầu link mới.');
     if(password.length<16||password.length>500)throw badRequest('Mật khẩu phải có ít nhất 16 ký tự.');
     const wait=forgotLimiters.reset.wait(address);
     if(wait){res.setHeader('Retry-After',String(wait));throw Object.assign(new Error(`Thử sai nhiều lần. Thử lại sau ${Math.ceil(wait/60)} phút.`),{status:429})}
     const result=await auth.resetFireflyPassword(fireflyUrl,{email,token,password},{hostHeader:fireflyHostHeader});
     if(!result.ok){forgotLimiters.reset.fail(address);throw Object.assign(new Error(result.errors.join(' ')),{status:400})}
+    forgetResetLink(token);
     const closed=store.deleteAuthSessionsOf(email);
     console.log(`[mail] Đã đặt lại mật khẩu Firefly: ${email} từ ${address} (đăng xuất ${closed} phiên cũ)`);
     const started=await startLoginSession(res,email,address,'đặt lại mật khẩu').catch(error=>{if(error.status===403)return null;throw error});
@@ -2495,6 +2540,19 @@ function serve(req, res, pathname) {
 // WALLET_PUBLIC_URL: địa chỉ app ví mở được từ mọi thiết bị (Tailscale) để dựng link; FIREFLY_HOST_HEADER: host trong APP_URL của Firefly.
 const smtp=mailer.smtpConfig(),mailSinkPort=Number(process.env.MAIL_SINK_PORT)||0,walletPublicUrl=String(process.env.WALLET_PUBLIC_URL||'').replace(/\/$/,''),fireflyHostHeader=process.env.FIREFLY_HOST_HEADER||'localhost';
 const forgotLimiters={address:auth.createFailureLimiter({max:5,windowMs:60*60_000}),email:auth.createFailureLimiter({max:3,windowMs:60*60_000}),reset:auth.createFailureLimiter({max:10,windowMs:15*60_000})};
+// Link đặt lại do app ví gửi: lưu băm của mã + lúc gửi (app_settings 'reset_links'), quá 15 phút hoặc đã dùng thì từ chối.
+const RESET_LINK_MS=15*60_000;
+const resetLinks=()=>{const all=store.setting('reset_links')||{},now=Date.now();return Object.fromEntries(Object.entries(all).filter(([,at])=>now-at<=RESET_LINK_MS))};
+const rememberResetLink=token=>store.saveSetting('reset_links',{...resetLinks(),[auth.hash(token)]:Date.now()});
+const forgetResetLink=token=>{const all=resetLinks();delete all[auth.hash(token)];store.saveSetting('reset_links',all)};
+// ----- Đăng nhập bằng mã Authenticator (TOTP, totp.js) -----
+// Bật trong Cài đặt › Đăng nhập (đang đăng nhập; quét/nhập khóa rồi xác nhận một mã). Đăng nhập bằng email + mã 6 số CHỈ khi yêu cầu đến từ máy này,
+// mạng nội bộ hoặc Tailscale và không qua proxy (totp.isLocalNetwork); từ nơi khác vẫn phải dùng mật khẩu. app_settings 'totp_logins' =
+// {email: {secret, enabledAt, lastStep}} (lastStep chặn dùng lại một mã), 'totp_pending' = {email: {secret, at}} (khóa chờ xác nhận, 15 phút).
+const totpLogins=()=>store.setting('totp_logins')||{};
+const saveTotpLogin=(email,value)=>{const all=totpLogins();if(value)all[email]=value;else delete all[email];store.saveSetting('totp_logins',all)};
+const totpPending=()=>{const all=store.setting('totp_pending')||{},now=Date.now();return Object.fromEntries(Object.entries(all).filter(([,item])=>now-item.at<=15*60_000))};
+const codeLimiters={address:auth.createFailureLimiter({max:5,windowMs:15*60_000}),email:auth.createFailureLimiter({max:5,windowMs:15*60_000}),everyone:auth.createFailureLimiter({max:30,windowMs:15*60_000})};
 const escapeHtml=text=>String(text).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 // Thư Firefly gửi vào hộp thư nội bộ: thư đặt lại mật khẩu → email tiếng Việt kèm link trang đặt lại của app ví; thư khác bỏ (chỉ ghi tiêu đề).
 async function handleFireflyMail(message){
@@ -2502,8 +2560,9 @@ async function handleFireflyMail(message){
   if(!token){console.log(`[mail-sink] Bỏ thư Firefly "${subject}" gửi ${message.to.join(', ')}`);return}
   for(const email of message.to){
     const link=`${walletPublicUrl}/#reset=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
-    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 60 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
-    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>60 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Finwealth</p></div>`;
+    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 15 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
+    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>15 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Finwealth</p></div>`;
+    rememberResetLink(token);
     await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Finwealth',text,html});
     console.log(`[mail] Đã gửi link đặt lại mật khẩu tới ${email}`);
   }

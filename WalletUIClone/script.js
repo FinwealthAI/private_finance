@@ -2573,8 +2573,41 @@ document.addEventListener('DOMContentLoaded', () => {
     {key:'budgets',label:'Ngân sách nhóm',icon:'wallet-cards',load:()=>loadBudgetSettings(),render:()=>renderBudgetSettings()},
     {key:'groups',label:'Nhóm hồ sơ',icon:'users',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderGroupSettings()},
     {key:'roles',label:'Vai trò hồ sơ',icon:'user-cog',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderProfileRoles()},
+    {key:'security',label:'Đăng nhập',icon:'shield-check',load:async()=>{state.totp=(await api('/auth/totp')).data;state.totpSetup=null},render:()=>renderTotpSettings()},
     {key:'inflation',label:'Lạm phát',icon:'trending-up',load:async()=>{state.inflationSettings=(await api('/settings/inflation')).data;state.inflationDraft=state.inflationSettings.steps.map(step=>({...step}))},render:()=>renderInflationSettings()}
   ];
+  // ----- Mục "Đăng nhập": bật đăng nhập bằng mã ứng dụng Authenticator (TOTP) cho chính tài khoản đang dùng -----
+  // Mã chỉ dùng được khi truy cập qua máy này, mạng nội bộ hoặc Tailscale; nơi khác vẫn cần mật khẩu (máy chủ kiểm, totp.isLocalNetwork).
+  function renderTotpSettings(){
+    const data=state.totp;if(!data)return '';
+    const head=`<div class="settings-card-head"><h2>Đăng nhập bằng mã Authenticator</h2><p>Thay vì mật khẩu, nhập email và mã 6 số trong ứng dụng Authenticator trên điện thoại (Google Authenticator, Microsoft Authenticator, 1Password…). Chỉ dùng được khi truy cập qua Tailscale hoặc mạng nội bộ; nơi khác vẫn cần mật khẩu. Mỗi mã chỉ dùng một lần.</p></div>`;
+    const net=data.localNetwork?'':'<p class="settings-note neg">Bạn đang truy cập không qua Tailscale hay mạng nội bộ: vẫn bật được, nhưng ở đây phải đăng nhập bằng mật khẩu.</p>';
+    if(data.enabled)return `<div class="settings-card">${head}<p class="settings-note pos"><b>Đang bật</b> cho ${esc(data.email)} từ ${formatDay(data.enabledAt.slice(0,10))}${data.lastUsedAt?` · lần đăng nhập bằng mã gần nhất ${formatDay(data.lastUsedAt.slice(0,10))}`:''}.</p>${net}
+      <div class="form-row"><label for="totpDisableCode">Tắt: nhập mã hiện tại trong ứng dụng</label><div class="totp-row"><input type="text" class="form-input totp-code" id="totpDisableCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button type="button" class="btn-cancel" data-totp-action="disable">Tắt đăng nhập bằng mã</button></div></div></div>`;
+    const setup=state.totpSetup;
+    if(!setup)return `<div class="settings-card">${head}${net}<button type="button" class="btn-save" data-totp-action="setup"><i data-lucide="smartphone"></i> Bật đăng nhập bằng mã</button></div>`;
+    return `<div class="settings-card">${head}${net}
+      <ol class="totp-steps">
+        <li><b>Thêm tài khoản vào ứng dụng Authenticator.</b> Trên điện thoại đang mở trang này: bấm <a href="${esc(setup.uri)}">Mở bằng ứng dụng Authenticator</a>. Hoặc trong ứng dụng chọn <i>Thêm</i> › <i>Nhập khóa thiết lập</i>: tên tài khoản <b>${esc(data.email)}</b>, loại <i>Theo thời gian</i>, khóa:
+          <div class="totp-secret" role="textbox" aria-readonly="true" aria-label="Khóa thiết lập (bấm để chọn cả khóa)" title="Bấm để chọn cả khóa rồi sao chép" data-totp-select>${esc(setup.secret)}</div></li>
+        <li><b>Nhập mã 6 số</b> ứng dụng vừa hiện để xác nhận:
+          <div class="totp-row"><input type="text" class="form-input totp-code" id="totpConfirmCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button type="button" class="btn-save" data-totp-action="confirm">Xác nhận và bật</button><button type="button" class="btn-cancel" data-totp-action="cancel">Hủy</button></div></li>
+      </ol><p class="settings-note">Khóa này chỉ hiện một lần và hết hạn sau 15 phút nếu chưa xác nhận. Đừng chụp gửi cho ai.</p></div>`;
+  }
+  $('#settingsContent').addEventListener('click',async event=>{
+    // Khóa hiện dạng chữ tự xuống dòng (vừa màn hình điện thoại): bấm là chọn cả khóa để sao chép.
+    const field=event.target.closest('[data-totp-select]');if(field){window.getSelection().selectAllChildren(field);return}
+    const button=event.target.closest('[data-totp-action]');if(!button)return;
+    const action=button.dataset.totpAction;button.disabled=true;
+    try{
+      if(action==='setup')state.totpSetup=(await api('/auth/totp/setup',{method:'POST',body:'{}'})).data;
+      else if(action==='cancel')state.totpSetup=null;
+      else if(action==='confirm'){await api('/auth/totp/confirm',{method:'POST',body:JSON.stringify({code:$('#totpConfirmCode').value})});state.totpSetup=null;toast('Đã bật đăng nhập bằng mã Authenticator.')}
+      else if(action==='disable'){await api('/auth/totp/disable',{method:'POST',body:JSON.stringify({code:$('#totpDisableCode').value})});toast('Đã tắt đăng nhập bằng mã.')}
+      if(action!=='setup'&&action!=='cancel')state.totp=(await api('/auth/totp')).data;
+      $('#settingsContent').innerHTML=renderTotpSettings();lucide.createIcons();
+    }catch(error){toast(error.message,true);button.disabled=false}
+  });
   // ----- Mục "Lạm phát": các mốc %/năm dùng chung cho mọi mục tiêu bật "Tính lạm phát" (mục tiêu không tự đặt mức riêng, nên mọi mục tiêu cùng một giả định) -----
   function inflationPreviewHtml(draft){
     let steps;try{steps=GOALS.cleanInflationSteps(draft.filter(step=>step.from!==''||step.rate!==''))}catch(error){return `<p class="settings-note neg">${esc(error.message)}</p>`}
