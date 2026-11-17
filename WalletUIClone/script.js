@@ -4014,7 +4014,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Giao diện chỉ gửi chữ lên /api/advisor/chat; việc đọc dữ liệu và phân quyền do server làm bằng phiên đăng nhập của người dùng.
   // Cuộc trò chuyện đang mở giữ trong sessionStorage của tab (theo tài khoản + hồ sơ đang xem) để tải lại trang không mất; xóa khi đăng xuất.
   // Bản lưu lâu dài nằm trên server theo tài khoản (nút Lịch sử): chỉ câu hỏi + câu trả lời cuối, mở lại được ở mọi thiết bị, xóa được từng cuộc hoặc toàn bộ.
-  const ADVISOR_SUGGESTIONS=['Tình hình tài chính của mình hiện giờ ra sao?','Tháng này mình chi tiêu có đang quá tay không?','Quỹ khẩn cấp của mình đủ mấy tháng?','Nên ưu tiên trả nợ hay tiết kiệm trước?','30 ngày tới có khoản nào đến hạn, tiền có đủ không?','Bảo hiểm của mình có hợp lý không?'];
+  const ADVISOR_SUGGESTIONS=['Tình hình tài chính của mình hiện giờ ra sao?','Tháng này mình chi tiêu có đang quá tay không?','Quỹ khẩn cấp của mình đủ mấy tháng?','Nên ưu tiên trả nợ hay tiết kiệm trước?','Các mục tiêu có kịp hạn không, tháng này cần góp bao nhiêu?','30 ngày tới có khoản nào đến hạn, tiền có đủ không?','Bảo hiểm của mình có hợp lý không?'];
   const advisor={status:null,thread:[],busy:false,controller:null,titles:{},files:[],pendingFile:null,conversationId:null,history:[]};
   const advisorKey=()=>`advisor:${state.session?.email||''}:${state.currentProfileId||''}`;
   const advisorSave=()=>{try{sessionStorage.setItem(advisorKey(),JSON.stringify({thread:advisor.thread.slice(-20),files:advisor.files,conversationId:advisor.conversationId}))}catch{}};
@@ -4129,7 +4129,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#advisorFiles').addEventListener('click',async event=>{const button=event.target.closest('[data-advisor-file-remove]');if(!button)return;const id=button.dataset.advisorFileRemove;advisor.files=advisor.files.filter(file=>file.id!==id);advisorSave();renderAdvisorFiles();try{await api(`/advisor/attachments/${id}`,{method:'DELETE'})}catch{}});
 
   // --- Đề xuất ghi sổ: agent chỉ lập đề xuất, người dùng tick chọn rồi bấm "Ghi vào sổ" ---
-  const PROPOSAL_KIND={transactions:'Ghi giao dịch',card_statement:'Cập nhật thẻ tín dụng',insurance_value:'Sao kê bảo hiểm',insurance_claim:'Hồ sơ bồi thường'};
+  const PROPOSAL_KIND={transactions:'Ghi giao dịch',goal_entry:'Góp vào mục tiêu',card_statement:'Cập nhật thẻ tín dụng',insurance_value:'Sao kê bảo hiểm',insurance_claim:'Hồ sơ bồi thường'};
   const LEVEL_LABEL={danger:'GẤP',warn:'CHÚ Ý',info:'Lưu ý',ok:'Khớp'};
   function advisorProposalNode(proposal,message){
     const node=document.createElement('div');node.className='advisor-proposal';node.dataset.proposalId=proposal.id;

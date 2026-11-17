@@ -124,3 +124,16 @@ test('audit_account_statement: sao kê kết thúc hôm qua → không gọi kho
   // Chỉ khoản ngày 17 nằm sau kỳ: 10.500.000 − 2.000
   assert.equal(result.balance.ledgerAtEnd,10_498_000);
 });
+
+test('cố vấn: công cụ của mọi chuyên gia đều tồn tại; mục tiêu và sao kê nằm đúng chuyên gia, có nhãn và hướng dẫn',()=>{
+  const advisor=require('../advisor'),names=new Set(tools.TOOLS.map(tool=>tool.name));
+  for(const [key,def] of Object.entries(advisor.SPECIALISTS))for(const name of [...def.tools,...(def.prefetch||[])])assert.ok(names.has(name),`${key}: ${name}`);
+  const {planning,bookkeeping}=advisor.SPECIALISTS;
+  for(const name of ['get_goals','get_goal','get_goal_plan'])assert.ok(planning.tools.includes(name),name);
+  for(const name of ['get_goals','propose_goal_entry','audit_account_statement'])assert.ok(bookkeeping.tools.includes(name),name);
+  assert.ok(!planning.tools.some(name=>name.startsWith('propose_')),'chỉ chuyên gia ghi chép lập đề xuất');
+  assert.match(bookkeeping.when,/mục tiêu/);assert.match(bookkeeping.when,/ngân hàng/);
+  assert.match(bookkeeping.skills,/audit_account_statement/);assert.match(bookkeeping.skills,/propose_goal_entry/);
+  assert.match(planning.playbook,/get_goal_plan/);
+  for(const name of ['get_goal','get_goal_plan','audit_account_statement','propose_goal_entry'])assert.ok(advisor.TOOL_LABELS[name],`nhãn ${name}`);
+});

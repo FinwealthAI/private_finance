@@ -85,6 +85,8 @@ const PROMPTS=[
     text:args=>`Gọi get_upcoming (30 ngày)${args.scope?` cho "${args.scope}"`:''} và liệt kê theo ngày các khoản phải trả/được nhận, đánh dấu khoản quá hạn. So tổng phải chi với tiền mặt/ngân hàng hiện có và cảnh báo nếu không đủ.`},
   {name:'kiem_tra_the_tin_dung',title:'Kiểm tra thẻ tín dụng',description:'Dư nợ, hạn thanh toán, hạn mức sử dụng và điểm thưởng.',arguments:[SCOPE_ARG],
     text:args=>`Gọi get_credit_cards${args.scope?` cho "${args.scope}"`:''} và báo cáo từng thẻ: dư nợ, tỷ lệ dùng hạn mức, sao kê gần nhất và hạn thanh toán (nói rõ còn hạn hay quá hạn), điểm thưởng sắp hết hạn. Nếu có nhiều thẻ, so sánh tỷ lệ hoàn tiền hiệu dụng giữa các thẻ (rewardComparison).`},
+  {name:'muc_tieu',title:'Theo dõi mục tiêu',description:'Tiến độ các mục tiêu, có kịp hạn không, tháng này cần góp bao nhiêu.',arguments:[SCOPE_ARG],
+    text:args=>`Gọi get_goals và get_goal_plan${args.scope?` cho "${args.scope}"`:''}: báo từng mục tiêu (tiến độ %, tình trạng so với kế hoạch, dự kiến ngày đạt), tháng này cần góp bao nhiêu và đã góp được bao nhiêu, tổng góp so với khả năng tiết kiệm. Mục tiêu chậm tiến độ hoặc có cảnh báo thì gọi get_goal để giải thích nguyên nhân (tài khoản gắn, góp tự động lỗi, sổ tiết kiệm đáo hạn sau hạn, lạm phát).`},
   {name:'quy_khan_cap_va_no',title:'Quỹ khẩn cấp và nợ',description:'Đánh giá an toàn tài chính: quỹ khẩn cấp, tỷ lệ trả nợ.',arguments:[SCOPE_ARG],
     text:args=>`Đánh giá an toàn tài chính${args.scope?` của "${args.scope}"`:''} bằng get_financial_overview và get_debts: quỹ khẩn cấp so với mức tối thiểu/mục tiêu, tỷ lệ trả nợ trên thu nhập, khoản nợ nên ưu tiên trả. Nếu cần ước tính thời gian trả nợ hay tiết kiệm đạt mục tiêu, dùng calculate.`}
 ];
@@ -92,6 +94,8 @@ const WRITE_PROMPTS=[
   {name:'ghi_giao_dich',title:'Ghi giao dịch vào sổ',description:'Lập đề xuất ghi giao dịch từ mô tả của bạn; chỉ ghi sau khi bạn đồng ý.',arguments:[{name:'noi_dung',description:'Mô tả các khoản cần ghi (ngày, số tiền, nội dung, tài khoản).',required:true},SCOPE_ARG],
     text:args=>`Hãy ghi các giao dịch sau vào sổ${args.scope?` của "${args.scope}"`:''}: ${args.noi_dung||'(chưa nêu)'}\nQuy trình: gọi get_accounts và get_categories để chọn đúng tài khoản/hạng mục, lập đề xuất bằng propose_transactions, trình bày từng khoản (và khoản nghi trùng) cho tôi duyệt. Chỉ gọi confirm_proposal sau khi tôi đồng ý rõ ràng.`}
 ];
+WRITE_PROMPTS.push({name:'nhap_sao_ke',title:'Nhập sao kê vào sổ',description:'Đối chiếu sao kê (ngân hàng, ví, thẻ tín dụng, bảo hiểm) bạn đính kèm với sổ rồi lập đề xuất ghi phần còn thiếu.',arguments:[{name:'tai_khoan',description:'Tài khoản hoặc thẻ trong sổ ứng với sao kê (vd. VPB, VIB Tin dung).',required:false},SCOPE_ARG],
+  text:args=>`Tôi đính kèm sao kê${args.tai_khoan?` của ${args.tai_khoan}`:''}${args.scope?` (hồ sơ "${args.scope}")`:''}. Đọc toàn bộ các dòng và số dư đầu/cuối kỳ. Tài khoản ngân hàng/ví: gọi audit_account_statement; thẻ tín dụng: audit_card_statement; sao kê bảo hiểm: propose_insurance_value. Báo dòng còn thiếu, dòng chỉ có trong sổ, số dư lệch. Sau đó lập đề xuất ghi các dòng còn thiếu (propose_transactions / propose_card_statement), chọn hạng mục bằng get_categories, trình bày từng khoản cho tôi duyệt. Chỉ gọi confirm_proposal khi tôi đồng ý rõ ràng.`});
 const promptsFor=grant=>[...PROMPTS,...(grant.canWrite?WRITE_PROMPTS:[])];
 const promptList=grant=>promptsFor(grant).map(({text,...prompt})=>prompt);
 function promptGet(grant,name,args){
