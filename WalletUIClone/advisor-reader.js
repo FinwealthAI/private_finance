@@ -7,11 +7,15 @@ const http=require('http');
 
 const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
 // Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
-const READ_PATHS=new Set(['/api/profiles','/api/health','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/budgets','/api/group-budget','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills']);
+const READ_PATHS=new Set(['/api/profiles','/api/health','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/budgets','/api/group-budget','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/plan']);
+// Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu).
+const READ_PATTERNS=[/^\/api\/goals\/\d+$/];
 // POST chỉ-đọc: gửi nội dung dài (sao kê, hồ sơ) để app đối chiếu/kiểm tra mà KHÔNG ghi gì (dùng được trong công cụ của agent).
 const READ_POST_ROUTES=[/^\/api\/cards\/\d+\/audit$/,/^\/api\/insurance\/contracts\/\d+\/values\/preview$/,/^\/api\/insurance\/claims\/preview$/];
 // Đường GHI: chỉ chạy khi người dùng bấm xác nhận một đề xuất (advisor-actions.executeProposal). Công cụ của agent KHÔNG có hàm write.
-const WRITE_ROUTES=[/^\/api\/transactions$/,/^\/api\/cards\/\d+\/(statement|points|entry)$/,/^\/api\/insurance\/contracts\/\d+\/values$/,/^\/api\/insurance\/claims$/];
+const WRITE_ROUTES=[/^\/api\/goals\/\d+\/entries$/,/^\/api\/transactions$/,/^\/api\/cards\/\d+\/(statement|points|entry)$/,/^\/api\/insurance\/contracts\/\d+\/values$/,/^\/api\/insurance\/claims$/];
+// Ghi được cả khi đang xem NHÓM: khoản góp tay vào mục tiêu của nhóm. Máy chủ vẫn tự kiểm quyền (chỉ chủ tài khoản sửa mục tiêu của nhóm).
+const GROUP_WRITE_ROUTES=[/^\/api\/goals\/\d+\/entries$/];
 const MAX_BYTES=8*1024*1024;
 
 class ReaderError extends Error{
@@ -87,7 +91,7 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   }
 
   async function get(path,params={},scope){
-    if(!READ_PATHS.has(path))throw new ReaderError('Đường dẫn dữ liệu không được phép.',403,'path_not_allowed');
+    if(!READ_PATHS.has(path)&&!READ_PATTERNS.some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn dữ liệu không được phép.',403,'path_not_allowed');
     const scopeId=path==='/api/profiles'?startProfile:await resolveScope(scope);
     const query=new URLSearchParams(Object.entries(params).filter(([,value])=>value!==undefined&&value!==null&&value!=='').map(([key,value])=>[key,String(value)])).toString();
     const target=query?`${path}?${query}`:path,key=`${scopeId}|${target}`;
@@ -107,7 +111,8 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   async function write(path,body,scope){
     if(!WRITE_ROUTES.some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn ghi không được phép.',403,'path_not_allowed');
     const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);
-    if(!found||found.readOnly||found.kind==='group')throw new ReaderError('Hồ sơ đang chọn chỉ để xem (nhóm tổng hợp hoặc hồ sơ của thành viên khác). Hãy chọn hồ sơ của chính bạn để ghi.',403,'read_only_scope');
+    const groupOk=found?.kind==='group'&&GROUP_WRITE_ROUTES.some(pattern=>pattern.test(path));
+    if(!found||(!groupOk&&(found.readOnly||found.kind==='group')))throw new ReaderError('Hồ sơ đang chọn chỉ để xem (nhóm tổng hợp hoặc hồ sơ của thành viên khác). Hãy chọn hồ sơ của chính bạn để ghi.',403,'read_only_scope');
     return request(path,id,{method:'POST',body});
   }
   async function scopeName(scope){const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);return found?.name||id}

@@ -188,6 +188,101 @@ async function proposeInsuranceClaim({reader,input,email}){
   return {proposal,text:`Đã lập đề xuất ghi hồ sơ bồi thường. Kiểm tra: ${checks.map(item=>`[${item.level}] ${item.text}`).join(' | ')||'không có phát hiện'}. Hạn mức sau hồ sơ: ${remaining.join('; ')||'(không có quyền lợi có hạn mức)'}. Chưa ghi: người dùng phải bấm "Ghi vào sổ".`};
 }
 
+// ---- Mục tiêu: góp tay / rút (ghi vào sổ góp của mục tiêu, không tạo giao dịch Firefly) ----
+const SAVING_GOAL_KINDS=new Set(['save','lend']);
+async function findGoal(reader,scopeId,ref){
+  const data=await reader.get('/api/goals',{},scopeId),list=data.goals||[],textRef=String(ref??'').trim();
+  if(!textRef)throw bad('Thiếu mục tiêu (id hoặc tên).');
+  const byId=list.find(goal=>String(goal.id)===textRef.replace(/^#/,''));if(byId)return {goal:byId,data};
+  const exact=list.filter(goal=>plain(goal.name)===plain(textRef)),part=exact.length?exact:list.filter(goal=>plain(goal.name).includes(plain(textRef)));
+  if(part.length!==1)throw bad(part.length?`"${textRef}" khớp nhiều mục tiêu: ${part.slice(0,8).map(goal=>`#${goal.id} ${goal.name}`).join(' | ')}. Dùng id.`:`Không thấy mục tiêu "${textRef}" trong phạm vi này. Xem danh sách bằng get_goals.`);
+  return {goal:part[0],data};
+}
+async function proposeGoalEntry({reader,today,input,email}){
+  const requested=await reader.resolveScope(input.scope),all=(await reader.scopes()).list;
+  const {goal,data}=await findGoal(reader,requested,input.goal);
+  // Mục tiêu của thành viên/nhóm con hiện trong nhóm đang xem: ghi vào đúng phạm vi chứa nó.
+  const scopeId=goal.owner&&!goal.owner.shared?goal.owner.id:requested,scope=all.find(item=>item.id===scopeId);
+  if(goal.access==='shared'||goal.owner?.shared)throw new ReaderError(`Mục tiêu “${goal.name}” do người khác tạo và chia sẻ với bạn: chỉ người tạo ghi được khoản góp tay.`,403,'read_only_scope');
+  if(!scope||(scope.readOnly&&scope.kind!=='group'))throw new ReaderError(`Mục tiêu “${goal.name}” thuộc "${scope?.name||scopeId}", bạn chỉ được xem phần đó nên không ghi được.`,403,'read_only_scope');
+  if(!SAVING_GOAL_KINDS.has(goal.kind))throw bad(`Mục tiêu “${goal.name}” tự tính tiến độ (trả nợ / tài sản ròng / số tháng sống), không ghi khoản góp tay.`);
+  if(['done','archived'].includes(goal.status))throw bad(`Mục tiêu “${goal.name}” đã ${goal.status==='done'?'hoàn thành':'lưu trữ'}: mở lại trong tab Mục tiêu trước khi ghi thêm.`);
+  const amount=Math.round(Number(input.amount));
+  if(!Number.isFinite(amount)||amount===0||Math.abs(amount)>1e13)throw bad('Số tiền phải khác 0 (số dương = góp, số âm = rút).');
+  const date=input.date||today;if(!isDay(date)||date>today)throw bad('Ngày góp không hợp lệ (YYYY-MM-DD, không ở tương lai).');
+  const detail=await reader.get(`/api/goals/${goal.id}`,{},requested),manual=(detail.entries||[]).reduce((total,entry)=>total+(Number(entry.amount)||0),0);
+  if(amount<0&&manual+amount<0)throw bad(`Chỉ rút được tối đa phần đã góp tay (${money(manual)}).`);
+  const members=scope.kind==='group'?((goal.owner?(await reader.get('/api/goals',{},scopeId)).meta:data.meta)?.members||[]):[];
+  let contributor='';
+  if(input.contributor){
+    if(!members.length)throw bad('Chỉ mục tiêu của nhóm mới ghi người góp.');
+    const hit=resolveByName(members.map(member=>({id:member.id,name:member.label})),input.contributor,'Người góp');contributor=hit.id;
+  }
+  const label=contributor?members.find(member=>member.id===contributor)?.label:'';
+  const view=goal.view||{},warnings=[];
+  if(goal.contribution?.mode==='auto')warnings.push(`Mục tiêu đang góp tự động ${money(goal.contribution.amount)} ngày ${goal.contribution.day} hằng tháng (giao dịch chuyển khoản thật); khoản góp tay này là ghi thêm, đừng ghi trùng khoản tự động.`);
+  if((goal.links||[]).some(link=>link.mode==='all'&&!link.missing))warnings.push('Mục tiêu có tài khoản gắn (toàn bộ số dư): tiền chuyển vào các tài khoản đó đã tự tính vào tiến độ. Chỉ ghi góp tay cho tiền để ngoài các tài khoản gắn, tránh tính hai lần.');
+  const items=[{label:`${amount>0?'Góp':'Rút'} ${money(Math.abs(amount))} ${amount>0?'vào':'khỏi'} mục tiêu “${clip(goal.name,60)}”`,detail:`Ngày ${date}${label?` · người góp ${label}`:''}${input.note?` · ${clip(input.note,120)}`:''} · hiện có ${money(view.current)}/${money(view.goalAmount)}`,amount,checked:true,flags:[],action:{path:`/api/goals/${goal.id}/entries`,body:{amount,date,note:clip(input.note,200),contributor}}}];
+  const proposal={email,kind:'goal_entry',title:`${amount>0?'Góp':'Rút'} mục tiêu ${clip(goal.name,50)}`,scopeId,scopeName:scope.name,items,warnings,findings:[]};
+  return {proposal,text:`Đã lập đề xuất ${amount>0?'góp':'rút'} ${money(Math.abs(amount))} cho mục tiêu #${goal.id} “${goal.name}” (${scope.name}); đã góp tay trước đó ${money(manual)}.${warnings.length?` Lưu ý: ${warnings.join(' ')}`:''} Chưa ghi: người dùng phải đồng ý.`};
+}
+
+// ---- Đối chiếu sao kê tài khoản ngân hàng / ví với sổ (chỉ đọc) ----
+// lines: các dòng trên sao kê (số dương = tiền vào, số âm = tiền ra). Ghép với giao dịch trong sổ của đúng tài khoản theo số tiền và ngày lệch ≤ tolerance_days.
+// Số dư cuối kỳ của sổ = số dư hiện tại − (tiền vào − tiền ra) sau ngày cuối kỳ, nên so được với số dư cuối kỳ trên sao kê dù sao kê đã cũ.
+const MAX_STATEMENT_LINES=400;
+async function auditAccountStatement({reader,today,input}){
+  const scopeId=await reader.resolveScope(input.scope);
+  const [assets,liabilities]=await Promise.all([reader.get('/api/accounts',{},scopeId),reader.get('/api/accounts',{type:'liabilities'},scopeId)]);
+  const account=resolveByName([...assets,...liabilities],input.account,'Tài khoản');
+  if(!account)throw bad('Thiếu tài khoản (tên hoặc id, xem get_accounts).');
+  const lines=(input.lines||[]).map((line,index)=>{
+    const amount=Math.round(Number(line.amount)),date=String(line.date||'');
+    if(!isDay(date))throw bad(`Dòng ${index+1}: ngày không hợp lệ (YYYY-MM-DD).`);
+    if(!Number.isFinite(amount)||amount===0)throw bad(`Dòng ${index+1}: số tiền phải khác 0 (dương = vào, âm = ra).`);
+    return {index:index+1,date,amount,description:clip(line.description,160)};
+  });
+  if(lines.length>MAX_STATEMENT_LINES)throw bad(`Tối đa ${MAX_STATEMENT_LINES} dòng mỗi lần; chia sao kê theo tháng.`);
+  const dates=lines.map(line=>line.date).sort(),start=input.start||dates[0],end=input.end||dates.at(-1);
+  if(!start||!end)throw bad('Cần start/end hoặc ít nhất một dòng sao kê.');
+  if(start>end)throw bad('Ngày bắt đầu phải trước ngày kết thúc.');
+  if(end>today)throw bad('Ngày cuối kỳ ở tương lai.');
+  if((Date.parse(end)-Date.parse(start))/86400000>370)throw bad('Mỗi lần đối chiếu tối đa khoảng 12 tháng.');
+  const tolerance=Number.isInteger(input.tolerance_days)?input.tolerance_days:3;
+  const ids=new Set([String(account.id),...(account.parts||[]).map(part=>String(part.id))]);
+  const signed=row=>ids.has(String(row.destinationId))?Number(row.amount):ids.has(String(row.sourceId))?-Number(row.amount):0;
+  const [inRange,after]=await Promise.all([
+    reader.get('/api/transactions',{start:addDays(start,-tolerance),end:addDays(end,tolerance)<today?addDays(end,tolerance):today,accountId:account.id},scopeId),
+    end<today?reader.get('/api/transactions',{start:addDays(end,1),end:today,accountId:account.id},scopeId):Promise.resolve([])
+  ]);
+  const ledger=inRange.map(row=>({id:row.journalId||row.id,date:day(row.date),amount:Math.round(signed(row)),description:clip(row.description,120),category:row.category||''})).filter(row=>row.amount!==0);
+  const used=new Set(),matched=[],missing=[];
+  for(const line of [...lines].sort((a,b)=>a.date.localeCompare(b.date))){
+    let best=null;
+    for(const [i,row] of ledger.entries()){
+      if(used.has(i)||row.amount!==line.amount)continue;
+      const gap=Math.abs(Date.parse(row.date)-Date.parse(line.date))/86400000;
+      if(gap<=tolerance&&(!best||gap<best.gap))best={i,gap};
+    }
+    if(best){used.add(best.i);matched.push({line:line.index,ledgerId:ledger[best.i].id,dayGap:best.gap})}
+    else missing.push({...line,suggestedUiType:line.amount>0?'income':'expense'});
+  }
+  const onlyInLedger=ledger.filter((row,i)=>!used.has(i)&&row.date>=start&&row.date<=end);
+  const sum=list=>list.reduce((total,item)=>total+item.amount,0);
+  const netAfter=sum(after.map(row=>({amount:Math.round(signed(row))})));
+  const ledgerEnd=Math.round(Number(account.balance)||0)-netAfter;
+  const balance={ledgerAtEnd:ledgerEnd,statementEnd:Number.isFinite(Number(input.endBalance))?Math.round(Number(input.endBalance)):null};
+  if(balance.statementEnd!==null)balance.difference=balance.statementEnd-ledgerEnd;
+  if(Number.isFinite(Number(input.openingBalance)))balance.statementCheck=Math.round(Number(input.openingBalance))+sum(lines)-(balance.statementEnd??Math.round(Number(input.openingBalance))+sum(lines));
+  const findings=[];
+  if(missing.length)findings.push({level:'warn',text:`${missing.length} dòng trên sao kê chưa có trong sổ (tổng ${money(sum(missing))}).`});
+  if(onlyInLedger.length)findings.push({level:'info',text:`${onlyInLedger.length} giao dịch trong sổ không thấy trên sao kê (tổng ${money(sum(onlyInLedger))}): có thể ghi nhầm tài khoản/ngày, hoặc sao kê thiếu trang.`});
+  if(balance.difference)findings.push({level:'warn',text:`Số dư cuối kỳ trên sao kê ${money(balance.statementEnd)} khác sổ ${money(ledgerEnd)} (lệch ${money(balance.difference)}).`});
+  if(balance.statementCheck)findings.push({level:'warn',text:`Sao kê không cân: số dư đầu kỳ + các dòng ≠ số dư cuối kỳ (lệch ${money(balance.statementCheck)}). Có thể đọc thiếu dòng.`});
+  if(!findings.length)findings.push({level:'ok',text:'Sao kê khớp sổ.'});
+  return {account:{id:account.id,name:account.name},start,end,toleranceDays:tolerance,statementLines:lines.length,matched:matched.length,missingInLedger:missing.slice(0,120),onlyInLedger:onlyInLedger.slice(0,120),totals:{statementNet:sum(lines),ledgerNetInRange:sum(ledger.filter(row=>row.date>=start&&row.date<=end))},balance,findings};
+}
+
 // ---- Thực thi khi người dùng xác nhận ----
 // Ghi lần lượt từng mục đã chọn; dừng ở lỗi đầu tiên (các mục đã ghi vẫn nằm trong sổ, kết quả cho biết mục nào đã ghi) để không để sổ ở trạng thái khó hiểu.
 async function executeProposal(proposal,include,writer){
@@ -202,4 +297,4 @@ async function executeProposal(proposal,include,writer){
   return {done,failed,skipped:wanted.filter(index=>!done.some(item=>item.index===index)&&index!==failed?.index)};
 }
 
-module.exports={createProposalStore,publicView,proposeTransactions,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,MAX_ITEMS,UI_TYPES};
+module.exports={createProposalStore,publicView,findGoal,proposeGoalEntry,auditAccountStatement,proposeTransactions,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,MAX_ITEMS,UI_TYPES};
