@@ -2588,7 +2588,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!setup)return `<div class="settings-card">${head}${net}<button type="button" class="btn-save" data-totp-action="setup"><i data-lucide="smartphone"></i> Bật đăng nhập bằng mã</button></div>`;
     return `<div class="settings-card">${head}${net}
       <ol class="totp-steps">
-        <li><b>Thêm tài khoản vào ứng dụng Authenticator.</b> Trên điện thoại đang mở trang này: bấm <a href="${esc(setup.uri)}">Mở bằng ứng dụng Authenticator</a>. Hoặc trong ứng dụng chọn <i>Thêm</i> › <i>Nhập khóa thiết lập</i>: tên tài khoản <b>${esc(data.email)}</b>, loại <i>Theo thời gian</i>, khóa:
+        <li><b>Quét mã QR bằng ứng dụng Authenticator</b> (trong ứng dụng chọn <i>Thêm</i> › <i>Quét mã QR</i>):
+          <div class="totp-qr">${setup.qrSvg||''}</div>
+          Đang mở trang này ngay trên điện thoại thì bấm <a href="${esc(setup.uri)}">Mở bằng ứng dụng Authenticator</a>. Không quét được thì chọn <i>Nhập khóa thiết lập</i>: tên tài khoản <b>${esc(data.email)}</b>, loại <i>Theo thời gian</i>, khóa:
           <div class="totp-secret" role="textbox" aria-readonly="true" aria-label="Khóa thiết lập (bấm để chọn cả khóa)" title="Bấm để chọn cả khóa rồi sao chép" data-totp-select>${esc(setup.secret)}</div></li>
         <li><b>Nhập mã 6 số</b> ứng dụng vừa hiện để xác nhận:
           <div class="totp-row"><input type="text" class="form-input totp-code" id="totpConfirmCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button type="button" class="btn-save" data-totp-action="confirm">Xác nhận và bật</button><button type="button" class="btn-cancel" data-totp-action="cancel">Hủy</button></div></li>

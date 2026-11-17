@@ -33,6 +33,7 @@ const auth=require('./auth');
 const mailer=require('./mailer');
 const mailSink=require('./mailsink');
 const totp=require('./totp');
+const qrcode=require('./qrcode');
 const advisorLib=require('./advisor');
 const advisorFiles=require('./advisor-files');
 const advisorActions=require('./advisor-actions');
@@ -1344,7 +1345,8 @@ async function handleAuth(req,res,url,session){
     if(req.method==='GET'&&url.pathname==='/api/auth/totp')return json(res,200,{data:{email,enabled:Boolean(entry),enabledAt:entry?.enabledAt||null,lastUsedAt:entry?.lastUsedAt||null,localNetwork}});
     if(req.method==='POST'&&url.pathname==='/api/auth/totp/setup'){
       const secret=totp.generateSecret();store.saveSetting('totp_pending',{...totpPending(),[email]:{secret,at:Date.now()}});
-      return json(res,200,{data:{secret:totp.formatSecret(secret),uri:totp.otpauthUri({secret,account:email})}});
+      const uri=totp.otpauthUri({secret,account:email});
+      return json(res,200,{data:{secret:totp.formatSecret(secret),uri,qrSvg:qrcode.toSvg(uri,{label:'Mã QR thêm tài khoản vào ứng dụng Authenticator'})}});
     }
     if(req.method==='POST'&&url.pathname==='/api/auth/totp/confirm'){
       const pending=totpPending()[email];if(!pending)throw badRequest('Khóa cài đặt đã hết hạn (15 phút). Bấm "Bật" để tạo khóa mới.');
