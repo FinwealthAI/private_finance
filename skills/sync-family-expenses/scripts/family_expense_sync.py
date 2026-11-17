@@ -701,7 +701,7 @@ def build_parser():
     )
     result.add_argument("--profiles", default=DEFAULT_PROFILES)
     result.add_argument("--taxonomy", default=DEFAULT_TAXONOMY)
-    result.add_argument("--base-url", default="http://127.0.0.1")
+    result.add_argument("--base-url", default=os.environ.get("FIREFLY_BASE_URL", "http://127.0.0.1"))
     result.add_argument("--source-profile-id", default="primary")
     result.add_argument("--target-profile-name", default="Tài khoản Gia đình")
     result.add_argument("--target-account", default="cash boss")

@@ -16,7 +16,7 @@ Mục tiêu của người dùng: **giám sát công ty bảo hiểm có thực 
 
 ## Công cụ
 
-`scripts/insurance_statements.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập).
+`scripts/insurance_statements.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập). Khi dữ liệu chạy trên máy chủ (finwealth-server), đặt `FINWEALTH_DOCKER_HOST=ssh://bot@100.106.119.10` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker). Lệnh `ledger` gọi Firefly ở `--base-url`, mặc định lấy `FIREFLY_BASE_URL` (máy chủ: `http://100.106.119.10:8083`).
 
 ```bash
 python3 scripts/insurance_statements.py contracts                       # hợp đồng + tham số dùng để đối chiếu

@@ -8,11 +8,15 @@ Không bao giờ in token Firefly.
 import argparse
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 import urllib.request
 
 CONTAINER = "wallet_ui"
+# FINWEALTH_DOCKER_HOST (vd ssh://bot@100.106.119.10) cho docker exec chạy trên máy chủ đang giữ dữ liệu
+# mà không đổi DOCKER_HOST của cả shell; bỏ trống là docker trên máy này.
+DOCKER_ENV = {**os.environ, "DOCKER_HOST": os.environ["FINWEALTH_DOCKER_HOST"]} if os.environ.get("FINWEALTH_DOCKER_HOST") else None
 DEFAULT_PROFILES = "/home/tinphan/workspace/private_finance/firefly-iii/import/profiles.json"
 LEVEL_TEXT = {"danger": "GẤP", "warn": "CHÚ Ý", "info": "LƯU Ý", "ok": "KHỚP"}
 
@@ -51,7 +55,7 @@ def run_node(command, **payload):
     request = json.dumps({"command": command, **payload}, ensure_ascii=False)
     result = subprocess.run(
         ["docker", "exec", "-i", "-e", f"PAYLOAD={request}", CONTAINER, "node", "-"],
-        input=NODE_RUNNER, capture_output=True, text=True,
+        input=NODE_RUNNER, capture_output=True, text=True, env=DOCKER_ENV,
     )
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip().splitlines()[-1] if (result.stderr or result.stdout).strip() else "docker exec thất bại")
@@ -159,7 +163,7 @@ def main():
     ledger = sub.add_parser("ledger", help="Đối chiếu phí đã đóng trên sao kê với giao dịch Firefly đã gán")
     ledger.add_argument("--contract")
     ledger.add_argument("--profiles", default=DEFAULT_PROFILES)
-    ledger.add_argument("--base-url", default="http://127.0.0.1")
+    ledger.add_argument("--base-url", default=os.environ.get("FIREFLY_BASE_URL", "http://127.0.0.1"))
     ledger.add_argument("--tolerance-days", type=int, default=10)
     args = parser.parse_args()
 

@@ -21,7 +21,7 @@ Dữ liệu chỉ nằm trong app (SQLite của `wallet_ui`), **không đụng F
 
 ## Công cụ
 
-`scripts/insurance_claims.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập). Mặc định chỉ xét hợp đồng `health` (`--kind` để đổi).
+`scripts/insurance_claims.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập). Khi dữ liệu chạy trên máy chủ (finwealth-server), đặt `FINWEALTH_DOCKER_HOST=ssh://bot@100.106.119.10` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker). Mặc định chỉ xét hợp đồng `health` (`--kind` để đổi).
 
 ```bash
 python3 scripts/insurance_claims.py contracts                          # hợp đồng, số hiệu quyền lợi (#id), loại hạn mức

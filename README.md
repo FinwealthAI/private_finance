@@ -14,3 +14,5 @@ Các file bí mật và dữ liệu thật **không** nằm trong git (xem `.git
 - `import/token.txt`: token Firefly mặc định; `import/profiles.json`: danh sách hồ sơ, token và nhóm; thư mục `import/db/` chứa cơ sở dữ liệu SQLite của Finwealth.
 
 Sau đó `cd firefly-iii && docker compose up -d --build`. Ứng dụng nghe ở `127.0.0.1:8081` và địa chỉ Tailscale của máy, không mở ra mạng LAN.
+
+Bản chính hiện chạy trên finwealth-server (Tailscale `100.106.119.10`: wallet-ui `:8081`, MCP `:8082`, Firefly `:8083`). Từ máy khác, script Python đọc `FIREFLY_BASE_URL=http://100.106.119.10:8083`, còn script của skill gọi `docker exec wallet_ui` thì đặt `FINWEALTH_DOCKER_HOST=ssh://bot@100.106.119.10`.

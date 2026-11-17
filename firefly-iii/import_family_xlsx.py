@@ -584,7 +584,7 @@ def main():
     parser.add_argument("--profiles", required=True)
     parser.add_argument("--profile-name", default="Tài khoản Gia đình")
     parser.add_argument("--state", required=True)
-    parser.add_argument("--base-url", default="http://127.0.0.1")
+    parser.add_argument("--base-url", default=os.environ.get("FIREFLY_BASE_URL", "http://127.0.0.1"))
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
