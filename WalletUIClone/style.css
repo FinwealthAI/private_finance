@@ -3033,6 +3033,8 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 /* Cài đặt › Đăng nhập bằng mã Authenticator */
 .totp-steps { margin:8px 0 10px; padding-left:20px; display:flex; flex-direction:column; gap:14px; line-height:1.6; }
 .totp-secret { display:block; max-width:460px; margin-top:6px; padding:9px 12px; border:1px solid var(--border, #e5e7eb); border-radius:8px; background:var(--card, #ffffff); color:var(--text-h, #111827); font-size:15px; word-break:break-all; user-select:all; cursor:text; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:1px; }
+.category-excluded ul { margin:6px 0 0; padding-left:18px; }
+.category-excluded li { margin:2px 0; }
 .totp-qr { width:200px; max-width:70vw; margin:8px 0 10px; padding:8px; background:#ffffff; border:1px solid var(--border, #e5e7eb); border-radius:10px; }
 .totp-qr svg { display:block; width:100%; height:auto; }
 .totp-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; }

@@ -505,7 +505,10 @@ function persistHealth(profileId,result,today){
   result.runway.series=series.map(point=>{
     const row=stored.get(point.date);
     if(!row||row.tier1===null)return {...point,source:point.date===today?'recorded':'reconstructed'};
-    return {date:point.date,source:row.source,living:row.living_cost,liquid:row.cash,savings:row.savings,gold:row.gold,forex:row.forex,investments:row.investments,others:row.others,tier1:row.tier1,tier2:row.tier2,tier3:row.tier3,tier1Months:row.tier1_months,tier2Months:row.tier2_months,tier3Months:row.tier3_months};
+    // Số dư/giá tài sản lấy từ bản chụp (không dựng lại được); chi phí sinh hoạt tính lại từ giao dịch theo phân nhóm HIỆN TẠI (Cài đặt › Phân nhóm),
+    // để đổi phân nhóm thì cả các tháng trước của "Diễn biến theo tháng" cũng đổi theo, cùng cách chia với số hôm nay.
+    const living=Number(point.living)||0,months=value=>living>0&&value!==null&&value!==undefined?Number(value)/living:null;
+    return {date:point.date,source:row.source,living,liquid:row.cash,savings:row.savings,gold:row.gold,forex:row.forex,investments:row.investments,others:row.others,tier1:row.tier1,tier2:row.tier2,tier3:row.tier3,tier1Months:months(row.tier1),tier2Months:months(row.tier2),tier3Months:months(row.tier3)};
   });
   return result;
 }
@@ -599,6 +602,16 @@ async function runBillsForAllProfiles(){
   for(const profile of profiles)await requestContext.run({profileId:profile.id,token:profile.token},()=>runDueBills()).catch(error=>console.error(`Không chạy hóa đơn định kỳ được (${profile.name}): ${error.message}`));
 }
 // Mỗi ngày tự chụp chỉ số cho mọi hồ sơ, kể cả khi không ai mở trang, để có điểm cuối tháng ghi nhận thật.
+// Hạng mục KHÔNG phải chi phí — không phân nhóm, không vào chi tiêu/chi phí sinh hoạt/ngân sách ở bất kỳ báo cáo nào:
+// chuyển vốn / nội bộ (capitalCategories), vay / nợ (debtCategories), khoản thu (tiền góp quỹ, được cho/tặng; và hạng mục chỉ dùng cho thu).
+const NON_EXPENSE_LABELS={capital:'Chuyển vốn / nội bộ',debt:'Vay / nợ',income:'Khoản thu'};
+function nonExpenseReason(name){
+  const key=invest.norm(name),has=list=>(list||[]).some(item=>invest.norm(item)===key);
+  if(has(healthConfig.capitalCategories))return 'capital';
+  if(has(healthConfig.debtCategories))return 'debt';
+  if(has([healthConfig.sponsorCategory,healthConfig.giftCategory].filter(Boolean)))return 'income';
+  return null;
+}
 async function categoryGroupOverview(){
   const today=todayLocal(),month=today.slice(0,7),window=healthConfig.windowMonths||6,from=`${shiftMonth(month,-window)}-01`,to=monthEnd(shiftMonth(month,-1)),yearStart=`${shiftMonth(month,-12)}-01`;
   const debtCategories=new Set([...(healthConfig.debtCategories||[]),...(healthConfig.capitalCategories||[])].map(invest.norm)),savedByName=store.globalCategoryGroups(),saved=new Map([...savedByName].map(([name,group])=>[invest.norm(name),group]));
@@ -628,9 +641,18 @@ async function categoryGroupOverview(){
   })));
   for(const name of savedByName.keys())if(!rows.has(invest.norm(name)))rowOf(name);
   for(const key of rows.keys())incomeOnly.delete(key);
+  // Tách hạng mục không phải chi phí ra khỏi danh sách phân nhóm. Hạng mục mặc định là thu (Lương, Thưởng...) mà chưa từng bị chi thì cũng là khoản thu.
+  const incomeDefaults=new Set((healthConfig.categoryTypeDefaults?.income||[]).map(invest.norm)),excluded=new Map();
+  for(const [key,row] of [...rows]){
+    const used=Object.values(row.usage).some(entry=>entry.count>0||entry.amount>0);
+    const reason=nonExpenseReason(row.name)||(!used&&incomeDefaults.has(key)?'income':null);
+    if(reason){excluded.set(key,{name:row.name,reason});rows.delete(key)}
+  }
+  for(const [key,name] of incomeOnly)if(!excluded.has(key))excluded.set(key,{name,reason:nonExpenseReason(name)||'income'});
   const list=[...rows].map(([key,row])=>({name:row.name,usage:row.usage,total:Object.values(row.usage).reduce((sum,entry)=>sum+entry.amount,0),group:saved.get(key)||health.defaultCategoryGroup(row.name,healthConfig),custom:saved.has(key)}))
     .sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name,'vi'));
-  return {groups:health.CATEGORY_GROUPS,rows:list,profiles:profiles.map(item=>({id:item.id,name:item.name})),uncategorized,incomeOnly:[...incomeOnly.values()].sort((a,b)=>a.localeCompare(b,'vi')),window,from,to,errors};
+  const nonExpense=[...excluded.values()].map(item=>({...item,label:NON_EXPENSE_LABELS[item.reason]})).sort((a,b)=>a.reason.localeCompare(b.reason)||a.name.localeCompare(b.name,'vi'));
+  return {groups:health.CATEGORY_GROUPS,rows:list,profiles:profiles.map(item=>({id:item.id,name:item.name})),uncategorized,nonExpense,window,from,to,errors};
 }
 async function warmProfileCaches(){
   for(const profile of profiles)await requestContext.run({profileId:profile.id,token:profile.token},()=>Promise.all([getAccounts('asset'),getAccounts('liabilities'),getHealth(),getCards()])).catch(error=>console.error(`Không làm nóng đệm được (${profile.name}): ${error.message}`));
@@ -2174,6 +2196,7 @@ async function handleApi(req, res, url) {
     const input=await readJsonBody(req),category=String(input.category||'').trim().slice(0,255),group=input.group&&input.group!=='default'?String(input.group):null;
     if(!category)throw badRequest('Thiếu tên hạng mục.');
     if(group&&!health.CATEGORY_GROUPS.some(item=>item.key===group))throw badRequest('Nhóm hạng mục không hợp lệ.');
+    const reason=nonExpenseReason(category);if(reason)throw badRequest(`“${category}” không phải chi phí (${NON_EXPENSE_LABELS[reason].toLowerCase()}) nên không phân nhóm.`);
     store.setGlobalCategoryGroup(category,group);for(const profile of profiles)clearProfileCaches(profile.id);
     return json(res,200,{data:{category,group}});
   }
