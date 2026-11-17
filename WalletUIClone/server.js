@@ -227,7 +227,7 @@ const CATEGORY_TYPES_TTL=12*3600_000;
 function categoryTypes(){
   const key=profileKey(),entry=categoryTypeCaches.get(key)||{};categoryTypeCaches.set(key,entry);
   if(!entry.promise&&!(entry.expires>Date.now())){
-    entry.promise=allPages(`/categories?start=1970-01-01&end=${todayLocal()}`).then(items=>{entry.data=new Map(items.map(item=>{const attributes=item.attributes||{};return [String(item.id),[...(attributes.spent?.length?['expense']:[]),...(attributes.earned?.length?['income']:[])]]}));entry.expires=Date.now()+CATEGORY_TYPES_TTL;return entry.data}).finally(()=>{entry.promise=null});
+    entry.promise=allPages(`/categories?start=1970-01-03&end=${todayLocal()}`).then(items=>{entry.data=new Map(items.map(item=>{const attributes=item.attributes||{};return [String(item.id),[...(attributes.spent?.length?['expense']:[]),...(attributes.earned?.length?['income']:[])]]}));entry.expires=Date.now()+CATEGORY_TYPES_TTL;return entry.data}).finally(()=>{entry.promise=null});
   }
   if(entry.data){entry.promise?.catch(error=>console.error(`Không làm mới được loại hạng mục: ${error.message}`));return Promise.resolve(entry.data)}
   return entry.promise;
