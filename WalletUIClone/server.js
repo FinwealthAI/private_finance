@@ -30,6 +30,8 @@ const subaccount=require('./subaccount');
 const budgetLib=require('./budget');
 const goalsLib=require('./goals');
 const auth=require('./auth');
+const mailer=require('./mailer');
+const mailSink=require('./mailsink');
 const advisorLib=require('./advisor');
 const advisorFiles=require('./advisor-files');
 const advisorActions=require('./advisor-actions');
@@ -1315,17 +1317,54 @@ async function handleAuth(req,res,url,session){
     if(verdict.locked){failed();console.error(`Firefly đang khóa đăng nhập: ${email} từ ${address}`);throw Object.assign(new Error('Firefly đang tạm khóa đăng nhập cho email này. Thử lại sau khoảng 1 phút.'),{status:429})}
     if(!verdict.ok){failed();console.error(`Đăng nhập sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mật khẩu Firefly không đúng.'),{status:401})}
     // Mật khẩu đúng; chỉ cho vào nếu user Firefly này sở hữu token của ít nhất một hồ sơ (cũng là cách biết có phải chủ không).
-    const owners=await profileOwners();rememberOwners(owners);
-    const mine=owners.filter(item=>item.email===email);
-    if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Finwealth.'),{status:403});
+    const result=await startLoginSession(res,email,address,'mật khẩu');
     loginLimiters.address.reset(address);loginLimiters.email.reset(email);
-    const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
-    store.createAuthSession({tokenHash:auth.hash(token),email,owner,profileIds:owner?[]:mine.map(item=>item.id),expiresAt:new Date(Date.now()+auth.SESSION_MS).toISOString()});
-    console.log(`Đăng nhập: ${email} (${owner?'chủ':'chỉ hồ sơ riêng'}) từ ${address}`);
-    res.setHeader('Set-Cookie',auth.sessionCookie(token,auth.SESSION_MS/1000));
-    return json(res,200,{data:{email,owner}});
+    return json(res,200,{data:result});
+  }
+  // Quên mật khẩu: Firefly không có API đổi mật khẩu nên dùng luồng "quên mật khẩu" của chính Firefly. Firefly gửi thư đặt lại vào hộp thư nội bộ
+  // (mailsink.js) → handleFireflyMail gửi email tiếng Việt qua SMTP thật, link về trang đặt lại của app ví. Luôn trả cùng một câu (không lộ email
+  // nào có tài khoản); chỉ email đang sở hữu hồ sơ trong app mới được chuyển cho Firefly.
+  if(req.method==='POST'&&url.pathname==='/api/auth/forgot'){
+    const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase();
+    if(!email||email.length>200||!/^[^@\s]+@[^@\s]+$/.test(email))throw badRequest('Nhập email của tài khoản.');
+    if(!smtp||!mailSinkPort||!walletPublicUrl)throw Object.assign(new Error('App chưa cấu hình gửi email nên chưa đặt lại mật khẩu được.'),{status:503});
+    const wait=Math.max(forgotLimiters.address.wait(address),forgotLimiters.email.wait(email));
+    if(wait){res.setHeader('Retry-After',String(wait));throw Object.assign(new Error(`Đã yêu cầu nhiều lần. Thử lại sau ${Math.ceil(wait/60)} phút.`),{status:429})}
+    forgotLimiters.address.fail(address);forgotLimiters.email.fail(email);
+    const owners=await profileOwners().catch(()=>[]);
+    if(owners.some(item=>item.email===email)){
+      try{await auth.requestFireflyReset(fireflyUrl,email,{hostHeader:fireflyHostHeader});console.log(`[mail] Yêu cầu đặt lại mật khẩu: ${email} từ ${address}`)}
+      catch(error){console.error(`[mail] Firefly không nhận yêu cầu đặt lại cho ${email}: ${error.message} ${error.detail||''}`)}
+    }else console.log(`[mail] Yêu cầu đặt lại cho email không có hồ sơ trong app: ${email} từ ${address}`);
+    return json(res,200,{data:{message:'Nếu email này có tài khoản, bạn sẽ nhận được email hướng dẫn trong vài phút. Link dùng được 60 phút.'}});
+  }
+  // Đặt mật khẩu mới bằng mã trong link: Firefly kiểm mã và tự băm mật khẩu. Xong thì đăng xuất mọi phiên cũ của email này rồi đăng nhập luôn.
+  if(req.method==='POST'&&url.pathname==='/api/auth/reset'){
+    const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req);
+    const email=String(input.email||'').trim().toLowerCase(),token=String(input.token||''),password=String(input.password||'');
+    if(!email||!/^[A-Za-z0-9]{20,128}$/.test(token))throw badRequest('Link đặt lại không hợp lệ. Hãy yêu cầu link mới.');
+    if(password.length<16||password.length>500)throw badRequest('Mật khẩu phải có ít nhất 16 ký tự.');
+    const wait=forgotLimiters.reset.wait(address);
+    if(wait){res.setHeader('Retry-After',String(wait));throw Object.assign(new Error(`Thử sai nhiều lần. Thử lại sau ${Math.ceil(wait/60)} phút.`),{status:429})}
+    const result=await auth.resetFireflyPassword(fireflyUrl,{email,token,password},{hostHeader:fireflyHostHeader});
+    if(!result.ok){forgotLimiters.reset.fail(address);throw Object.assign(new Error(result.errors.join(' ')),{status:400})}
+    const closed=store.deleteAuthSessionsOf(email);
+    console.log(`[mail] Đã đặt lại mật khẩu Firefly: ${email} từ ${address} (đăng xuất ${closed} phiên cũ)`);
+    const started=await startLoginSession(res,email,address,'đặt lại mật khẩu').catch(error=>{if(error.status===403)return null;throw error});
+    return json(res,200,{data:{reset:true,loggedIn:Boolean(started)}});
   }
   throw Object.assign(new Error('Không tìm thấy.'),{status:404});
+}
+// Tạo phiên cho email đã xác thực (mật khẩu Firefly đúng, hoặc vừa đặt lại mật khẩu). Chỉ user Firefly giữ token của ít nhất một hồ sơ mới được vào.
+async function startLoginSession(res,email,address,how){
+  const owners=await profileOwners();rememberOwners(owners);
+  const mine=owners.filter(item=>item.email===email);
+  if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Finwealth.'),{status:403});
+  const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
+  store.createAuthSession({tokenHash:auth.hash(token),email,owner,profileIds:owner?[]:mine.map(item=>item.id),expiresAt:new Date(Date.now()+auth.SESSION_MS).toISOString()});
+  console.log(`Đăng nhập (${how}): ${email} (${owner?'chủ':'chỉ hồ sơ riêng'}) từ ${address}`);
+  res.setHeader('Set-Cookie',auth.sessionCookie(token,auth.SESSION_MS/1000));
+  return {email,owner};
 }
 // Chủ của từng hồ sơ là user Firefly đang giữ token đó.
 function profileOwners(){
@@ -2451,6 +2490,24 @@ function serve(req, res, pathname) {
   const gzip=acceptsGzip(req),body=gzip?entry.gzip:entry.raw;
   res.writeHead(200,{...headers,'Content-Length':body.length,...(gzip?{'Content-Encoding':'gzip'}:{})});res.end(req.method==='HEAD'?undefined:body);
 }
+// ----- Quên mật khẩu (xem /api/auth/forgot, /api/auth/reset, mailsink.js) -----
+// smtp: tài khoản gửi thư thật (SMTP_*); MAIL_SINK_PORT: cổng hộp thư nội bộ trong mạng docker (Firefly gửi tới, KHÔNG mở ra ngoài);
+// WALLET_PUBLIC_URL: địa chỉ app ví mở được từ mọi thiết bị (Tailscale) để dựng link; FIREFLY_HOST_HEADER: host trong APP_URL của Firefly.
+const smtp=mailer.smtpConfig(),mailSinkPort=Number(process.env.MAIL_SINK_PORT)||0,walletPublicUrl=String(process.env.WALLET_PUBLIC_URL||'').replace(/\/$/,''),fireflyHostHeader=process.env.FIREFLY_HOST_HEADER||'localhost';
+const forgotLimiters={address:auth.createFailureLimiter({max:5,windowMs:60*60_000}),email:auth.createFailureLimiter({max:3,windowMs:60*60_000}),reset:auth.createFailureLimiter({max:10,windowMs:15*60_000})};
+const escapeHtml=text=>String(text).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+// Thư Firefly gửi vào hộp thư nội bộ: thư đặt lại mật khẩu → email tiếng Việt kèm link trang đặt lại của app ví; thư khác bỏ (chỉ ghi tiêu đề).
+async function handleFireflyMail(message){
+  const subject=mailSink.headerOf(message.raw,'Subject'),token=mailSink.resetTokenOf(message.raw);
+  if(!token){console.log(`[mail-sink] Bỏ thư Firefly "${subject}" gửi ${message.to.join(', ')}`);return}
+  for(const email of message.to){
+    const link=`${walletPublicUrl}/#reset=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 60 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
+    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>60 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Finwealth</p></div>`;
+    await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Finwealth',text,html});
+    console.log(`[mail] Đã gửi link đặt lại mật khẩu tới ${email}`);
+  }
+}
 const loginLimiters={address:auth.createFailureLimiter({max:5,windowMs:15*60_000}),everyone:auth.createFailureLimiter({max:30,windowMs:15*60_000}),email:auth.createFailureLimiter({max:2,windowMs:65_000})};
 // Chưa đăng nhập: chỉ thấy trang đăng nhập; mọi thứ khác (API, mã giao diện) bị từ chối.
 function denyAnonymous(req,res,url){
@@ -2461,6 +2518,7 @@ function denyAnonymous(req,res,url){
 try{retireRunwayGoals()}catch(error){console.error(`Không chuyển được mục tiêu số tháng sống được sang báo cáo: ${error.message}`)}
 http.createServer((req,res)=>{const rejected=foreignRequestReason(req);if(rejected)return json(res,403,{message:rejected});const url=new URL(req.url,'http://localhost'),session=currentSession(req),profile=selectedProfile(req,session);requestContext.run({profileId:profile?.id||'none',token:profile?.group?null:(profile?.token||defaultToken),members:profile?.group?profile.members:null,session,memo:new Map()},async()=>{try{if(url.pathname.startsWith('/api/auth/'))await handleAuth(req,res,url,session);else if(!session)denyAnonymous(req,res,url);else if(url.pathname.startsWith('/api/advisor/'))await handleAdvisor(req,res,url,session);else if(url.pathname.startsWith('/api/'))await handleApi(req,res,url);else serve(req,res,url.pathname)}catch(error){console.error(error.message);json(res,error.status||500,{message:error instanceof SyntaxError?'JSON không hợp lệ.':error.message})}})}).listen(port,()=>{
   console.log(`Wallet UI listening on :${port}`);
+  if(mailSinkPort){mailSink.startMailSink({port:mailSinkPort,onMessage:handleFireflyMail});console.log(`Hộp thư nội bộ cho Firefly: cổng ${mailSinkPort}${smtp?'':' (CHƯA cấu hình SMTP: không gửi được email đặt lại)'}`)}
   purgeAdvisorHistory();setInterval(purgeAdvisorHistory,6*3600_000).unref();
   setTimeout(snapshotProfiles,30_000);setInterval(snapshotProfiles,3*3600_000);
   // Giữ sẵn đệm nặng (tài khoản, toàn bộ lịch sử giao dịch qua báo cáo sức khỏe, thẻ) để lần mở trang đầu tiên sau khi khởi động hoặc để máy rảnh không phải chờ Firefly đọc lại.

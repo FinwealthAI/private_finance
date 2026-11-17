@@ -30,6 +30,14 @@
         button:hover { background:var(--primary-dark); }
         button:disabled { opacity:.65; cursor:wait; }
         .hint { margin:16px 0 0; text-align:center; color:var(--text-muted); font-size:12px; }
+        .info { display:none; margin-top:14px; padding:9px 11px; border-radius:9px; background:#e7f5ee; color:#11683f; font-size:13px; }
+        .info.show { display:block; }
+        .link { display:inline; width:auto; margin:0; padding:0; border:0; background:none; color:var(--primary); font:600 13px Inter,sans-serif; cursor:pointer; }
+        .link:hover { background:none; color:var(--primary-dark); text-decoration:underline; }
+        .row-end { display:flex; justify-content:flex-end; margin-top:8px; }
+        .back { display:block; margin:14px auto 0; }
+        .field-hint { margin:6px 0 0; color:var(--text-muted); font-size:12px; }
+        [hidden] { display:none !important; }
     </style>
 </head>
 <body>
@@ -41,13 +49,76 @@
             <input id="email" name="username" type="email" autocomplete="username" required autofocus>
             <label for="password">Mật khẩu</label>
             <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <div class="row-end"><button type="button" class="link" id="showForgot">Quên mật khẩu?</button></div>
             <div class="error" id="error" role="alert"></div>
             <button type="submit" id="submit">Đăng nhập</button>
+            <p class="hint">Phiên đăng nhập giữ 30 ngày trên thiết bị này.</p>
         </form>
-        <p class="hint">Phiên đăng nhập giữ 30 ngày trên thiết bị này.</p>
+        <!-- Quên mật khẩu: gửi email chứa link đặt lại (mật khẩu là mật khẩu Firefly; Firefly tự kiểm mã và đổi mật khẩu). -->
+        <form id="forgotForm" hidden>
+            <p class="field-hint">Nhập email tài khoản. App gửi một link đặt mật khẩu mới (dùng được 60 phút).</p>
+            <label for="forgotEmail">Email</label>
+            <input id="forgotEmail" type="email" autocomplete="username" required>
+            <div class="error" id="forgotError" role="alert"></div>
+            <div class="info" id="forgotInfo" role="status"></div>
+            <button type="submit" id="forgotSubmit">Gửi link đặt lại</button>
+            <button type="button" class="link back" data-back>Quay lại đăng nhập</button>
+        </form>
+        <!-- Mở từ link trong email: #reset=<mã>&email=<email> -->
+        <form id="resetForm" hidden>
+            <p class="field-hint">Đặt mật khẩu mới cho <b id="resetEmail"></b>. Đây cũng là mật khẩu đăng nhập Firefly.</p>
+            <input type="email" id="resetUser" autocomplete="username" hidden>
+            <label for="newPassword">Mật khẩu mới</label>
+            <input id="newPassword" type="password" autocomplete="new-password" minlength="16" required>
+            <p class="field-hint">Ít nhất 16 ký tự, không trùng mật khẩu đã từng bị lộ trên mạng.</p>
+            <label for="newPassword2">Nhập lại mật khẩu mới</label>
+            <input id="newPassword2" type="password" autocomplete="new-password" minlength="16" required>
+            <div class="error" id="resetError" role="alert"></div>
+            <div class="info" id="resetInfo" role="status"></div>
+            <button type="submit" id="resetSubmit">Đặt mật khẩu mới</button>
+            <button type="button" class="link back" data-back>Quay lại đăng nhập</button>
+        </form>
     </main>
     <script>
-        const form = document.getElementById('loginForm'), errorBox = document.getElementById('error'), submit = document.getElementById('submit');
+        const $ = id => document.getElementById(id);
+        const form = $('loginForm'), errorBox = $('error'), submit = $('submit');
+        const sub = document.querySelector('.sub'), forms = { login: form, forgot: $('forgotForm'), reset: $('resetForm') };
+        const show = (name, subtitle) => { for (const [key, node] of Object.entries(forms)) node.hidden = key !== name; sub.textContent = subtitle; };
+        const post = async (path, body) => {
+            const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || `Lỗi HTTP ${response.status}`);
+            return data.data || {};
+        };
+        const say = (box, text) => { box.textContent = text; box.classList.toggle('show', Boolean(text)); };
+        $('showForgot').addEventListener('click', () => { $('forgotEmail').value = $('email').value; say($('forgotError'), ''); say($('forgotInfo'), ''); show('forgot', 'Đặt lại mật khẩu'); $('forgotEmail').focus(); });
+        document.querySelectorAll('[data-back]').forEach(button => button.addEventListener('click', () => { history.replaceState(null, '', location.pathname); show('login', 'Đăng nhập bằng tài khoản Firefly của bạn.'); }));
+        $('forgotForm').addEventListener('submit', async event => {
+            event.preventDefault(); say($('forgotError'), ''); say($('forgotInfo'), '');
+            const button = $('forgotSubmit'); button.disabled = true; button.textContent = 'Đang gửi...';
+            try { say($('forgotInfo'), (await post('/api/auth/forgot', { email: $('forgotEmail').value })).message || 'Đã gửi.'); }
+            catch (error) { say($('forgotError'), error.message); }
+            finally { button.disabled = false; button.textContent = 'Gửi link đặt lại'; }
+        });
+        const resetParams = new URLSearchParams(location.hash.slice(1));
+        if (resetParams.get('reset')) {
+            $('resetEmail').textContent = resetParams.get('email') || ''; $('resetUser').value = resetParams.get('email') || '';
+            show('reset', 'Đặt mật khẩu mới'); $('newPassword').focus();
+        }
+        $('resetForm').addEventListener('submit', async event => {
+            event.preventDefault(); say($('resetError'), ''); say($('resetInfo'), '');
+            const password = $('newPassword').value;
+            if (password.length < 16) return say($('resetError'), 'Mật khẩu phải có ít nhất 16 ký tự.');
+            if (password !== $('newPassword2').value) return say($('resetError'), 'Hai lần nhập mật khẩu không khớp.');
+            const button = $('resetSubmit'); button.disabled = true; button.textContent = 'Đang đặt lại...';
+            try {
+                const result = await post('/api/auth/reset', { email: resetParams.get('email'), token: resetParams.get('reset'), password });
+                history.replaceState(null, '', location.pathname);
+                if (result.loggedIn) { say($('resetInfo'), 'Đã đặt mật khẩu mới. Đang vào app...'); setTimeout(() => location.replace('/'), 700); return; }
+                say($('resetInfo'), 'Đã đặt mật khẩu mới. Hãy đăng nhập bằng mật khẩu mới.');
+                setTimeout(() => { $('email').value = resetParams.get('email') || ''; show('login', 'Đăng nhập bằng tài khoản Firefly của bạn.'); $('password').focus(); }, 1500);
+            } catch (error) { say($('resetError'), error.message); button.disabled = false; button.textContent = 'Đặt mật khẩu mới'; }
+        });
         form.addEventListener('submit', async event => {
             event.preventDefault();
             errorBox.classList.remove('show');

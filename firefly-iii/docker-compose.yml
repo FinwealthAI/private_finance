@@ -53,6 +53,10 @@ services:
     env_file:
       - path: ./import/anthropic.env
         required: false
+      # Tài khoản SMTP gửi email đặt lại mật khẩu (SMTP_HOST/PORT/USER/PASS/FROM, dùng chung ZeptoMail của Finwealth); gitignored, quyền 600.
+      # Thiếu tệp thì nút "Quên mật khẩu?" báo chưa cấu hình, phần khác chạy bình thường.
+      - path: ./import/wallet-mail.env
+        required: false
     environment:
       FIREFLY_URL: http://app:8080
       FIREFLY_TOKEN_FILE: /run/secrets/firefly_api_token
@@ -61,6 +65,11 @@ services:
       FX_RATES_CACHE_FILE: /data/fx-rates.json
       WALLET_DB_FILE: /data/db/wallet-ui.db
       ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+      # Quên mật khẩu: Firefly (.env: MAIL_HOST=wallet-ui, MAIL_PORT=2525) gửi thư đặt lại vào hộp thư nội bộ này — cổng 2525 KHÔNG mở ra ngoài
+      # (không có trong ports). Link trong email trỏ WALLET_PUBLIC_URL (qua Tailscale). FIREFLY_HOST_HEADER = host trong APP_URL của Firefly.
+      MAIL_SINK_PORT: "2525"
+      WALLET_PUBLIC_URL: http://tinphan-laptop.tail2a402b.ts.net:8081
+      FIREFLY_HOST_HEADER: localhost
     volumes:
       - ./import/token.txt:/run/secrets/firefly_api_token:ro
       - ./import/profiles.json:/data/profiles.json
