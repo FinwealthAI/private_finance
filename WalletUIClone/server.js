@@ -1337,7 +1337,7 @@ async function handleAuth(req,res,url,session){
     const failed=()=>{loginLimiters.address.fail(address);loginLimiters.everyone.fail('*');loginLimiters.email.fail(email)};
     let verdict;
     try{verdict=await auth.verifyFireflyLogin(fireflyUrl,email,password)}catch(error){failed();throw error}
-    if(verdict.mfa)throw Object.assign(new Error('Tài khoản Firefly này bật xác thực 2 lớp, Finwealth chưa hỗ trợ đăng nhập kiểu đó.'),{status:501});
+    if(verdict.mfa)throw Object.assign(new Error('Tài khoản Firefly này bật xác thực 2 lớp, Personal Finwealth chưa hỗ trợ đăng nhập kiểu đó.'),{status:501});
     if(verdict.locked){failed();console.error(`Firefly đang khóa đăng nhập: ${email} từ ${address}`);throw Object.assign(new Error('Firefly đang tạm khóa đăng nhập cho email này. Thử lại sau khoảng 1 phút.'),{status:429})}
     if(!verdict.ok){failed();console.error(`Đăng nhập sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mật khẩu Firefly không đúng.'),{status:401})}
     // Mật khẩu đúng; chỉ cho vào nếu user Firefly này sở hữu token của ít nhất một hồ sơ (cũng là cách biết có phải chủ không).
@@ -1428,7 +1428,7 @@ async function handleAuth(req,res,url,session){
 async function startLoginSession(res,email,address,how){
   const owners=await profileOwners();rememberOwners(owners);
   const mine=owners.filter(item=>item.email===email);
-  if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Finwealth.'),{status:403});
+  if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Personal Finwealth.'),{status:403});
   const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
   store.createAuthSession({tokenHash:auth.hash(token),email,owner,profileIds:owner?[]:mine.map(item=>item.id),expiresAt:new Date(Date.now()+auth.SESSION_MS).toISOString()});
   console.log(`Đăng nhập (${how}): ${email} (${owner?'chủ':'chỉ hồ sơ riêng'}) từ ${address}`);
@@ -2585,10 +2585,10 @@ async function handleFireflyMail(message){
   if(!token){console.log(`[mail-sink] Bỏ thư Firefly "${subject}" gửi ${message.to.join(', ')}`);return}
   for(const email of message.to){
     const link=`${walletPublicUrl}/#reset=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
-    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 15 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
-    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>15 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Finwealth</p></div>`;
+    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Personal Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 15 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
+    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Personal Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>15 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Personal Finwealth</p></div>`;
     rememberResetLink(token);
-    await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Finwealth',text,html});
+    await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Personal Finwealth',text,html});
     console.log(`[mail] Đã gửi link đặt lại mật khẩu tới ${email}`);
   }
 }

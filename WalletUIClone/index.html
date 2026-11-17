@@ -9,11 +9,11 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Finwealth">
+    <meta name="apple-mobile-web-app-title" content="P. Finwealth">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="format-detection" content="telephone=no">
-    <title>Finwealth</title>
-    <meta name="description" content="Finwealth - quản lý tài chính cá nhân, theo dõi thu chi, tài khoản và lập kế hoạch tài chính.">
+    <title>Personal Finwealth</title>
+    <meta name="description" content="Personal Finwealth - quản lý tài chính cá nhân, theo dõi thu chi, tài khoản và lập kế hoạch tài chính.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -140,15 +140,15 @@
                     <div class="logo-mark">
                         <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
                             <rect width="28" height="28" rx="8" fill="url(#logoGrad)"/>
-                            <path d="M9 21V7H20M9 13H17" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M10 21V7H15.5a4.5 4.5 0 0 1 0 9H10" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
                             <defs>
                                 <linearGradient id="logoGrad" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-                                    <stop stop-color="#1a73e8"/>
-                                    <stop offset="1" stop-color="#4f46e5"/>
+                                    <stop stop-color="#059669"/>
+                                    <stop offset="1" stop-color="#0d9488"/>
                                 </linearGradient>
                             </defs>
                         </svg>
-                        <span>Finwealth</span>
+                        <span>Personal Finwealth</span>
                     </div>
                     <p class="greeting" id="greetingSwitch" role="button" tabindex="0" aria-haspopup="true" aria-label="Chuyển hồ sơ">Đang kết nối <strong id="currentProfileName">Firefly</strong></p>
                 </div>
@@ -1707,7 +1707,7 @@
                 <div class="modal-box profile-modal-box">
                     <div class="modal-header"><h3 id="profileModalTitle">Thêm kết nối Firefly</h3><button class="modal-close" id="closeAddProfile"><i data-lucide="x"></i></button></div>
                     <div class="modal-body">
-                        <div class="profile-security-note"><i data-lucide="shield-check"></i><span>Token chỉ được lưu ở backend Finwealth và không được gửi trả lại trình duyệt.</span></div>
+                        <div class="profile-security-note"><i data-lucide="shield-check"></i><span>Token chỉ được lưu ở backend Personal Finwealth và không được gửi trả lại trình duyệt.</span></div>
                         <div class="form-row"><label>Tên hồ sơ</label><input class="form-input" id="profileName" type="text" maxlength="60" placeholder="Ví dụ: Tài khoản gia đình"></div>
                         <div class="form-row"><label>Tên người góp (hiện ở nhãn và nguồn Góp vốn)</label><input class="form-input" id="profileContributor" type="text" maxlength="30" placeholder="Ví dụ: Boss, Madam (để trống nếu là hồ sơ chung)"></div>
                         <div class="form-row"><label class="check-row"><input type="checkbox" id="profileCommon"> Đây là hồ sơ chung của gia đình (nhận Góp vốn)</label></div>

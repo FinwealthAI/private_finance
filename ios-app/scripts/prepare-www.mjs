@@ -1,5 +1,5 @@
 // Tạo thư mục www/ (thứ duy nhất nằm trong app): trang báo lỗi cục bộ, điền địa chỉ máy chủ từ capacitor.config.json.
-// Toàn bộ giao diện Finwealth được tải từ máy chủ đó, không đóng gói vào app, nên sửa giao diện không cần build lại app.
+// Toàn bộ giao diện Personal Finwealth được tải từ máy chủ đó, không đóng gói vào app, nên sửa giao diện không cần build lại app.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

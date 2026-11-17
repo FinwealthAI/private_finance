@@ -2,7 +2,7 @@
   "name": "finwealth-ios",
   "version": "1.0.0",
   "private": true,
-  "description": "Vỏ app iOS cho giao diện Finwealth (chỉ phần giao diện; dữ liệu nằm ở máy chủ wallet-ui).",
+  "description": "Vỏ app iOS cho giao diện Personal Finwealth (chỉ phần giao diện; dữ liệu nằm ở máy chủ wallet-ui).",
   "scripts": {
     "prepare-www": "node scripts/prepare-www.mjs",
     "sync": "npm run prepare-www && cap sync ios",

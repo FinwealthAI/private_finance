@@ -1,10 +1,10 @@
 {
   "appId": "vn.finwealth.app",
-  "appName": "Finwealth",
+  "appName": "Personal Finwealth",
   "webDir": "www",
   "server": {
-    "url": "http://100.96.232.127:8081",
-    "allowNavigation": ["100.96.232.127"],
+    "url": "http://100.106.119.10:8081",
+    "allowNavigation": ["100.106.119.10"],
     "errorPath": "offline.html"
   },
   "ios": {

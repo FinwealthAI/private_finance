@@ -1,5 +1,5 @@
 // Kho dữ liệu của máy chủ MCP (cùng tệp SQLite với Wallet UI, bảng riêng tiền tố mcp_).
-// Mô hình: một "grant" = một kết nối được cấp quyền (một nền tảng chat hoặc một token cố định), gắn với MỘT email Finwealth và chụp lại quyền xem của email đó lúc cấp.
+// Mô hình: một "grant" = một kết nối được cấp quyền (một nền tảng chat hoặc một token cố định), gắn với MỘT email Personal Finwealth và chụp lại quyền xem của email đó lúc cấp.
 // Token gửi cho nền tảng chỉ là bí mật của MCP; KHÔNG phải phiên đăng nhập web. Chỉ lưu băm SHA-256 của token, mã ghép nối và mã OAuth.
 const crypto=require('crypto');
 const {DatabaseSync}=require('node:sqlite');

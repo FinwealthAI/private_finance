@@ -46,13 +46,13 @@ async function forward(line){
     if(response.status===202)return;
     const text=await response.text();
     let body;try{body=parseBody(response.headers.get('content-type')||'',text)}catch{body=null}
-    if(response.status===401)return id!==undefined&&write(rpcError(id,'Máy chủ Finwealth MCP từ chối token (sai, hết hạn hoặc đã bị thu hồi). Tạo token mới bằng mcp-admin.js.'));
-    if(!body)return id!==undefined&&write(rpcError(id,`Máy chủ Finwealth MCP trả HTTP ${response.status} không có nội dung hợp lệ.`));
+    if(response.status===401)return id!==undefined&&write(rpcError(id,'Máy chủ Personal Finwealth MCP từ chối token (sai, hết hạn hoặc đã bị thu hồi). Tạo token mới bằng mcp-admin.js.'));
+    if(!body)return id!==undefined&&write(rpcError(id,`Máy chủ Personal Finwealth MCP trả HTTP ${response.status} không có nội dung hợp lệ.`));
     if(first?.method==='initialize'&&body.result?.protocolVersion)negotiated=body.result.protocolVersion;
     write(body);
   }catch(error){
     console.error(`finwealth-mcp: ${error.message}`);
-    if(id!==undefined)write(rpcError(id,`Không kết nối được máy chủ Finwealth MCP (${URL_}): ${error.message}`));
+    if(id!==undefined)write(rpcError(id,`Không kết nối được máy chủ Personal Finwealth MCP (${URL_}): ${error.message}`));
   }
 }
 

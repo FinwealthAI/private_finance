@@ -1,6 +1,6 @@
-// Máy chủ MCP của Finwealth (Streamable HTTP + OAuth), chạy như một dịch vụ riêng cạnh wallet-ui. Chạy: node mcp-server.js
+// Máy chủ MCP của Personal Finwealth (Streamable HTTP + OAuth), chạy như một dịch vụ riêng cạnh wallet-ui. Chạy: node mcp-server.js
 //
-// Phân quyền (giống cố vấn): máy chủ này KHÔNG có token Firefly và không tự đọc dữ liệu tài chính. Mỗi kết nối (grant) gắn với một email Finwealth; khi cần dữ liệu, nó gọi API của wallet-ui
+// Phân quyền (giống cố vấn): máy chủ này KHÔNG có token Firefly và không tự đọc dữ liệu tài chính. Mỗi kết nối (grant) gắn với một email Personal Finwealth; khi cần dữ liệu, nó gọi API của wallet-ui
 // bằng một phiên đăng nhập RIÊNG (hết hạn sau vài giờ, tự cấp lại) mang đúng quyền xem đã chụp lúc cấp kết nối, nên chủ/không chủ, hồ sơ, nhóm, quỹ riêng... vẫn do server.js quyết ở một chỗ.
 // Token MCP gửi cho nền tảng chat KHÔNG phải phiên web: lộ token chỉ cho phép làm những gì các công cụ MCP cho phép (mặc định chỉ đọc), thu hồi bằng `mcp-admin.js revoke`.
 // Mạng: giống wallet-ui, chỉ nghe trên 127.0.0.1 và địa chỉ Tailscale (xem docker-compose). Đưa ra internet cho claude.ai/ChatGPT là quyết định riêng của chủ máy, xem MCP.md.
@@ -14,7 +14,7 @@ const {createOAuth}=require('./mcp-oauth');
 const {createReader,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
 
-const SERVER_INFO={name:'finwealth',title:'Finwealth',version:'1.0.0'};
+const SERVER_INFO={name:'personal-finwealth',title:'Personal Finwealth',version:'1.0.0'};
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]']);
 const list=value=>String(value||'').split(',').map(item=>item.trim()).filter(Boolean);
 
@@ -34,7 +34,7 @@ function loadConfig(env=process.env){
   };
 }
 
-// Phiên Finwealth riêng cho từng kết nối: cấp trong bảng auth_sessions của wallet-ui, giữ trong bộ nhớ, tự cấp lại khi gần hết hạn.
+// Phiên Personal Finwealth riêng cho từng kết nối: cấp trong bảng auth_sessions của wallet-ui, giữ trong bộ nhớ, tự cấp lại khi gần hết hạn.
 function createWalletSessions({appStore,ttlMs}){
   const live=new Map();
   return {
@@ -119,7 +119,7 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
       result=await tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id}});
       if(result.code==='unauthenticated'&&sessions.wasKilled(grant)){
         store.revoke({id:grant.id},'session_killed');sessions.forget(grant.id);
-        result={isError:true,content:'Quyền truy cập của kết nối này đã bị thu hồi vì phiên Finwealth của tài khoản đã bị đăng xuất. Hãy tạo kết nối mới (mcp-admin.js).'};
+        result={isError:true,content:'Quyền truy cập của kết nối này đã bị thu hồi vì phiên Personal Finwealth của tài khoản đã bị đăng xuất. Hãy tạo kết nối mới (mcp-admin.js).'};
       }
     }catch(error){
       console.error(`mcp tool ${name}: ${error.message}`);
@@ -183,7 +183,7 @@ function start(){
   store.purge();
   const app=createMcpApp({config,store,sessions}),server=http.createServer(app.handler);
   const timer=setInterval(()=>{try{store.purge()}catch(error){console.error(`mcp purge: ${error.message}`)}},6*3600_000);timer.unref();
-  server.listen(config.port,config.bind,()=>console.log(`Finwealth MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, hosts: ${[...config.allowedHosts].join(', ')})`));
+  server.listen(config.port,config.bind,()=>console.log(`Personal Finwealth MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, hosts: ${[...config.allowedHosts].join(', ')})`));
   const stop=()=>{clearInterval(timer);server.close(()=>{try{store.close()}catch{}process.exit(0)});setTimeout(()=>process.exit(0),3000).unref()};
   process.on('SIGTERM',stop);process.on('SIGINT',stop);
 }

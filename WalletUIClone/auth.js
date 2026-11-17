@@ -1,5 +1,5 @@
-// Đăng nhập Finwealth bằng tài khoản Firefly. Firefly không có API kiểm tra mật khẩu nên email/mật khẩu được thử qua trang đăng nhập web của nó;
-// Finwealth chỉ lấy kết quả đúng/sai rồi tự cấp phiên riêng, không lưu mật khẩu.
+// Đăng nhập Personal Finwealth bằng tài khoản Firefly. Firefly không có API kiểm tra mật khẩu nên email/mật khẩu được thử qua trang đăng nhập web của nó;
+// Personal Finwealth chỉ lấy kết quả đúng/sai rồi tự cấp phiên riêng, không lưu mật khẩu.
 const crypto=require('crypto');
 
 const SESSION_COOKIE='finwealth_session';

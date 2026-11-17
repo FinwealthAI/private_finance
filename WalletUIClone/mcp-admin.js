@@ -5,7 +5,7 @@
 //   revoke <id> | --email E | --all                                                   Thu hồi: token ngừng dùng được ngay.
 //   audit  [--limit 50]                                                               Nhật ký công cụ đã chạy (không có tham số/số liệu).
 // Mặc định CHỈ ĐỌC. --write mới có thêm công cụ ghi sổ (vẫn phải propose → người dùng đồng ý → confirm). --profiles giới hạn hồ sơ/nhóm (tên hoặc id) nền tảng được thấy.
-// Quyền xem của email được chụp từ lần đăng nhập web gần nhất của họ (cùng quy tắc chủ/không chủ), nên email phải đã đăng nhập Finwealth ít nhất một lần.
+// Quyền xem của email được chụp từ lần đăng nhập web gần nhất của họ (cùng quy tắc chủ/không chủ), nên email phải đã đăng nhập Personal Finwealth ít nhất một lần.
 const {parseArgs}=require('node:util');
 const {openMcpStore}=require('./mcp-store');
 
@@ -22,7 +22,7 @@ function main(argv=process.argv.slice(2),env=process.env){
       const email=String(values.email||'').trim().toLowerCase();
       if(!email)fail('Thiếu --email.');
       const snapshot=store.sessionSnapshot(email);
-      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email} (phiên 30 ngày có thể đã hết hạn). Hãy đăng nhập Finwealth bằng email này một lần rồi chạy lại.`);
+      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email} (phiên 30 ngày có thể đã hết hạn). Hãy đăng nhập Personal Finwealth bằng email này một lần rồi chạy lại.`);
       const days=Number(values.days||90);
       if(!Number.isInteger(days)||days<1||days>365)fail('--days phải là số nguyên từ 1 đến 365.');
       const allowedScopes=values.profiles?values.profiles.split(',').map(item=>item.trim()).filter(Boolean):null;
@@ -33,7 +33,7 @@ function main(argv=process.argv.slice(2),env=process.env){
         console.log(`Đã tạo kết nối ${grant.id}\n  ${summary}\n\nTOKEN (chỉ hiện một lần, hãy cất vào nơi an toàn):\n  ${token}\n\nDùng: header "Authorization: Bearer <token>" tới ${env.MCP_PUBLIC_URL||'http://127.0.0.1:8082'}/mcp\nThu hồi: node mcp-admin.js revoke ${grant.id}`);
       }else{
         const {code,expiresAt}=store.createPairing(options);
-        console.log(`MÃ GHÉP NỐI (một lần, hết hạn lúc ${dateTime(expiresAt)} UTC):\n\n  ${code.slice(0,5)}-${code.slice(5)}\n\n  ${summary}\n\nNhập mã này vào trang "Kết nối với Finwealth" hiện ra khi thêm kết nối ở nền tảng chat.`);
+        console.log(`MÃ GHÉP NỐI (một lần, hết hạn lúc ${dateTime(expiresAt)} UTC):\n\n  ${code.slice(0,5)}-${code.slice(5)}\n\n  ${summary}\n\nNhập mã này vào trang "Kết nối với Personal Finwealth" hiện ra khi thêm kết nối ở nền tảng chat.`);
       }
     }else if(command==='list'){
       const grants=store.listGrants({includeRevoked:values.all});

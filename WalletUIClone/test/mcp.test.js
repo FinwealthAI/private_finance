@@ -63,7 +63,7 @@ test('hiện đại: server/discover và tools/list mang resultType, serverInfo,
     assert.equal(discover.status,200);
     assert.equal(discover.json.result.resultType,'complete');
     assert.ok(discover.json.result.supportedVersions.includes(MODERN)&&discover.json.result.supportedVersions.includes('2025-11-25'));
-    assert.equal(discover.json.result._meta[`${META}serverInfo`].name,'finwealth');
+    assert.equal(discover.json.result._meta[`${META}serverInfo`].name,'personal-finwealth');
     assert.match(discover.json.result.instructions,/list_scopes/);
     const read=(await rpc(env.base,token,'tools/list')).json.result;
     assert.equal(read.resultType,'complete');assert.equal(read.cacheScope,'private');assert.ok(read.ttlMs>0);
@@ -116,7 +116,7 @@ test('cũ (2025): initialize thỏa thuận phiên bản, không cấp Mcp-Sessi
     const {token}=env.grant();
     const init=await rpc(env.base,token,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'old',version:'1'}},{legacy:true});
     assert.equal(init.status,200);assert.equal(init.json.result.protocolVersion,'2025-06-18');
-    assert.equal(init.json.result.serverInfo.name,'finwealth');assert.ok(init.json.result.capabilities.tools);
+    assert.equal(init.json.result.serverInfo.name,'personal-finwealth');assert.ok(init.json.result.capabilities.tools);
     assert.equal(init.headers.get('mcp-session-id'),null);
     assert.equal(init.json.result.resultType,undefined,'bản cũ không có resultType');
     assert.equal((await rpc(env.base,token,'initialize',{protocolVersion:'2024-11-05'},{legacy:true})).json.result.protocolVersion,'2025-11-25','phiên bản lạ: trả bản mới nhất máy chủ biết');
@@ -309,7 +309,7 @@ test('ghi sổ: bỏ đề xuất, hồ sơ chỉ xem bị từ chối, hạng m
   }finally{await env.close()}
 });
 
-// ---------- Phiên Finwealth riêng của từng kết nối ----------
+// ---------- Phiên Personal Finwealth riêng của từng kết nối ----------
 test('phiên riêng: cấp trong auth_sessions với đúng quyền chụp lúc cấp, tái dùng, và thu hồi kết nối khi phiên bị xóa (đăng xuất mọi thiết bị)',async()=>{
   const env=await boot({realSessions:true});
   try{

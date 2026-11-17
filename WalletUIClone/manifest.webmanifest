@@ -1,6 +1,6 @@
 {
-  "name": "Finwealth",
-  "short_name": "Finwealth",
+  "name": "Personal Finwealth",
+  "short_name": "P. Finwealth",
   "description": "Quản lý tài chính cá nhân: thu chi, tài khoản, đầu tư, bảo hiểm.",
   "lang": "vi",
   "start_url": "/",

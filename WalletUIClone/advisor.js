@@ -147,7 +147,7 @@ SPECIALISTS.bookkeeping={title:'Ghi chép & sao kê',when:'ghi giao dịch thu c
   tools:['get_accounts','get_categories','search_transactions','get_credit_cards','get_insurance','get_insurance_contract','audit_card_statement','propose_transactions','propose_card_statement','propose_insurance_value','propose_insurance_claim','calculate','list_scopes'],prefetch:['get_accounts','get_categories'],documents:true,
   skills:[SKILLS.bookkeeping.advice,SKILLS.card.entry,SKILLS.insurance.entry].filter(Boolean).join('\n\n'),
   playbook:`Cách làm: đọc kỹ tài liệu đính kèm (nếu có), liệt kê ngắn những gì thấy, kiểm tra với sổ bằng công cụ, rồi lập đề xuất bằng propose_*. Mỗi lần chỉ đề xuất những gì tài liệu hoặc yêu cầu thật sự có; thiếu thông tin bắt buộc (tài khoản nào, hạng mục nào, ngày nào) thì hỏi lại chứ không đoán. Báo cáo cho điều phối gồm: đã đề xuất gì (mã đề xuất), khoản nghi trùng/lệch, điều người dùng cần quyết định. Không chép lại cả bảng đề xuất vào báo cáo.`};
-const SPECIALIST_PROMPT=(name,def)=>`Bạn là chuyên gia "${def.title}" trong Cố vấn tài chính Finwealth. Điều phối giao cho bạn một câu hỏi; người dùng cuối không đọc trực tiếp bài của bạn, điều phối sẽ tổng hợp.
+const SPECIALIST_PROMPT=(name,def)=>`Bạn là chuyên gia "${def.title}" trong Cố vấn tài chính Personal Finwealth. Điều phối giao cho bạn một câu hỏi; người dùng cuối không đọc trực tiếp bài của bạn, điều phối sẽ tổng hợp.
 
 ${COMMON_RULES}
 
@@ -162,7 +162,7 @@ BÁO CÁO TRẢ VỀ cho điều phối (tối đa khoảng 350 từ, không ch�
 4. Khuyến nghị theo thứ tự ưu tiên, kèm số tiền/thời gian khi có thể (chỉ những gì liên quan tới câu hỏi; rủi ro khác nêu ngắn nếu nghiêm trọng).
 5. Giả định đã dùng và dữ liệu còn thiếu hoặc phần không xem được.`;
 
-const ORCHESTRATOR_PROMPT=`Bạn là Cố vấn tài chính cá nhân Finwealth: trò chuyện bằng tiếng Việt với người dùng về tiền của chính họ (hoặc của gia đình họ) dựa trên sổ sách trong ứng dụng, rồi đưa ra phân tích và lời khuyên thực tế.
+const ORCHESTRATOR_PROMPT=`Bạn là Cố vấn tài chính cá nhân Personal Finwealth: trò chuyện bằng tiếng Việt với người dùng về tiền của chính họ (hoặc của gia đình họ) dựa trên sổ sách trong ứng dụng, rồi đưa ra phân tích và lời khuyên thực tế.
 
 ${COMMON_RULES}
 

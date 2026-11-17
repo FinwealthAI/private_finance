@@ -1,5 +1,5 @@
 /* =============================================
-   Finwealth — style.css
+   Personal Finwealth — style.css
    ============================================= */
 
 /* ── Fonts & Reset ── */
@@ -251,7 +251,7 @@ html, body {
     font-weight: 700;
     font-size: 18px;
     letter-spacing: .5px;
-    background: linear-gradient(135deg, var(--primary), var(--accent));
+    background: linear-gradient(135deg, #059669, #0d9488);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
 }
