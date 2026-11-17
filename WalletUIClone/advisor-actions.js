@@ -251,9 +251,11 @@ async function auditAccountStatement({reader,today,input}){
   const tolerance=Number.isInteger(input.tolerance_days)?input.tolerance_days:3;
   const ids=new Set([String(account.id),...(account.parts||[]).map(part=>String(part.id))]);
   const signed=row=>ids.has(String(row.destinationId))?Number(row.amount):ids.has(String(row.sourceId))?-Number(row.amount):0;
+  // Firefly ≥6.7 bắt buộc ngày đầu < ngày cuối: khoảng một ngày thì hỏi rộng thêm một ngày về trước rồi lọc lại.
+  const range=async(from,to)=>(await reader.get('/api/transactions',{start:from<to?from:addDays(to,-1),end:to,accountId:account.id},scopeId)).filter(row=>day(row.date)>=from&&day(row.date)<=to);
   const [inRange,after]=await Promise.all([
-    reader.get('/api/transactions',{start:addDays(start,-tolerance),end:addDays(end,tolerance)<today?addDays(end,tolerance):today,accountId:account.id},scopeId),
-    end<today?reader.get('/api/transactions',{start:addDays(end,1),end:today,accountId:account.id},scopeId):Promise.resolve([])
+    range(addDays(start,-tolerance),addDays(end,tolerance)<today?addDays(end,tolerance):today),
+    end<today?range(addDays(end,1),today):Promise.resolve([])
   ]);
   const ledger=inRange.map(row=>({id:row.journalId||row.id,date:day(row.date),amount:Math.round(signed(row)),description:clip(row.description,120),category:row.category||''})).filter(row=>row.amount!==0);
   const used=new Set(),matched=[],missing=[];

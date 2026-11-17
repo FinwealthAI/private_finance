@@ -116,3 +116,11 @@ test('get_goal và get_goal_plan qua executeTool: tóm tắt chi tiết, tên ng
   assert.equal(planBody.rows[0].state,'góp tự động, chưa tới ngày');
   assert.equal(planBody.overCapacity,true);
 });
+
+test('audit_account_statement: sao kê kết thúc hôm qua → không gọi khoảng ngày có đầu ≥ cuối (Firefly 6.7 trả 422)',async()=>{
+  const reader=fakeReader({after:[{journalId:'105',date:'2026-11-16T09:00:00+07:00',amount:1000,sourceId:'80',destinationId:'4'},{journalId:'106',date:'2026-11-17T09:00:00+07:00',amount:2000,sourceId:'80',destinationId:'4'}]});
+  const result=await actions.auditAccountStatement({reader,today:TODAY,input:{account:'VIB',start:'2026-11-12',end:'2026-11-16',tolerance_days:0,lines:[{date:'2026-11-16',amount:5}]}});
+  for(const call of reader.calls.filter(item=>item.path==='/api/transactions'))assert.ok(call.params.start<call.params.end,JSON.stringify(call.params));
+  // Chỉ khoản ngày 17 nằm sau kỳ: 10.500.000 − 2.000
+  assert.equal(result.balance.ledgerAtEnd,10_498_000);
+});
