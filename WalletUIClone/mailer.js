@@ -44,7 +44,9 @@ function session(socket,timeoutMs){
   const read=()=>new Promise((resolve,reject)=>{if(failure)return reject(failure);waiting={resolve,reject};pump()});
   const expect=async(codes,what)=>{const reply=await read();if(!codes.includes(reply.code))throw Object.assign(new Error(`SMTP từ chối ${what}: ${reply.code} ${reply.lines.join(' ')}`.slice(0,300)),{smtpCode:reply.code});return reply};
   const command=async(line,codes,what=line.split(' ')[0])=>{current.write(`${line}\r\n`);return expect(codes,what)};
-  return {read,expect,command,attach,get socket(){return current},end:()=>current.end()};
+  // Trước STARTTLS phải gỡ bộ đọc khỏi socket gốc: nếu không, nó tranh mất dữ liệu bắt tay TLS và phiên treo.
+  const detach=()=>{current.removeListener('data',onData);current.removeListener('error',onError);current.setTimeout(0);buffer='';return current};
+  return {read,expect,command,attach,detach,get socket(){return current},end:()=>current.end()};
 }
 const connect=(options,secure)=>new Promise((resolve,reject)=>{
   const socket=secure?tls.connect({host:options.host,port:options.port,servername:options.host}):net.connect({host:options.host,port:options.port});
@@ -59,7 +61,11 @@ async function openSession(config,{timeoutMs=20000,insecure=false}={}){
   if(!implicit){
     if(caps.some(line=>/^STARTTLS\b/i.test(line))){
       await smtp.command('STARTTLS',[220]);
-      const secured=await new Promise((resolve,reject)=>{const upgraded=tls.connect({socket:smtp.socket,servername:config.host},()=>resolve(upgraded));upgraded.once('error',reject)});
+      const raw=smtp.detach();
+      const secured=await new Promise((resolve,reject)=>{
+        const upgraded=tls.connect({socket:raw,servername:config.host},()=>{upgraded.setTimeout(0);resolve(upgraded)});
+        upgraded.once('error',reject);upgraded.setTimeout(timeoutMs,()=>{upgraded.destroy();reject(new Error('SMTP: quá thời gian bắt tay TLS.'))});
+      });
       smtp.attach(secured);caps=(await smtp.command(`EHLO ${name}`,[250],'EHLO')).lines;
     }else if(!insecure){smtp.end();throw new Error('Máy chủ SMTP không hỗ trợ STARTTLS: không gửi tài khoản qua kết nối chưa mã hóa.')}
   }
