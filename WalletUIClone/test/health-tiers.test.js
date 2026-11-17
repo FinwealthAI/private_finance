@@ -1,26 +1,29 @@
 // Chạy: cd WalletUIClone && node --test test/health-tiers.test.js
-// Số tháng sống được: tài sản cố định đặt theo tên (accountGroups.fixed, vd. nhà đang ở) chỉ tính vào nhóm 3, kể cả khi có ghi chú đầu tư bất động sản.
+// Số tháng sống được: bất động sản đánh dấu "Nhà đang ở" (cờ residence trong thiết lập đầu tư) và tài sản cố định đặt theo tên chỉ tính vào nhóm 3.
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const health=require('../health');
+const invest=require('../invest');
 const config=require('../health-config.json');
 
 const account=(id,name,balance,notes='')=>({id:String(id),name,balance,notes,typeLabel:'defaultAsset',type:'asset',active:true,includeNetWorth:true});
-function build(fixed){
-  const cfg={...config,accountGroups:{...config.accountGroups,fixed}};
-  const assets=[account(1,'VCB',100_000_000),account(2,'Nhà HV3',4_000_000_000,'[FINWEALTH_INVEST]{"kind":"realEstate"}'),account(3,'Đất Tây Ninh',1_000_000_000,'[FINWEALTH_INVEST]{"kind":"realEstate"}')];
+const home=residence=>`[FINWEALTH_INVEST]${JSON.stringify(residence?{kind:'realEstate',residence:true}:{kind:'realEstate'})}`;
+function build(residence){
+  const assets=[account(1,'VCB',100_000_000),account(2,'Nhà HV3',4_000_000_000,home(residence)),account(3,'Đất Tây Ninh',1_000_000_000,home(false))];
   const transactions=[{id:'1',type:'withdrawal',date:'2026-10-05T00:00:00+07:00',amount:50_000_000,sourceId:'1',destinationId:'99',category:'Ăn uống',description:'x',tags:[]}];
-  return health.buildHealth({today:'2026-11-17',config:cfg,assets,liabilities:[],transactions,budgets:null,prices:{}}).runway.now;
+  return health.buildHealth({today:'2026-11-17',config,assets,liabilities:[],transactions,budgets:null,prices:{}});
 }
 
-test('nhà đang ở (tên trong accountGroups.fixed) rời nhóm 2, vẫn nằm trong nhóm 3; đất đầu tư giữ ở nhóm 2',()=>{
-  const before=build(['xe oto']),after=build(['xe oto','Nhà HV3']);
-  assert.equal(before.tier2-after.tier2,4_000_000_000);
-  assert.equal(after.tier3,before.tier3,'nhóm 3 không đổi');
-  assert.equal(after.tier2,after.tier1+1_000_000_000,'đất Tây Ninh vẫn ở nhóm 2');
+test('nhà đánh dấu "nhà đang ở" rời nhóm 2, vẫn trong nhóm 3; bỏ đánh dấu (cho thuê) thì về nhóm 2; đất đầu tư giữ ở nhóm 2',()=>{
+  const rented=build(false).runway.now,living=build(true).runway.now;
+  assert.equal(rented.tier2-living.tier2,4_000_000_000);
+  assert.equal(living.tier3,rented.tier3,'nhóm 3 không đổi');
+  assert.equal(living.tier2,living.tier1+1_000_000_000,'đất Tây Ninh vẫn ở nhóm 2');
 });
 
-test('cấu hình thật có Nhà HV3 trong nhóm cố định và mục tiêu tỷ lệ tiết kiệm 50%',()=>{
-  assert.ok(config.accountGroups.fixed.includes('Nhà HV3'));
+test('cờ nhà đang ở đi cùng bất động sản ở trang Đầu tư; cấu hình không còn gắn cứng tên nhà',()=>{
+  const holdings=invest.buildInvestments({accounts:[account(2,'Nhà HV3',4e9,home(true)),account(3,'Đất Tây Ninh',1e9,home(false))],transactions:[],prices:{},today:'2026-11-17',config});
+  assert.deepEqual(holdings.realEstate.map(item=>[item.name,item.residence]),[['Nhà HV3',true],['Đất Tây Ninh',false]]);
+  assert.ok(!config.accountGroups.fixed.includes('Nhà HV3'));
   assert.equal(config.savingsRateTarget,50);
 });

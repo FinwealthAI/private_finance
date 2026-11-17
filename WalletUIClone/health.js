@@ -136,9 +136,10 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   // Số tháng sống được = tài sản chia chi phí sinh hoạt TB 6 tháng, theo 3 nhóm tài sản:
   // nhóm 1: tài khoản thanh khoản (đã trừ dư nợ thẻ tín dụng) + sổ tiết kiệm; nhóm 2: thêm tài khoản đầu tư; nhóm 3: toàn bộ (thêm tài sản khác, cho vay, trừ nợ vay).
   // Ví/tài khoản bị âm (chi hộ chưa ghi nguồn tiền) không tính, vì không phải nợ thật.
-  // Tài sản cố định đặt theo tên ở accountGroups.fixed (vd. nhà đang ở) chỉ tính vào nhóm 3, kể cả khi tài khoản có ghi chú đầu tư bất động sản
-  // (ghi chú đó giữ để trang Đầu tư và tài sản ròng vẫn định giá căn nhà, nhưng nhà đang ở không phải tiền để sống).
-  const fixedNames=new Set((config.accountGroups?.fixed||[]).map(norm)),tierGroupOf=item=>fixedNames.has(norm(item.name))?'fixed':groupOf(item);
+  // Nhà đang ở (bất động sản đánh dấu "Nhà đang ở" ở trang Đầu tư) và tài sản cố định đặt theo tên ở accountGroups.fixed chỉ tính vào nhóm 3:
+  // không phải tiền để sống. Căn nhà vẫn là bất động sản ở trang Đầu tư và trong tài sản ròng; cho thuê / đầu tư thì bỏ đánh dấu là về lại nhóm 2.
+  const fixedNames=new Set((config.accountGroups?.fixed||[]).map(norm));
+  const tierGroupOf=item=>fixedNames.has(norm(item.name))||(item.invest||invest.parseInvestMeta(item.notes))?.residence?'fixed':groupOf(item);
   const tiersOf=(accounts,balanceOf,goldForex)=>{
     let liquid=0,card=0,savingsSum=0,investments=goldForex,others=0;
     for(const item of accounts){

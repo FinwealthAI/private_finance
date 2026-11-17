@@ -143,7 +143,7 @@ function buildSecurities(account,transactions,today,config,kind='securities'){
   const moves=transactions.filter(item=>item.type==='transfer'&&(String(item.destinationId)===id||String(item.sourceId)===id))
     .sort((a,b)=>day(b.date).localeCompare(day(a.date))||String(b.id).localeCompare(String(a.id),undefined,{numeric:true})).slice(0,30)
     .map(item=>{const incoming=String(item.destinationId)===id;return {id:item.id,date:day(item.date),amount:incoming?num(item.amount):-num(item.amount),counterpart:(incoming?item.sourceName:item.destinationName)||'',description:item.description||''}});
-  return {id:account.id,name:account.name,kind,balance:num(account.balance),totalProfit:sum([...pnl.values()]),years,entries,moves,pendingYear:pnl.has(currentYear)?null:currentYear,...(kind==='realEstate'?{ledger:buildLedger(account,transactions,config)}:{})};
+  return {id:account.id,name:account.name,kind,balance:num(account.balance),totalProfit:sum([...pnl.values()]),years,entries,moves,pendingYear:pnl.has(currentYear)?null:currentYear,...(kind==='realEstate'?{ledger:buildLedger(account,transactions,config),residence:Boolean((account.invest||parseInvestMeta(account.notes)||{}).residence)}:{})};
 }
 
 // Toàn bộ tài khoản đầu tư đang hoạt động, gom theo loại.

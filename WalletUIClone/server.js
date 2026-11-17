@@ -1229,6 +1229,8 @@ function investMetaInput(input,previous){
   const meta={kind};
   if(kind==='gold'){meta.goldType=healthConfig.goldTypes.includes(input.goldType)?input.goldType:healthConfig.goldTypes[0]}
   if(kind==='forex'){meta.currency=String(input.currency||'').trim().toUpperCase();if(!/^[A-Z]{3}$/.test(meta.currency))throw badRequest('Mã ngoại tệ gồm 3 chữ cái, ví dụ USD.')}
+  // Bất động sản là nhà đang ở (không phải tiền để sống: Số tháng sống được chỉ tính ở nhóm 3). Không gửi thì giữ như cũ.
+  if(kind==='realEstate'&&(input.residence===undefined?previous?.residence:input.residence===true))meta.residence=true;
   if(!['securities','realEstate'].includes(kind)&&input.opening){
     // Một khoản hoặc danh sách khoản (vàng nhiều loại); một khoản vẫn lưu dạng đối tượng như trước.
     const list=[].concat(input.opening).slice(0,10).map(entry=>{
