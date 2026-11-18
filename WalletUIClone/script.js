@@ -1686,7 +1686,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function goalReadForm(){
     const modal=state.goalModal,kind=modal.kind;
     const links=$$('#goalLinks .goal-link-row').filter(row=>$('input[type=checkbox]',row).checked).map(row=>({profileId:row.dataset.profile,accountId:row.dataset.account,mode:kind==='debt'?'all':$('select',row).value,amount:Number($('input[type=number]',row).value)||0}));
-    return {kind,name:$('#goalName').value,target:$('#goalTarget').value===''?'':Number($('#goalTarget').value),targetDate:$('#goalTargetDate').value||null,monthlyPlan:$('#goalPlan').value===''?null:Number($('#goalPlan').value),annualRate:$('#goalRate').value===''?null:Number($('#goalRate').value),inflation:kind==='save'&&$('#goalInflation').checked,tier:kind==='runway'?$('#goalTier').value:undefined,priority:Number($('#goalPriority').value),icon:modal.icon,color:modal.color,note:$('#goalNote').value,links};
+    return {kind,name:$('#goalName').value,target:$('#goalTarget').value===''?'':Number($('#goalTarget').value),targetDate:$('#goalTargetDate').value||null,monthlyPlan:$('#goalPlan').value===''?null:Number($('#goalPlan').value),annualRate:$('#goalRate').value===''?null:Number($('#goalRate').value),inflation:kind==='save'&&$('#goalInflation').checked&&!BD.formLocked(),tier:kind==='runway'?$('#goalTier').value:undefined,priority:Number($('#goalPriority').value),icon:modal.icon,color:modal.color,note:$('#goalNote').value,links};
   }
   // Số đang có ước tính trong hộp thoại để gợi ý "cần góp mỗi tháng": số đã có + phần các tài khoản gắn kèm sẽ đóng góp.
   function goalFormCurrent(){
@@ -1737,9 +1737,10 @@ document.addEventListener('DOMContentLoaded', () => {
       else hint.textContent=debt!==null?`Dư nợ đang chọn: ${money(debt)}.`:'';
       return;
     }
-    const inflation=modal.kind==='save'&&$('#goalInflation').checked,nominal=goalFormNominal(target,date,inflation),steps=goalInflationSteps();
+    const bdLocked=BD.formLocked(),inflation=modal.kind==='save'&&$('#goalInflation').checked&&!bdLocked,nominal=goalFormNominal(target,date,inflation),steps=goalInflationSteps();
     const average=inflation&&date?GOALS.averageInflation(steps,modal.id&&modal.priceDate&&Number(modal.target)===target&&modal.inflation?modal.priceDate:today,date):null;
-    $('#goalInflationHint').innerHTML=!steps.length?'Chưa đặt mốc lạm phát. Đặt ở <a href="#settings-inflation" data-open-settings="inflation" class="card-link">Cài đặt › Lạm phát</a> rồi bật cho mục tiêu này.'
+    $('#goalInflationHint').innerHTML=bdLocked?'Đã tính trong bảng bóc tách: mỗi khoản chi tăng giá theo mức trong Cài đặt › Lạm phát tới năm chi.'
+      :!steps.length?'Chưa đặt mốc lạm phát. Đặt ở <a href="#settings-inflation" data-open-settings="inflation" class="card-link">Cài đặt › Lạm phát</a> rồi bật cho mục tiêu này.'
       :inflation?(date?(nominal>target?`${money(target)} theo giá hôm nay ≈ <b>${money(nominal)}</b> khi tới hạn ${formatDay(date)} (bình quân ${numberText(average,2)}%/năm).`:''):'Đặt hạn hoàn thành để tính lạm phát.')
       :`Mốc hiện tại: ${esc(inflationStepsText(steps))}.`;
     if(BD.formHint({date,plan,rate,hint}))return;

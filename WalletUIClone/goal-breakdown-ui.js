@@ -437,12 +437,14 @@
       document.getElementById('goalTarget').disabled=locked;
       const dateInput=document.getElementById('goalTargetDate');dateInput.disabled=false;
       if(locked){const last=goal.view?.breakdown?.lastMonth;if(last)dateInput.max=`${last}-01`}else dateInput.removeAttribute('max');
-      if(locked){const inflation=document.getElementById('goalInflation');inflation.checked=false;inflation.disabled=true}
+      // Có bảng: lạm phát đã tính trong bảng (theo từng khoản) → ô "Tính lạm phát" hiện ĐÃ TICK và khóa để người dùng thấy là đã tính.
+      // Chỉ là hiển thị: khi lưu không gửi cờ này (formLocked) và máy chủ luôn đặt inflation=false cho mục tiêu có bảng, nên không bao giờ tính hai lần.
+      if(locked){const inflation=document.getElementById('goalInflation');inflation.checked=true;inflation.disabled=true}
 
       let note=document.getElementById('goalBdFormNote');
       if(!note){note=document.createElement('p');note.id='goalBdFormNote';note.className='form-hint goal-bd-form-note';document.getElementById('goalTarget')?.closest('.form-row')?.after(note)}
       const last=goal?.view?.breakdown?.lastMonth;
-      if(locked)note.innerHTML=`<i data-lucide="list-tree"></i><span>Số tiền mục tiêu lấy từ bảng bóc tách (${money(goal.view?.breakdown?.totals?.target??goal.target)}); tăng giá theo Cài đặt › Lạm phát; chỉnh số liệu ở mục <b>Bóc tách chi phí</b> trên trang mục tiêu. <b>Hạn hoàn thành</b> là hạn góp xong, mặc định là tháng chi cuối${last?` (${monthText(last)})`:''}; đặt sớm hơn nếu muốn góp xong trước (vd. trước khi con vào đại học), quỹ tiếp tục chi các năm sau.</span>`;
+      if(locked)note.innerHTML=`<i data-lucide="list-tree"></i><span>Số tiền mục tiêu lấy từ bảng bóc tách (${money(goal.view?.breakdown?.totals?.target??goal.target)}); lạm phát và tăng giá đã tính trong bảng theo Cài đặt › Lạm phát; sửa bảng ở nút <b>Sửa cả bảng</b> trong mục Bóc tách chi phí trên trang mục tiêu. <b>Hạn hoàn thành</b> là hạn góp xong, mặc định là tháng chi cuối${last?` (${monthText(last)})`:''}; đặt sớm hơn nếu muốn góp xong trước (vd. trước khi con vào đại học), quỹ tiếp tục chi các năm sau.</span>`;
       else if(!goal)note.innerHTML=`<button type="button" class="health-link-btn" data-bd-form="new"><i data-lucide="list-tree"></i> Chưa chắc con số? Lập bảng bóc tách chi phí để tính số tiền mục tiêu</button>`;
       else note.innerHTML='';
       note.hidden=!locked&&Boolean(goal);
@@ -470,7 +472,7 @@
       hint.textContent=text;return true;
     }
 
-    return {formHint,metrics,extraMetrics,whatIf,sectionHtml,afterRender,cardFact,formSync,openImport,newGoal};
+    return {formLocked:()=>Boolean(formGoal?.breakdown),formHint,metrics,extraMetrics,whatIf,sectionHtml,afterRender,cardFact,formSync,openImport,newGoal};
   }
   window.FinwealthGoalBreakdown={create};
 })();
