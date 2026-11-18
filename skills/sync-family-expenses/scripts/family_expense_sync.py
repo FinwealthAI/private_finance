@@ -143,13 +143,15 @@ def asset_id(api, name):
 
 
 KEYWORD_RULES = [
-    ("Hiếu hỉ", r"\b(tay ninh|dai ca nha|ca nha an|ba vinh|me anh|dam tang|vieng|vong hoa|tho cung|cung|sinh nhat|thoi noi|dam cuoi|cuoi|qua|tang|bieu)\b"),
+    ("Phụng dưỡng ba mẹ", r"\b(tay ninh|ba vinh|me anh|me thoa|ba the|ba me|bo me|ba me vo|cho ba|cho me)\b"),
+    ("Lễ nghĩa", r"\b(dai ca nha|ca nha an|dam tang|vieng|vong hoa|tho cung|cung|sinh nhat|thoi noi|dam cuoi|cuoi|qua|tang|bieu)\b"),
     ("Phát triển bản thân", r"\b(team eco|dong nghiep|nhan vien|claude|chatgpt|openai|ai|hoc|khoa hoc|giao luu|quan he|sach)\b"),
     ("Con cái", r"\b(sonic|chich ngua sonic|tiem ngua sonic|sua em be|bim|hoc phi|do choi|sach vo)\b"),
     ("Sức khỏe", r"\b(thuoc|kham|vac ?xin|benh|nha khoa|cau long|the thao|gym|bao cao su)\b"),
     ("Đi lại", r"\b(xang|grab|taxi|gui xe|giu xe|cau duong|duong bo|bao hiem (oto|xe)|sua xe|xe may|oto|o to|vinfast|ac quy)\b"),
     ("Dịch vụ sinh hoạt", r"\b(dien thoai|internet|wifi|apple service|5g|tien dien|tien nuoc|truyen hinh)\b"),
-    ("Ăn uống", r"\b(an|com|lau|dimsum|cafe|ca phe|cho|sieu thi|banh|bia|ca|cua|trai cay|do uong)\b"),
+    ("Ăn ở nhà", r"\b(cho|sieu thi|trai cay|ca|cua|hai san|thuc an|mua do an)\b"),
+    ("Ăn tiệm", r"\b(an|com|lau|dimsum|nha hang|quan|banh|bia|do uong|bun|pho|nuong|buffet|cafe|ca phe)\b"),
     ("Nhà cửa", r"\b(thue nha|sua nha|gia dung|do dac|noi that)\b"),
     ("Trang phục", r"\b(quan ao|giay dep|my pham|hot toc|cat toc)\b"),
     ("Hưởng thụ", r"\b(du lich|di choi|khach san|xem phim|coi phim|resort|chup hinh)\b"),
@@ -201,11 +203,12 @@ def infer_category(description, training):
 
 
 SUBCATEGORY_RULES = {
-    "Ăn uống": [
+    "Ăn tiệm": [
         ("Cafe", r"\b(cafe|ca phe)\b"),
+    ],
+    "Ăn ở nhà": [
         ("Đi chợ/siêu thị", r"\b(sieu thi|di cho|hai san|ca|cua|trai cay|thuc an|mua do an|mua do)\b"),
         ("Ăn tối", r"\b(an toi)\b"),
-        ("Ăn tiệm", r"\b(an|com|lau|dimsum|nha hang|quan|banh|bia|do uong)\b"),
     ],
     "Đi lại": [
         ("Bảo hiểm xe", r"\b(bao hiem xe|bao hiem oto|bao hiem o to)\b"),
@@ -232,12 +235,12 @@ SUBCATEGORY_RULES = {
         ("Điện thoại di động", r"\b(dien thoai|nap tien|5g)\b"),
         ("Điện", r"\b(tien dien(?! thoai)|dien sinh hoat)\b"),
     ],
-    "Hiếu hỉ": [
+    "Lễ nghĩa": [
         ("Weddings", r"\b(dam cuoi|cuoi)\b"),
         ("Thờ cúng", r"\b(cung|tho cung)\b"),
         ("Thăm hỏi", r"\b(tham hoi|tham benh)\b"),
-        ("Biếu tặng", r"\b(bieu|tang|gui|cho|phung dieu|vieng|vong hoa|tay ninh)\b"),
-        ("Big Family", r"\b(big family|dai ca nha|ca nha|sinh nhat|thoi noi|ba vinh|me anh)\b"),
+        ("Biếu tặng", r"\b(bieu|tang|gui|cho|phung dieu|vieng|vong hoa)\b"),
+        ("Big Family", r"\b(big family|dai ca nha|ca nha|sinh nhat|thoi noi)\b"),
     ],
     "Hưởng thụ": [
         ("Du lịch", r"\b(du lich|da lat|khach san|resort)\b"),

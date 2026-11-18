@@ -26,11 +26,12 @@ Use `scripts/family_expense_sync.py` for deterministic Firefly reads, duplicate 
 
 ## Specific Classification Rules
 
-- **Đãi cả nhà / liên hoan gia đình**: Gán vào `Hiếu hỉ` ➔ `Big Family` (không gán vào Ăn uống).
+- **Đãi cả nhà / liên hoan gia đình**: Gán vào `Lễ nghĩa` ➔ `Big Family` (không gán vào Ăn ở nhà hay Ăn tiệm). `Lễ nghĩa` là tên mới của `Hiếu hỉ` (đổi ngày 18/11/2026).
 - **Chích ngừa / tiêm chủng Sonic**: Gán vào `Con cái` (để trống hạng mục con, không gán vào Khám chữa bệnh / Sức khỏe).
 - **Phí tài khoản AI / công cụ AI** (Claude AI, ChatGPT...): Gán vào `Phát triển bản thân` ➔ `Học hành`.
 - **Đãi ăn trưa / liên hoan team Eco / nhân viên / đồng nghiệp**: Gán vào `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
-- **Tiền điện / chi phí nhà Tây Ninh (nhà ba mẹ)**: Gán vào `Hiếu hỉ` ➔ `Biếu tặng`.
+- **Mọi khoản chi cho ba mẹ hai bên** (ba Vinh, mẹ Ảnh, mẹ Thoả, ba Thê, ba mẹ vợ; tiền gửi, khám bệnh, quà, lì xì, tiền điện / chi phí nhà Tây Ninh): Gán vào `Phụng dưỡng ba mẹ` (không có hạng mục con). Bảo hiểm cho ba mẹ vẫn để `Bảo hiểm`; cho ba mẹ vay / trả nợ ba mẹ vẫn là vay nợ.
+- **Ăn ngoài (nhà hàng, quán, ăn trưa/tối bên ngoài)**: Gán vào hạng mục cha `Ăn tiệm` (cafe bên ngoài: `Ăn tiệm` ➔ `Cafe`). Đi chợ/siêu thị, thực phẩm, đồ ăn mua về: `Ăn ở nhà` (tên mới của `Ăn uống`, đổi ngày 18/11/2026).
 - **Phí giữ xe / gửi xe ô tô, xe máy**: Gán vào `Đi lại` ➔ `Gửi xe`.
 
 ## Workflow

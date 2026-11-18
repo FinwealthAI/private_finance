@@ -16,7 +16,7 @@
       {"name": "Điện thoại cố định", "usage": 5},
       {"name": "Điện thoại di động", "usage": 17}
     ]},
-    {"name": "Hiếu hỉ", "usage": 99, "children": [
+    {"name": "Lễ nghĩa", "usage": 99, "children": [
       {"name": "Big Family", "usage": 32},
       {"name": "Biếu tặng", "usage": 37},
       {"name": "Thăm hỏi", "usage": 6},
@@ -41,6 +41,7 @@
       {"name": "Giao lưu, quan hệ", "usage": 22},
       {"name": "Học hành", "usage": 4}
     ]},
+    {"name": "Phụng dưỡng ba mẹ", "usage": 252, "children": []},
     {"name": "Sức khỏe", "usage": 62, "children": [
       {"name": "Khám  chữa bệnh", "usage": 14},
       {"name": "Thuốc men", "usage": 5},
@@ -54,9 +55,10 @@
       {"name": "Quần áo", "usage": 33}
     ]},
     {"name": "Trả nợ", "usage": 18, "children": []},
-    {"name": "Ăn uống", "usage": 429, "children": [
-      {"name": "Cafe", "usage": 40},
-      {"name": "Ăn tiệm", "usage": 255},
+    {"name": "Ăn tiệm", "usage": 295, "children": [
+      {"name": "Cafe", "usage": 40}
+    ]},
+    {"name": "Ăn ở nhà", "usage": 134, "children": [
       {"name": "Ăn tối", "usage": 4},
       {"name": "Đi chợ/siêu thị", "usage": 129}
     ]},
