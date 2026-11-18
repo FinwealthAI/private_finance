@@ -29,6 +29,7 @@ const upcomingLib=require('./upcoming');
 const subaccount=require('./subaccount');
 const budgetLib=require('./budget');
 const goalsLib=require('./goals');
+const goalImport=require('./goal-import');
 const auth=require('./auth');
 const mailer=require('./mailer');
 const mailSink=require('./mailsink');
@@ -190,7 +191,7 @@ function currentSession(req){
   return {hash:row.tokenHash,email:row.email,...rights};
 }
 function selectProfileCookie(res,id){res.setHeader('Set-Cookie',`finwealth_profile=${encodeURIComponent(id)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)}
-async function readJsonBody(req){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>20000)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
+async function readJsonBody(req,limit=20000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>limit)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
 function transactionSubcategory(transaction){
   const tag=(transaction.tags||[]).map(String).find(item=>item.startsWith(SUBCATEGORY_TAG_PREFIX));
   if(tag)return tag.slice(SUBCATEGORY_TAG_PREFIX.length).trim();
@@ -795,6 +796,15 @@ async function getCards(){
 const MAX_GOALS=60;
 // Các mốc lạm phát chung (Cài đặt › Lạm phát) cho mọi mục tiêu bật "Tính lạm phát". Đọc mỗi lần dùng (một dòng SQLite), bản ghi hỏng coi như chưa đặt.
 const inflationSteps=()=>{try{return goalsLib.cleanInflationSteps(store.setting('inflation')?.steps||[])}catch{return []}};
+// Mức tăng giá riêng dùng chung (vd. Học phí đại học 8%/năm): cùng bản ghi app_settings 'inflation' = {steps, indices}. Mục tiêu chỉ chọn mức, không đặt % riêng.
+const priceIndices=()=>{try{return goalsLib.cleanPriceIndices(store.setting('inflation')?.indices||[])}catch{return []}};
+const goalGrowth=()=>({steps:inflationSteps(),indices:priceIndices()});
+// Mục tiêu (mọi hồ sơ/nhóm) đang dùng từng mức riêng trong bảng bóc tách: Cài đặt không cho xóa mức đang dùng.
+function priceIndexUsage(){
+  const usage=new Map();
+  for(const goal of store.goalsWithBreakdown())for(const id of goalsLib.breakdownRateIds(goal.breakdown))usage.set(id,[...(usage.get(id)||[]),goal.name]);
+  return usage;
+}
 // Xóa đệm có khóa bắt đầu bằng prefix ở MỌI hồ sơ/nhóm (cài đặt chung đổi, vd. mốc lạm phát làm đổi số trong lịch Sắp tới của mọi hồ sơ).
 const dropDataCacheEverywhere=prefix=>{for(const key of [...dataCaches.keys()])if(key.includes(`:${prefix}`))dataCaches.delete(key)};
 const goalMoney=value=>`${Math.round(Number(value)||0).toLocaleString('vi-VN')} đ`;
@@ -994,7 +1004,8 @@ async function sharedGoalRows(exclude){
 // Sửa một mục tiêu, chạy trong ngữ cảnh phạm vi chứa nó. sharedEditor: người được chia sẻ (không hoàn thành/lưu trữ; chỉ đổi được tài khoản gắn của chính họ).
 async function updateGoal({session,scopeId,existing,input,today,sharedEditor=false}){
   const steps=inflationSteps();
-  let data=goalsLib.clean(input,{existing,today,inflationSteps:steps});
+  const indices=priceIndices();
+  let data=goalsLib.clean(input,{existing,today,inflationSteps:steps,priceIndices:indices});
   if(goalsLib.KINDS[existing.kind]?.retired&&['active','paused'].includes(data.status)&&!['active','paused'].includes(existing.status))throw badRequest('Số tháng sống được nay là báo cáo (Báo cáo › Số tháng sống được), không khôi phục thành mục tiêu được.');
   if(sharedEditor){
     if(data.status!==existing.status&&!['active','paused'].includes(data.status))throw Object.assign(new Error('Chỉ người tạo mục tiêu mới hoàn thành hoặc lưu trữ được.'),{status:403});
@@ -1011,7 +1022,7 @@ async function updateGoal({session,scopeId,existing,input,today,sharedEditor=fal
   const startKept=input.startValue===undefined||input.startValue===null||input.startValue===''||Number(input.startValue)===existing.startValue;
   const runwayNow=startKept&&data.kind==='runway'&&data.tier!==(existing.tier||'tier1')?(await getHealth()).runway.now||null:null;
   const startValue=goalsLib.rebasedStart({existing,data,startKept,added,removed,accounts,runwayNow});
-  if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue,links:data.links},{existing,today,inflationSteps:steps});
+  if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue,links:data.links},{existing,today,inflationSteps:steps,priceIndices:indices});
   store.saveGoal(scopeId,existing.id,{...data,completedAt:data.status==='done'?(existing.status==='done'&&existing.completedAt?existing.completedAt:today):null});
   if(existing.contribution?.mode==='auto'&&data.status!==existing.status)await setContributionBillActive(session,existing.contribution,data.status==='active');
   dropDataCacheEverywhere('upcoming:');
@@ -1020,7 +1031,7 @@ async function updateGoal({session,scopeId,existing,input,today,sharedEditor=fal
 async function sharedGoalWrite(req,res,session,goal,partText){
   if(req.method==='PUT'&&!partText){
     const scope=scopeById(goal.scopeId);if(!scope)throw notFound('Không tìm thấy mục tiêu.');
-    const input=await readJsonBody(req);
+    const input=await readJsonBody(req,200_000);
     await scope.run(()=>updateGoal({session,scopeId:goal.scopeId,existing:store.goal(goal.scopeId,goal.id),input,today:todayLocal(),sharedEditor:true}));
     return json(res,200,{data:{id:goal.id}});
   }
@@ -1065,7 +1076,7 @@ async function goalsOverviewOwn(){
   if(foreignIds.length){const extra=await foreignLinkAccounts(foreignIds),merged=new Map([...accounts,...extra]);merged.marketFailed=Boolean(accounts.marketFailed||extra.marketFailed);accounts=merged}
   const health=live.some(goal=>['networth','runway'].includes(goal.kind))?await getHealth().catch(()=>null):null,netWorth=health?.netWorth?.current;
   const members=groupMembers(),composition=members&&members.some(member=>member.common)&&live.some(goal=>goalsLib.isSaving(goal.kind)&&goal.links.length)?await goalComposition().catch(error=>{console.error(`Không tính được ai góp vào mục tiêu: ${error.message}`);return new Map()}):new Map();
-  const steps=inflationSteps();
+  const steps=inflationSteps(),indices=priceIndices();
   // Chi phí sinh hoạt dùng cho mục tiêu số tháng sống được: trung bình window tháng đã qua (health.js), kèm khoảng tháng để trang chi tiết ghi rõ.
   const livingInfo=health?.runway?{cost:health.runway.livingCost,window:health.runway.window,from:health.runway.months?.[0]?.month||null,to:health.runway.months?.at(-1)?.month||null}:null;
   const rows=goals.map(goal=>{
@@ -1073,7 +1084,7 @@ async function goalsOverviewOwn(){
     const fallback=shots.length?shots.at(-1).amount:goal.startValue;
     // Số tháng sống được theo nhóm tài sản của mục tiêu (tier1/2/3 của trang Sức khỏe); không tính được (chưa có chi phí sinh hoạt, hoặc lỗi đọc) thì giữ số chụp gần nhất.
     const months=goal.kind==='runway'?health?.runway?.now?.[`${goal.tier||'tier1'}Months`]:null,runwayMonths=Number.isFinite(months)?Math.round(months*100)/100:fallback;
-    const view=goalsLib.evaluate(goal,{inflationSteps:steps,entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
+    const view=goalsLib.evaluate(goal,{inflationSteps:steps,priceIndices:indices,entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
     return {goal,view,living:goal.kind==='runway'?livingInfo:null,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
   });
   // Không ghi ảnh chụp khi nguồn số liệu của mục tiêu lỗi lần này (giá vàng/ngoại tệ, trang Sức khỏe): số tạm thay thế (giá sổ sách, số chụp cũ) sẽ nằm lại trong lịch sử và làm sai đà, ngày dự kiến đạt, tình trạng.
@@ -1124,9 +1135,11 @@ function nestedGoalGroups(){
 // Có mục tiêu đang theo đuổi và có hạn ở hồ sơ đang xem (hoặc ở một thành viên khi xem nhóm) hay không: để khỏi tải số liệu khi không cần.
 const goalsHaveDeadlines=()=>[profileKey(),...(groupMembers()||[]).map(member=>member.id),...nestedGoalGroups().map(group=>group.id)].some(id=>store.goals(id).some(goal=>goal.status==='active'&&goal.targetDate));
 function goalPayload(row,detail=false){
-  const {goal,view}=row,{series,ideal,...light}=view,access=goalAccess(requestContext.getStore()?.session,goal);
+  const {goal,view}=row,{series,ideal,...rest}=view,access=goalAccess(requestContext.getStore()?.session,goal);
+  // Danh sách chỉ cần vài con số của bảng bóc tách; trang chi tiết nhận cả bảng (goal.breakdown) và lịch chi đã tính (view.breakdown).
+  const bd=rest.breakdown,light=bd?{...rest,breakdown:{totals:bd.totals,required:bd.required,firstMonth:bd.firstMonth,lastMonth:bd.lastMonth,stageCount:bd.stages.length,future:bd.future,idle:bd.idle,plan:bd.plan}}:rest;
   return {access,living:row.living||null,sharedWith:access==='owner'?(goal.sharedWith||[]).map(email=>({email,label:shareLabelOf(email)})):[],id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
-    view:detail?view:light,...(detail?{entries:[...row.entries].reverse()}:{})};
+    hasBreakdown:Boolean(goal.breakdown),view:detail?view:light,...(detail?{entries:[...row.entries].reverse(),breakdown:goal.breakdown||null}:{})};
 }
 // Khả năng tiết kiệm trung bình, chi phí sinh hoạt tháng và tài sản ròng từ trang Sức khỏe (gọi riêng vì trang này có thể tải chậm khi đệm nguội).
 async function goalsCapacity(){
@@ -1151,7 +1164,7 @@ async function goalsPlan(){
 }
 // Người có thể được ghi là người góp: thành viên là một người (hồ sơ chung của gia đình là quỹ, không phải người góp).
 const goalContributors=()=>(groupMembers()||[]).filter(member=>!member.common);
-const goalMeta=()=>({inflation:{steps:inflationSteps()},kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,statusLabels:goalsLib.STATUS_LABELS,milestones:goalsLib.MILESTONES,members:goalContributors().map(member=>({id:member.id,label:contributorOf(member)}))});
+const goalMeta=()=>({inflation:goalGrowth(),kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,statusLabels:goalsLib.STATUS_LABELS,milestones:goalsLib.MILESTONES,members:goalContributors().map(member=>({id:member.id,label:contributorOf(member)}))});
 async function getUpcoming(days){
   const today=todayLocal(),horizon=Math.min(120,Math.max(1,Math.round(Number(days))||30)),until=new Date(Date.parse(`${today}T00:00:00Z`)+horizon*86400000).toISOString().slice(0,10);
   return cached(`upcoming:${horizon}:${today}`,60_000,async()=>{
@@ -1698,7 +1711,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?)$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   if(req.method==='POST'&&url.pathname==='/api/refresh'){clearProfileCaches();return json(res,200,{data:{refreshed:true}})}
   // Ngân sách chung của nhóm: thiết lập ở Cài đặt (chủ), xem ở Báo cáo. Nhóm chọn bằng ?group=<id>; không có thì dùng nhóm đang xem.
@@ -1756,15 +1769,19 @@ async function handleApi(req, res, url) {
   }
   // Cài đặt › Lạm phát: các mốc dùng chung cho mọi mục tiêu bật "Tính lạm phát". Ai cũng xem được (để hộp thoại mục tiêu tính trước), chỉ chủ sửa.
   if(url.pathname==='/api/settings/inflation'){
-    if(req.method==='GET')return json(res,200,{data:{steps:inflationSteps(),canEdit:Boolean(session.owner)}});
+    const withUsage=indices=>{const usage=priceIndexUsage();return indices.map(item=>({...item,usedBy:usage.get(item.id)||[]}))};
+    if(req.method==='GET')return json(res,200,{data:{steps:inflationSteps(),indices:withUsage(priceIndices()),canEdit:Boolean(session.owner)}});
     if(req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
     if(!session.owner)throw Object.assign(new Error(OWNER_ONLY),{status:403});
-    const steps=goalsLib.cleanInflationSteps((await readJsonBody(req)).steps);
-    store.saveSetting('inflation',{steps});dropDataCacheEverywhere('upcoming:');
-    return json(res,200,{data:{steps}});
+    // Gửi từng phần: steps (mốc lạm phát chung) và/hoặc indices (mức tăng giá riêng); phần không gửi giữ nguyên.
+    const input=await readJsonBody(req),steps='steps' in input?goalsLib.cleanInflationSteps(input.steps):inflationSteps(),indices='indices' in input?goalsLib.cleanPriceIndices(input.indices):priceIndices();
+    const kept=new Set(indices.map(item=>item.id)),usage=priceIndexUsage(),removed=priceIndices().filter(item=>!kept.has(item.id)&&usage.has(item.id));
+    if(removed.length)throw badRequest(`Không xóa được ${removed.map(item=>`“${item.label}” (đang dùng ở mục tiêu ${usage.get(item.id).join(', ')})`).join('; ')}. Đổi các khoản đó sang mức khác trước.`);
+    store.saveSetting('inflation',{steps,indices});dropDataCacheEverywhere('upcoming:');
+    return json(res,200,{data:{steps,indices:withUsage(indices)}});
   }
   // Mục tiêu tài chính: mỗi hồ sơ/nhóm có danh sách riêng. Ở hồ sơ tổng hợp chỉ chủ được ghi (giống ngân sách chung), thành viên chỉ xem.
-  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates)|\/(\d+)(\/entries|\/contribution|\/share)?(?:\/(\d+))?)?$/);
+  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates|import)|\/(\d+)(\/entries|\/contribution|\/share)?(?:\/(\d+))?)?$/);
   if(goalRoute){
     // (?scope=<id> đã được chuyển sang phạm vi đích ở đầu handleApi.)
     const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',sharePart=partText==='/share',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
@@ -1809,6 +1826,13 @@ async function handleApi(req, res, url) {
       store.setGoalContribution(scopeId,goalId,saved);dropDataCache('upcoming:');
       return json(res,200,{data:{...saved,next:goalsLib.contributionNext(saved.day,today)}});
     }
+    // Nhập bảng bóc tách từ tệp (goal-import.js): chỉ đọc và trả bản nháp, không lưu gì. GET cho biết có đọc bằng AI được không.
+    if(special==='import'){
+      if(req.method==='GET')return json(res,200,{data:{ai:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null},maxBytes:goalImport.MAX_FILE_BYTES,canEditSettings:Boolean(session.owner)}});
+      if(req.method!=='POST')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
+      try{return json(res,200,{data:await goalImport.importGoalFile({input:await readJsonBody(req,3_200_000),config:advisorConfig,user:session?.email||'anonymous',today,growth:goalGrowth()})})}
+      catch(error){if(error instanceof goalImport.ImportError)return json(res,error.status,{message:error.message,code:error.code});throw error}
+    }
     if(req.method==='GET'&&special==='capacity')return json(res,200,{data:await goalsCapacity()});
     if(req.method==='GET'&&special==='due')return json(res,200,{data:await goalsDue(session,dueDays(url.searchParams.get('days')))});
     if(req.method==='GET'&&special==='plan')return json(res,200,{data:await goalsPlan()});
@@ -1817,7 +1841,7 @@ async function handleApi(req, res, url) {
       const allocated=goalsLib.allocatedByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),exclude);
       const pick=type=>[...accounts.entries()].filter(([,item])=>item.type===type&&item.active&&!(type==='asset'&&(item.card||item.group==='provision'))).map(([key,item])=>({key,profileId:item.profileId,accountId:item.id,name:item.name,balance:item.balance,group:item.group,profileLabel:item.profileLabel,allocated:allocated.get(key)||0,market:Boolean(item.market),maturityDate:item.saving?.maturityDate||null}))
         .sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name,'vi'));
-      return json(res,200,{data:{assets:pick('asset'),liabilities:pick('liability').filter(item=>item.balance<0),meta:{kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,presets:goalsLib.PRESETS,colors:goalsLib.COLORS,icons:goalsLib.ICONS,inflation:{steps:inflationSteps()}}}});
+      return json(res,200,{data:{assets:pick('asset'),liabilities:pick('liability').filter(item=>item.balance<0),meta:{kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,presets:goalsLib.PRESETS,colors:goalsLib.COLORS,icons:goalsLib.ICONS,inflation:goalGrowth()}}});
     }
     if(req.method==='GET'&&!goalId){
       const overview=await goalsOverview();
@@ -1829,9 +1853,9 @@ async function handleApi(req, res, url) {
       return json(res,200,{data:{...goalPayload(row,true),contribution:contribution||(row.goal.contribution?.mode==='auto'?{...row.goal.contribution,problems:[]}:null),inflows,canEdit,today,meta:goalMeta()}});
     }
     if(req.method==='POST'&&!goalId){
-      const input=await readJsonBody(req);
+      const input=await readJsonBody(req,200_000);
       if(store.goals(scopeId).length>=MAX_GOALS)throw badRequest(`Tối đa ${MAX_GOALS} mục tiêu cho mỗi hồ sơ.`);
-      const steps=inflationSteps(),data=goalsLib.clean({...input,startValue:0},{today,inflationSteps:steps});
+      const steps=inflationSteps(),data=goalsLib.clean({...input,startValue:0},{today,inflationSteps:steps,priceIndices:priceIndices()});
       if(goalsLib.KINDS[data.kind]?.retired)throw badRequest('Số tháng sống được nay là báo cáo, không tạo thành mục tiêu: xem Báo cáo › Số tháng sống được và đặt mốc dài hạn ở đó.');
       if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
       const accounts=data.links.length?await goalAccounts():new Map();goalCheckLinks(data.kind,data.links,accounts);
@@ -1849,7 +1873,7 @@ async function handleApi(req, res, url) {
       dropDataCache('upcoming:');return json(res,201,{data:{id}});
     }
     if(req.method==='PUT'&&goalId&&!entriesPart){
-      await updateGoal({session,scopeId,existing:findGoal(),input:await readJsonBody(req),today});
+      await updateGoal({session,scopeId,existing:findGoal(),input:await readJsonBody(req,200_000),today});
       return json(res,200,{data:{id:goalId}});
     }
     if(req.method==='DELETE'&&goalId&&!entriesPart){const goal=findGoal();await removeContributionBill(session,goal.contribution);store.deleteGoal(scopeId,goalId);dropDataCache('upcoming:');return json(res,200,{data:{ok:true}})}
@@ -2542,7 +2566,7 @@ function foreignRequestReason(req){
 }
 // Chỉ phục vụ các file giao diện; mã nguồn server và file cấu hình trong cùng thư mục không bao giờ được tải về.
 // Giao diện: có ETag (trình duyệt hỏi lại và nhận 304 nếu không đổi) và nén gzip; thư viện bên thứ ba đã ghim phiên bản nên cache vĩnh viễn.
-const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
+const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['goal-breakdown-ui.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
 // Bản cài lên màn hình chính iPhone: Safari lấy manifest và icon không kèm cookie nên phải tải được cả khi chưa đăng nhập (chỉ là logo, không có dữ liệu).
 const PUBLIC_FILES=new Set(['manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png']);
 const staticCache=new Map();

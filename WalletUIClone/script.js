@@ -1332,6 +1332,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // ===== Mục tiêu: tiết kiệm đạt số tiền X trước ngày Y, trả nợ, tài sản ròng. Tính toán nằm ở máy chủ (goals.js); phần dưới chỉ vẽ và gửi lệnh. =====
   // Công thức mục tiêu (ngày, lãi ghép, lạm phát, ngày góp kế tiếp) lấy thẳng từ goals.js (window.FinwealthGoals) — cùng tệp máy chủ dùng — để ô "thử mức góp" và gợi ý trong hộp thoại trả lời ngay khi gõ mà không lệch với máy chủ.
   const GOALS=window.FinwealthGoals;
+  // Bóc tách chi phí của mục tiêu (goal-breakdown-ui.js): phần trên trang chi tiết, hộp soạn bảng, nhập từ tệp Excel/CSV.
+  const BD=window.FinwealthGoalBreakdown.create({api,money,esc,toast,$,GOALS,get state(){return state},metric:(...args)=>goalMetric(...args),moneyShort:value=>moneyShort(value),closeGoalModal:()=>closeGoalModal(),openSettings:section=>{state.settingsSection=section;$('#nav-settings').click()},
+    reload:async id=>{await loadGoals();loadHomeGoals();if(id)openGoalDetail(id)}});
   const GOAL_STATUS={covered:'ok',short:'warn',ahead:'ok',on_track:'ok',behind:'warn',overdue:'danger',open:'muted',achieved:'info',done:'ok',paused:'muted',archived:'muted'};
   const GOAL_COLORS={blue:'#2563eb',green:'#16a34a',orange:'#ea580c',purple:'#7c3aed',red:'#dc2626',teal:'#0d9488',pink:'#db2777',slate:'#475569'};
   const GOAL_WORDS={save:{current:'Đã có',remaining:'Còn thiếu',target:'Mục tiêu'},debt:{current:'Đã trả',remaining:'Còn phải trả',target:'Cần trả'},lend:{current:'Đã chuẩn bị',remaining:'Còn thiếu',target:'Cần cho vay'},networth:{current:'Hiện có',remaining:'Còn thiếu',target:'Mục tiêu'},runway:{current:'Hiện có',remaining:'Còn thiếu',target:'Mục tiêu'}};
@@ -1404,6 +1407,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(view.requiredMonthly!==null&&goal.status!=='done'&&!goalRegular(goal)&&!goalCoveredByReturn(goal)&&view.idle)facts.push(`<span title="Mục tiêu không góp đều (góp khi có phát sinh hoặc chờ tài sản tăng giá)${Number(goal.annualRate)>0?`; đã tính tăng ${numberText(goal.annualRate,2)}%/năm như bạn đặt`:'; chưa đặt mức tăng giá kỳ vọng'}"><i data-lucide="hourglass"></i>Góp khi phát sinh · ${goalIdleShortText(goal)}</span>`);
     else if(view.requiredMonthly!==null&&goal.status!=='done')facts.push(goalCoveredByReturn(goal)?`<span title="Số đang có, sinh lời ${numberText(goal.annualRate,2)}%/năm như bạn đặt, tự đủ mục tiêu khi tới hạn"><i data-lucide="trending-up"></i>Không cần góp thêm (nhờ lãi kỳ vọng ${numberText(goal.annualRate,2)}%/năm)</span>`:`<span><i data-lucide="trending-up"></i>${goalRegular(goal)?`Cần tối thiểu ${money(view.requiredMonthly)}/tháng để kịp hạn`:`Cần góp ${money(view.requiredMonthly)}/tháng`}</span>`);
     if(goal.contribution&&['active','paused'].includes(goal.status))facts.push(`<span><i data-lucide="repeat"></i>Tự động góp ${money(goal.contribution.amount)}/tháng (ngày ${goal.contribution.day})</span>`);
+    if(goal.hasBreakdown)facts.push(BD.cardFact(goal));
     if(view.projected?.date&&goal.status!=='done'&&!view.achieved&&!(goal.targetDate&&view.projected.onTime))facts.push(`<span><i data-lucide="flag"></i>Dự kiến đạt ${goalMonthYear(view.projected.date)}</span>`);
     return facts.join('');
   }
@@ -1508,7 +1512,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function renderGoals(){
     const data=state.goals,box=$('#goalsContent');if(!data)return;
-    $('#openAddGoal').hidden=!data.canEdit;
+    $('#openAddGoal').hidden=!data.canEdit;$('#openImportGoal').hidden=!data.canEdit;
     if(state.goalDetailId){box.hidden=true;$('#goalDetail').hidden=false;renderGoalDetail();return}
     box.hidden=false;$('#goalDetail').hidden=true;
     if(!data.goals.length){
@@ -1551,6 +1555,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ----- Trang chi tiết -----
   function goalWhatIf(goal,monthly){
+    if(goal.view.breakdown&&goal.breakdown)return BD.whatIf(goal,monthly);
     const view=goal.view,runway=goal.kind==='runway',rate=goal.kind==='debt'||runway?0:(goal.annualRate||0),unitMonthly=runway?(view.livingCost>0?monthly/view.livingCost:0):monthly,months=goalMonthsToReach(view.current,view.goalAmount,unitMonthly,rate,!isSavingKind(goal.kind));
     if(view.achieved)return 'Mục tiêu đã đạt.';
     if(runway&&!(view.livingCost>0))return 'Chưa có chi phí sinh hoạt để đổi số tiền ra số tháng sống được.';
@@ -1624,14 +1629,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const rate=Number(goal.annualRate)>0?Number(goal.annualRate):0,waiting=!goalRegular(goal)&&Boolean(goal.targetDate)&&['active','paused'].includes(goal.status)&&!view.achieved&&!goalCoveredByReturn(goal);
     const unitValue=value=>goal.kind==='runway'?goalMonthsText(value):money(Math.round(value));
     const rateMetric=goalMetric('Lãi / tăng giá kỳ vọng',rate?`${numberText(rate,2)}%/năm`:'Chưa đặt',rate?'Dùng cho “nếu không góp thêm” và dự kiến đạt · đổi ở phần Sửa':'Mục tiêu không góp đều nên không so vượt/chậm với kế hoạch góp. Đặt mức này ở phần Sửa để biết tài sản tự tăng có đủ khi tới hạn không',rate?'':'warn');
-    const metrics=[
+    let metrics=[
       goalMetric(words.current,goalVal(goal,view.current),goal.kind==='debt'?`trên ${money(view.goalAmount)} cần trả (dư nợ lúc bắt đầu ${money(goal.startValue)})`:goal.kind==='runway'?`trên ${goalMonthsText(goal.target)} · ${Math.round(view.percent)}% · nhóm: ${esc(goalTierLabel(goal))}`:`trên ${money(goalTargetNow(goal))}${view.inflation?' theo giá hôm nay':''} · ${Math.round(view.percent)}%${view.inflation?` · khi tới hạn cần ${money(view.goalAmount)} (đã tính lạm phát)`:''}`),
       goalMetric(`${words.remaining}${view.inflation?' (giá hôm nay)':''}`,goalVal(goal,Math.max(remainingValue,0)),goal.kind==='runway'&&view.livingCost>0?`≈ ${money(Math.max(remainingValue,0)*view.livingCost)} theo chi phí sinh hoạt ${money(view.livingCost)}/tháng${goalLivingSpan(goal)?` (${goalLivingSpan(goal)})`:''}`:goal.kind==='debt'?`dư nợ hiện tại ${money(view.debt)}${goal.target>0?`, mục tiêu còn ${money(goal.target)}`:''}`:view.achieved?'Đã đủ':waiting&&view.requiredMonthly>0?`muốn góp đều để kịp hạn: khoảng ${money(view.requiredMonthly)}/tháng`:''),
       waiting?(rate&&view.idle?goalMetric('Nếu không góp thêm',unitValue(view.idle.atDeadline),`đến hạn ${formatDay(goal.targetDate)}, tăng ${numberText(rate,2)}%/năm như bạn đặt → ${view.idle.shortfall>0.5?`còn thiếu ${unitValue(view.idle.shortfall)}`:'đủ mục tiêu'}`,view.idle.shortfall>0.5?'neg':'pos'):rateMetric):
       goalMetric(goalRegular(goal)&&!goalCoveredByReturn(goal)?'Cần tối thiểu mỗi tháng':'Cần góp mỗi tháng',view.requiredMonthly!==null?money(view.requiredMonthly):'—',goalCoveredByReturn(goal)?`Không cần góp thêm: ${money(view.current)} đang có, sinh lời ${numberText(goal.annualRate,2)}%/năm như bạn đặt, tự đủ ${money(view.goalAmount)} khi tới hạn ${formatDay(goal.targetDate)}. Kết quả phụ thuộc vào mức lãi này: nếu không sinh lời thì cần khoảng ${money(goalRoundUp(goalRequiredMonthly(view.current,view.goalAmount,view.monthsLeft,0)))}/tháng.`:view.requiredMonthly!==null?`để kịp hạn ${formatDay(goal.targetDate)}${goal.annualRate&&goal.kind!=='debt'?` (đã tính lãi ${goal.annualRate}%/năm)`:''}${view.inflation?' và lạm phát':''}${goalRegular(goal)?(()=>{const paying=goal.contribution?.mode==='auto'?Number(goal.contribution.amount):Number(goal.monthlyPlan)||0;return ` · bạn góp đều ${money(paying)}/tháng${paying>=view.requiredMonthly?` (dư ${money(paying-view.requiredMonthly)})`:` (thiếu ${money(view.requiredMonthly-paying)})`}`})():''}${goal.kind==='runway'&&view.requiredUnits?` · thêm ${goalMonthsText(view.requiredUnits)} sống mỗi tháng`:''}`:goal.targetDate?(view.daysLeft<0?'Đã quá hạn':'Đã đủ hoặc hôm nay là hạn'):'Chưa đặt hạn'),
       goalMetric('Dự kiến đạt',projected,projectedNote,view.projected&&view.projected.date&&goal.targetDate?(view.projected.onTime?'pos':'neg'):'')
     ];
-    const extra=[
+    let extra=[
       goalMetric('Đà hiện tại',view.pace===null?'—':`${view.pace<0?'−':''}${goal.kind==='runway'?goalMonthsText(Math.abs(view.pace)):money(Math.abs(view.pace))}/tháng`,view.pace===null?'Cần ít nhất 14 ngày dữ liệu':`${goalRegular(goal)?'':'gồm cả tăng giá và khoản góp · '}trung bình tối đa 90 ngày gần nhất${goal.kind==='runway'&&view.paceMoney!==null?` · ≈ ${money(Math.abs(view.paceMoney))}/tháng`:''}`,view.pace!==null&&view.pace<0?'neg':''),
       waiting?(rate?rateMetric:''):!goalRegular(goal)?rateMetric:
       goalMetric('Tiến độ so với kế hoạch',view.gap===null?'—':`${view.gap>=0?'+':'−'}${goalVal(goal,Math.abs(view.gap))}`,lead||'Cần đặt hạn để có đường kế hoạch',view.gap===null?'':view.gap>=0?'pos':'neg'),
@@ -1639,6 +1644,8 @@ document.addEventListener('DOMContentLoaded', () => {
       goalMetric('Mốc tiếp theo',view.milestones.next?goalVal(goal,goalTargetNow(goal)*view.milestones.next/100):'Đã xong',view.milestones.next?`= ${view.milestones.next}% mục tiêu${view.inflation?' theo giá hôm nay':''} · đang ở ${Math.min(Math.round(view.percentRaw),view.milestones.next-1)}%, còn ${goalVal(goal,Math.max(goalTargetNow(goal)*view.milestones.next/100-view.current,0))} nữa thì chạm mốc`:'Đã đạt đủ 100%'),
       goalMetric('Bắt đầu',formatDay(goal.startDate),goal.targetDate?`hạn ${formatDay(goal.targetDate)}`:'không đặt hạn')
     ].filter(Boolean);
+    // Mục tiêu có bảng bóc tách: chi nhiều lần trong nhiều năm, đo bằng quỹ có đủ cho mọi khoản chi không (không có đường kế hoạch thẳng, ngày dự kiến đạt).
+    if(view.breakdown&&goal.breakdown){metrics=BD.metrics(goal);extra=[extra[0],...BD.extraMetrics(goal),extra.at(-1)]}
     const gapNote=view.planGap!==null&&view.planGap>0&&goal.monthlyPlan?`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Mức dự định góp ${money(goal.monthlyPlan)}/tháng thấp hơn mức cần ${money(view.requiredMonthly)}/tháng để kịp hạn. Tăng mức góp, kéo dài hạn hoặc giảm số tiền mục tiêu.</span></div>`:'';
     const inflationNote=view.inflation?`<div class="goal-alert info"><i data-lucide="trending-up"></i><span>Số tiền mục tiêu <b>${money(view.inflation.baseAmount)}</b> tính theo giá ngày ${formatDay(view.inflation.priceDate)}. Với lạm phát theo các mốc ở Cài đặt (bình quân <b>${numberText(view.inflation.rate,2)}%/năm</b>), đến hạn ${formatDay(goal.targetDate)} cần khoảng <b>${money(view.goalAmount)}</b> (thêm ${money(view.inflation.extra)}). Mọi con số tiến độ ở đây đã tính theo số tiền đó.</span></div>`:'';
     const whatIfInitial=goal.monthlyPlan||view.requiredMonthly||(view.paceMoney>0?Math.round(view.paceMoney):'');
@@ -1649,11 +1656,11 @@ document.addEventListener('DOMContentLoaded', () => {
       +(shared?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu <b>${esc(goal.owner?.label||'')}</b> chia sẻ với bạn. Bạn sửa được thông tin và góp bằng cách <b>gắn tài khoản của bạn</b> (nút Sửa › Tài khoản gắn với mục tiêu): số dư tài khoản đó tự cộng vào tiến độ, ghi rõ phần của bạn. Chỉ người tạo mới xóa, hoàn thành hoặc đổi danh sách chia sẻ.</span></div>`
       :goal.owner?`<div class="goal-alert info"><i data-lucide="users"></i><span>Mục tiêu của ${goal.owner.group?'nhóm':'hồ sơ'} <b>${esc(goal.owner.label)}</b>, chỉ xem ở đây. Muốn sửa hoặc ghi khoản góp, chuyển sang ${goal.owner.group?'nhóm':'hồ sơ'} đó. <button type="button" class="health-link-btn" data-goal-action="open-owner" data-owner="${esc(goal.owner.id)}" data-id="${goal.id}">Mở ${goal.owner.group?'nhóm':'hồ sơ'} ${esc(goal.owner.label)}</button></span></div>`:'')
       +`<div class="goal-detail-bar">${goalBarHtml(goal)}<div class="goal-amounts">${goalAmountsLine(goal)}</div><div class="goal-milestones">${state.goals.meta.milestones.map(point=>`<span class="${view.milestones.reached.includes(point)?'on':''}"><i data-lucide="${view.milestones.reached.includes(point)?'circle-check':'circle'}"></i>${point}%</span>`).join('')}</div></div>`
-      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`
+      +gapNote+inflationNote+`<div class="report-metric-grid">${metrics.join('')}</div><div class="report-metric-grid">${extra.join('')}</div>`+BD.sectionHtml(goal,canEdit&&!shared)
       +`<section class="health-section"><div class="health-section-head"><h2>Tiến độ theo thời gian</h2><p>${view.ideal?'Đường nét đứt là kế hoạch từ lúc bắt đầu đến hạn.':!goalRegular(goal)&&goal.targetDate?(view.growth?`Mục tiêu không góp đều nên không có đường kế hoạch góp. Đường nét đứt là giá trị nếu chỉ chờ tăng ${numberText(goal.annualRate,2)}%/năm, không góp thêm.`:'Mục tiêu không góp đều nên không có đường kế hoạch góp; đường xanh là mức mục tiêu.'):'Chưa đặt hạn nên chưa có đường kế hoạch.'}</p></div><div class="goal-chart"><canvas id="goalChart" aria-label="Biểu đồ tiến độ mục tiêu" role="img"></canvas></div></section>`
       +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
-    lucide.createIcons();drawGoalChart(goal);
+    lucide.createIcons();drawGoalChart(goal);BD.afterRender(goal);
   }
   function drawGoalChart(goal){
     const canvas=$('#goalChart');if(state.goalChart){state.goalChart.destroy();state.goalChart=null}
@@ -1735,6 +1742,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#goalInflationHint').innerHTML=!steps.length?'Chưa đặt mốc lạm phát. Đặt ở <a href="#settings-inflation" data-open-settings="inflation" class="card-link">Cài đặt › Lạm phát</a> rồi bật cho mục tiêu này.'
       :inflation?(date?(nominal>target?`${money(target)} theo giá hôm nay ≈ <b>${money(nominal)}</b> khi tới hạn ${formatDay(date)} (bình quân ${numberText(average,2)}%/năm).`:''):'Đặt hạn hoàn thành để tính lạm phát.')
       :`Mốc hiện tại: ${esc(inflationStepsText(steps))}.`;
+    if(BD.formHint({date,plan,rate,hint}))return;
     if(current===null){hint.textContent='';return}
     if(nominal>0&&current>=nominal){hint.textContent='Số đang có đã đạt mục tiêu.';return}
     if(!(nominal>0)||!date||goalDiff(today,date)<=0){hint.textContent=nominal>0&&current>0?`Đang có ${money(current)} (${Math.round(current/nominal*100)}% mục tiêu).`:'';return}
@@ -1834,7 +1842,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Lưới ngày 1–31 (7 cột như lịch) thay cho ô chọn của trình duyệt: danh sách 31 dòng bị cắt ở mép cửa sổ, không cuộn tới ngày 30 được.
       state.goalModal.autoDay=Number(goal?.contribution?.day)||5;
       $('#goalFormAutoDay').innerHTML=Array.from({length:31},(_,index)=>`<button type="button" role="radio" data-goal-day="${index+1}"${index>=28?' title="Tháng không có ngày này thì chuyển vào ngày cuối tháng"':''}>${index+1}</button>`).join('');goalWayDaySync();
-      goalSyncPickers();goalSyncKind();
+      goalSyncPickers();goalSyncKind();BD.formSync(goal);goalFormHints();
       $('#goalModal').classList.add('open');lucide.createIcons();
       if(focus==='way'&&!$('#goalWayBox').hidden)$('#goalWayBox').scrollIntoView({block:'center'});else $('#goalName').focus();
       if(!state.goalCapacity)loadGoalCapacity().then(goalFormHints);
@@ -2362,6 +2370,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#goalDetail').addEventListener('input',event=>{if(event.target.id==='goalWhatIf'&&state.goalDetail)$('#goalWhatIfOut').innerHTML=goalWhatIf(state.goalDetail,Number(event.target.value)||0)});
   $('#refreshGoals').addEventListener('click',()=>loadGoals());
   $('#openAddGoal').addEventListener('click',()=>openGoalModal());
+  $('#openImportGoal').addEventListener('click',()=>BD.openImport());
   $('#closeGoalModal').addEventListener('click',closeGoalModal);$('#cancelGoalModal').addEventListener('click',closeGoalModal);
   $('#saveGoal').addEventListener('click',saveGoal);
   document.addEventListener('click',event=>{
@@ -2623,7 +2632,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {key:'groups',label:'Nhóm hồ sơ',icon:'users',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderGroupSettings()},
     {key:'roles',label:'Vai trò hồ sơ',icon:'user-cog',load:async()=>{state.groupSettings=(await api('/profile-groups')).data},render:()=>renderProfileRoles()},
     {key:'security',label:'Đăng nhập',icon:'shield-check',load:async()=>{state.totp=(await api('/auth/totp')).data;state.totpSetup=null},render:()=>renderTotpSettings()},
-    {key:'inflation',label:'Lạm phát',icon:'trending-up',load:async()=>{state.inflationSettings=(await api('/settings/inflation')).data;state.inflationDraft=state.inflationSettings.steps.map(step=>({...step}))},render:()=>renderInflationSettings()}
+    {key:'inflation',label:'Lạm phát',icon:'trending-up',load:async()=>{state.inflationSettings=(await api('/settings/inflation')).data;state.inflationDraft=state.inflationSettings.steps.map(step=>({...step}));state.inflationIndexDraft=(state.inflationSettings.indices||[]).map(item=>({...item}))},render:()=>renderInflationSettings()}
   ];
   // ----- Mục "Đăng nhập": bật đăng nhập bằng mã ứng dụng Authenticator (TOTP) cho chính tài khoản đang dùng -----
   // Mã chỉ dùng được khi truy cập qua máy này, mạng nội bộ hoặc Tailscale; nơi khác vẫn cần mật khẩu (máy chủ kiểm, totp.isLocalNetwork).
@@ -2673,11 +2682,41 @@ document.addEventListener('DOMContentLoaded', () => {
     const rows=draft.map((step,index)=>`<tr><td>${edit?`<input type="number" class="form-input" style="max-width:110px" min="2000" max="2100" step="1" inputmode="numeric" value="${esc(step.from)}" data-inflation-field="from" data-index="${index}" aria-label="Từ năm">`:esc(step.from)}</td>`
       +`<td>${edit?`<input type="number" class="form-input" style="max-width:110px" min="0" max="30" step="0.1" inputmode="decimal" value="${esc(step.rate)}" data-inflation-field="rate" data-index="${index}" aria-label="Lạm phát %/năm">`:`${numberText(step.rate,2)}%`}</td>`
       +`<td class="muted">${index===0?'cả các năm trước đó':''}</td><td>${edit?`<button type="button" class="btn-cancel compact-btn" data-inflation-remove="${index}">Xóa</button>`:''}</td></tr>`).join('');
-    return `<div class="settings-card"><div class="settings-card-head"><h2>Lạm phát</h2><p>Mức lạm phát giá dùng chung cho mọi mục tiêu tiết kiệm có bật “Tính lạm phát”: số tiền bạn nhập cho mục tiêu là giá hôm nay, số cần có khi tới hạn được nhân theo các mốc dưới đây. Mỗi mốc áp dụng từ đầu năm đó tới mốc kế tiếp; các năm trước mốc đầu tiên dùng mức của mốc đầu tiên. Đổi mốc thì mọi mục tiêu tự tính lại.${edit?'':' Chỉ chủ tài khoản sửa được.'}</p></div>`
+    return `<div class="settings-card"><div class="settings-card-head"><h2>Lạm phát</h2><p>Mức lạm phát giá dùng chung cho cả hệ thống: mục tiêu tiết kiệm có bật “Tính lạm phát” (số tiền bạn nhập là giá hôm nay, số cần có khi tới hạn được nhân theo các mốc dưới đây) và mọi khoản chọn “Lạm phát chung” trong bảng bóc tách chi phí của mục tiêu. Mỗi mốc áp dụng từ đầu năm đó tới mốc kế tiếp; các năm trước mốc đầu tiên dùng mức của mốc đầu tiên. Đổi mốc thì mọi mục tiêu tự tính lại.${edit?'':' Chỉ chủ tài khoản sửa được.'}</p></div>`
       +`<div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Từ năm</th><th>Lạm phát (%/năm)</th><th></th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">Chưa có mốc nào.</td></tr>'}</tbody></table></div>`
       +(edit?`<div class="group-actions"><button type="button" class="btn-cancel" data-inflation-add><i data-lucide="plus"></i> Thêm mốc</button><button type="button" class="btn-save" data-inflation-save><i data-lucide="save"></i> Lưu</button></div>`:'')
-      +`<div id="inflationPreview" class="inflation-preview">${inflationPreviewHtml(draft)}</div></div>`;
+      +`<div id="inflationPreview" class="inflation-preview">${inflationPreviewHtml(draft)}</div></div>`+inflationIndicesHtml();
   }
+  // Mức tăng giá riêng dùng chung (bảng bóc tách chi phí của mục tiêu): loại chi tăng khác lạm phát chung, vd. học phí đại học. Mục tiêu chỉ chọn mức, không đặt % riêng.
+  function inflationIndicesHtml(){
+    const edit=state.inflationSettings.canEdit,draft=state.inflationIndexDraft||[];
+    const rows=draft.map((item,index)=>`<tr><td>${edit?`<input type="text" class="form-input" maxlength="80" value="${esc(item.label)}" data-index-field="label" data-index="${index}" aria-label="Tên mức tăng giá" placeholder="Vd. Học phí đại học">`:esc(item.label)}</td>`
+      +`<td>${edit?`<input type="number" class="form-input" style="max-width:110px" min="-20" max="60" step="0.1" inputmode="decimal" value="${esc(item.rate)}" data-index-field="rate" data-index="${index}" aria-label="%/năm">`:`${numberText(item.rate,2)}%`}</td>`
+      +`<td class="muted">${item.usedBy?.length?esc(item.usedBy.join(', ')):'—'}</td><td>${edit?`<button type="button" class="btn-cancel compact-btn" data-index-remove="${index}"${item.usedBy?.length?' disabled title="Đang dùng ở mục tiêu: đổi các khoản đó sang mức khác trước"':''}>Xóa</button>`:''}</td></tr>`).join('');
+    return `<div class="settings-card"><div class="settings-card-head"><h2>Mức tăng giá riêng</h2><p>Cho loại chi tăng nhanh/chậm hơn lạm phát chung, vd. “Học phí đại học” 8%/năm. Dùng chung cho mọi bảng bóc tách chi phí của mục tiêu: mỗi khoản chi chỉ chọn lạm phát chung, một mức ở đây hoặc không tăng giá. Đổi % thì mọi mục tiêu dùng mức đó tự tính lại.${edit?'':' Chỉ chủ tài khoản sửa được.'}</p></div>`
+      +`<div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Tên</th><th>%/năm</th><th>Đang dùng ở mục tiêu</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="muted">Chưa có mức riêng nào.</td></tr>'}</tbody></table></div>`
+      +(edit?`<div class="group-actions"><button type="button" class="btn-cancel" data-index-add><i data-lucide="plus"></i> Thêm mức</button><button type="button" class="btn-save" data-index-save><i data-lucide="save"></i> Lưu</button></div>`:'')+'</div>';
+  }
+  $('#settingsContent').addEventListener('input',event=>{
+    const field=event.target.dataset?.indexField;if(!field||!state.inflationIndexDraft)return;
+    const item=state.inflationIndexDraft[Number(event.target.dataset.index)];if(!item)return;
+    item[field]=field==='rate'?(event.target.value===''?'':Number(event.target.value)):event.target.value;
+  });
+  $('#settingsContent').addEventListener('click',async event=>{
+    const add=event.target.closest('[data-index-add]'),remove=event.target.closest('[data-index-remove]'),save=event.target.closest('[data-index-save]');
+    if(!add&&!remove&&!save)return;
+    if(add)state.inflationIndexDraft.push({label:'',rate:''});
+    if(remove)state.inflationIndexDraft.splice(Number(remove.dataset.indexRemove),1);
+    if(save){
+      save.disabled=true;
+      try{
+        const indices=(await api('/settings/inflation',{method:'PUT',body:JSON.stringify({indices:state.inflationIndexDraft.filter(item=>String(item.label).trim()||item.rate!=='').map(({id,label,rate})=>({id,label,rate}))})})).data.indices;
+        state.inflationSettings.indices=indices;state.inflationIndexDraft=indices.map(item=>({...item}));state.goalOptions=null;if(state.goals?.meta)state.goals.meta.inflation={...state.goals.meta.inflation,indices};
+        toast('Đã lưu mức tăng giá riêng. Mục tiêu dùng các mức này được tính lại.');
+      }catch(error){toast(error.message,true)}finally{save.disabled=false}
+    }
+    $('#settingsContent').innerHTML=renderInflationSettings();lucide.createIcons();
+  });
   $('#settingsContent').addEventListener('input',event=>{
     const field=event.target.dataset?.inflationField;if(!field||!state.inflationDraft)return;
     const step=state.inflationDraft[Number(event.target.dataset.index)];if(!step)return;
@@ -2692,7 +2731,7 @@ document.addEventListener('DOMContentLoaded', () => {
       save.disabled=true;
       try{
         const steps=(await api('/settings/inflation',{method:'PUT',body:JSON.stringify({steps:state.inflationDraft.filter(step=>step.from!==''||step.rate!=='')})})).data.steps;
-        state.inflationSettings.steps=steps;state.inflationDraft=steps.map(step=>({...step}));state.goalOptions=null;toast('Đã lưu các mốc lạm phát. Mục tiêu có bật lạm phát được tính lại theo mốc mới.');
+        state.inflationSettings.steps=steps;if(state.goals?.meta)state.goals.meta.inflation={...state.goals.meta.inflation,steps};state.inflationDraft=steps.map(step=>({...step}));state.goalOptions=null;toast('Đã lưu các mốc lạm phát. Mục tiêu có bật lạm phát được tính lại theo mốc mới.');
       }catch(error){toast(error.message,true)}finally{save.disabled=false}
     }
     $('#settingsContent').innerHTML=renderInflationSettings();lucide.createIcons();

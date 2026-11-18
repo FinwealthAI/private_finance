@@ -163,6 +163,230 @@ function paceOf(series,current,today){
   return (current-valueAt(series,from))/(days/MONTH_DAYS);
 }
 
+// ----- Bóc tách chi phí: căn cứ cho số tiền mục tiêu -----
+// Mục tiêu tiết kiệm có thể kèm bảng bóc tách (goal.breakdown): số tiền mục tiêu và hạn KHÔNG nhập tay mà tính từ bảng.
+// breakdown = {baseYear: năm của giá hôm nay, contingency: % dự phòng trên tổng,
+//   stages: [{name, start: 'YYYY-MM' (tháng chi khoản đầu tiên), years: số năm (1 = chi một lần), note, items: [{name, amount: đồng MỖI NĂM theo giá năm gốc, rate}]}],
+//   params: [{label, value}] giả định gốc của tệp (năm sinh của con...), chỉ để hiển thị, source: {file, method: template|ai|manual, model, at},
+//   fundBy: 'YYYY-MM-DD' hạn GÓP XONG (= "Hạn hoàn thành" của mục tiêu) nếu muốn góp xong trước lần chi cuối, vd. trước khi con vào đại học hoặc trước khi nghỉ hưu;
+//     sau hạn đó không góp nữa, quỹ (vẫn sinh lãi) tự chi các khoản còn lại. Không đặt = góp tới lần chi cuối}.
+// Mức tăng giá KHÔNG đặt theo từng mục tiêu: mỗi khoản chi chỉ CHỌN một mức chung của hệ thống (Cài đặt › Lạm phát), giống cách mục tiêu thường chỉ bật/tắt "Tính lạm phát":
+//   rate = 'inflation' lạm phát chung (các mốc %/năm theo năm), = id một mức tăng giá riêng dùng chung (vd. "Học phí đại học" 8%/năm), = '' không tăng giá.
+//   growth = {steps (mốc lạm phát), indices (mức tăng giá riêng)} đọc từ Cài đặt, truyền vào mọi phép tính; đổi Cài đặt thì mọi bảng tự tính lại.
+// Mỗi giai đoạn chi mỗi năm một lần vào tháng bắt đầu (năm thứ k: start + k năm); khoản chi năm Y = amount × hệ số tăng giá từ năm gốc tới năm Y, cộng thêm % dự phòng.
+// Tiền đang chờ chi được đầu tư theo lãi kỳ vọng của mục tiêu: số cần góp mỗi tháng là mức góp nhỏ nhất để quỹ không lần nào thiếu tiền chi, tính tới khoản chi cuối.
+const GENERAL_RATE='inflation';
+const BREAKDOWN_LIMITS={stages:30,items:25,params:30,years:50,indices:20};
+const BREAKDOWN_MONTH=/^\d{4}-(0[1-9]|1[0-2])$/;
+const monthOffset=(today,month)=>{const [ty,tm]=String(today).slice(0,7).split('-').map(Number),[y,m]=String(month).slice(0,7).split('-').map(Number);return (y-ty)*12+(m-tm)};
+const monthAfter=(month,add)=>{const [y,m]=month.split('-').map(Number),index=y*12+(m-1)+add;return `${Math.floor(index/12)}-${String(index%12+1).padStart(2,'0')}`};
+const plainLabel=text=>String(text??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().replace(/\s+/g,' ').trim();
+const slugId=text=>plainLabel(text).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'muc';
+// Mức tăng giá riêng dùng chung (Cài đặt › Lạm phát): [{id, label, rate %/năm}] — cho loại chi tăng khác lạm phát chung (học phí đại học, giá nhà...).
+function cleanPriceIndices(raw){
+  if(raw===undefined||raw===null)return [];
+  if(!Array.isArray(raw))throw bad('Danh sách mức tăng giá riêng không hợp lệ.');
+  if(raw.length>BREAKDOWN_LIMITS.indices)throw bad(`Tối đa ${BREAKDOWN_LIMITS.indices} mức tăng giá riêng.`);
+  const ids=new Set(),labels=new Set();
+  return raw.map((item,index)=>{
+    const label=String(item?.label??'').replace(/\s+/g,' ').trim().slice(0,80),rate=Math.round(Number(item?.rate)*100)/100;
+    if(!label)throw bad(`Mức tăng giá riêng thứ ${index+1}: thiếu tên.`);
+    if(plainLabel(label)==='lam phat chung')throw bad('“Lạm phát chung” là các mốc ở trên, không đặt thành mức riêng.');
+    if(labels.has(plainLabel(label)))throw bad(`Mức tăng giá “${label}” bị trùng tên.`);
+    if(!Number.isFinite(rate)||rate<-20||rate>INFLATION_MAX_RATE*2)throw bad(`Mức tăng giá “${label}” phải từ −20 đến ${INFLATION_MAX_RATE*2} %/năm.`);
+    let id=/^[a-z0-9_-]{1,24}$/.test(String(item?.id||''))&&item.id!==GENERAL_RATE?String(item.id):slugId(label);
+    while(ids.has(id)||id===GENERAL_RATE)id=`${id.slice(0,22)}-${index+1}`;
+    ids.add(id);labels.add(plainLabel(label));
+    return {id,label,rate};
+  });
+}
+// Hệ số lạm phát chung theo NĂM từ năm gốc tới năm chi: nhân (1 + mức của từng năm). Chưa có mốc thì 1 (không tăng).
+function yearsFactor(steps,from,to){
+  if(!steps?.length||from===to)return 1;
+  let factor=1;
+  for(let year=Math.min(from,to);year<Math.max(from,to);year++)factor*=1+inflationRateFor(steps,year)/100;
+  return to>from?factor:1/factor;
+}
+const growthIndex=(rate,growth)=>(growth?.indices||[]).find(item=>item.id===rate)||null;
+// Hệ số tăng giá của một khoản chi: lạm phát chung, một mức riêng, hoặc không tăng. Mức riêng không còn trong Cài đặt thì tính như lạm phát chung.
+function growthFactor(rate,growth,baseYear,year){
+  if(rate==='')return 1;
+  const index=rate===GENERAL_RATE?null:growthIndex(rate,growth);
+  return index?Math.pow(1+index.rate/100,year-baseYear):yearsFactor(growth?.steps,baseYear,year);
+}
+const stepsText=steps=>steps?.length?steps.map(step=>`${step.rate}%/năm từ ${step.from}`).join(', '):'chưa đặt mốc';
+function rateInfo(rate,growth){
+  if(rate==='')return {label:'Không tăng giá',text:'0%'};
+  const index=rate===GENERAL_RATE?null:growthIndex(rate,growth);
+  if(index)return {label:index.label,text:`${index.rate}%/năm`};
+  return {label:'Lạm phát chung',text:stepsText(growth?.steps),missing:rate!==GENERAL_RATE};
+}
+// indices: danh sách mức riêng hiện có để kiểm id (máy chủ truyền từ Cài đặt); null = không kiểm.
+function cleanBreakdown(input,{indices=null}={}){
+  if(input===null||input===undefined||input==='')return null;
+  if(typeof input!=='object'||Array.isArray(input))throw bad('Bảng bóc tách không hợp lệ.');
+  const text=(value,max)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
+  const baseYear=Math.round(Number(input.baseYear));
+  if(!Number.isInteger(baseYear)||baseYear<2000||baseYear>2100)throw bad('Năm gốc (năm của giá hôm nay) phải từ 2000 đến 2100.');
+  const contingency=input.contingency===''||input.contingency===undefined||input.contingency===null?0:Math.round(Number(input.contingency)*100)/100;
+  if(!Number.isFinite(contingency)||contingency<0||contingency>100)throw bad('Dự phòng phát sinh phải từ 0 đến 100%.');
+  const known=indices?new Set(indices.map(item=>item.id)):null;
+  const rawStages=Array.isArray(input.stages)?input.stages:[];
+  if(!rawStages.length)throw bad('Bảng bóc tách cần ít nhất một giai đoạn chi.');
+  if(rawStages.length>BREAKDOWN_LIMITS.stages)throw bad(`Tối đa ${BREAKDOWN_LIMITS.stages} giai đoạn.`);
+  const stages=rawStages.map((stage,index)=>{
+    const name=text(stage?.name,80);
+    if(!name)throw bad(`Giai đoạn thứ ${index+1}: thiếu tên.`);
+    const start=String(stage?.start||'');
+    if(!BREAKDOWN_MONTH.test(start)||start<'2000-01'||start>'2100-12')throw bad(`Giai đoạn “${name}”: tháng bắt đầu chi không hợp lệ.`);
+    const years=Math.round(Number(stage?.years));
+    if(!Number.isInteger(years)||years<1||years>BREAKDOWN_LIMITS.years)throw bad(`Giai đoạn “${name}”: số năm phải từ 1 đến ${BREAKDOWN_LIMITS.years}.`);
+    const rawItems=Array.isArray(stage?.items)?stage.items:[];
+    if(rawItems.length>BREAKDOWN_LIMITS.items)throw bad(`Giai đoạn “${name}”: tối đa ${BREAKDOWN_LIMITS.items} khoản chi.`);
+    const items=rawItems.map((item,itemIndex)=>{
+      const itemName=text(item?.name,80);
+      if(!itemName)throw bad(`Giai đoạn “${name}”, khoản thứ ${itemIndex+1}: thiếu tên.`);
+      const amount=Math.round(Number(item?.amount));
+      if(!Number.isFinite(amount)||amount<0||amount>1e12)throw bad(`“${name} · ${itemName}”: số tiền không hợp lệ.`);
+      // Không ghi mức thì theo lạm phát chung; '' là chủ động chọn không tăng giá.
+      const rate=item?.rate===undefined||item?.rate===null?GENERAL_RATE:String(item.rate).slice(0,24);
+      if(rate&&rate!==GENERAL_RATE&&known&&!known.has(rate))throw bad(`“${name} · ${itemName}”: mức tăng giá riêng này không có trong Cài đặt › Lạm phát.`);
+      return {name:itemName,amount,rate,...(text(item?.note,200)?{note:text(item.note,200)}:{})};
+    });
+    return {name,start,years,note:text(stage?.note,500),items};
+  });
+  if(!stages.some(stage=>stage.items.some(item=>item.amount>0)))throw bad('Bảng bóc tách chưa có khoản chi nào lớn hơn 0.');
+  const params=(Array.isArray(input.params)?input.params:[]).slice(0,BREAKDOWN_LIMITS.params).map(item=>({label:text(item?.label,80),value:text(item?.value,120)})).filter(item=>item.label);
+  const source=input.source&&typeof input.source==='object'?{file:text(input.source.file,120),method:['template','ai','manual'].includes(input.source.method)?input.source.method:'manual',model:text(input.source.model,80),at:isDay(input.source.at)?input.source.at:''}:null;
+  const fundBy=isDay(String(input.fundBy||''))?String(input.fundBy):null;
+  return {baseYear,contingency,stages,params,...(source?{source}:{}),...(fundBy?{fundBy}:{})};
+}
+// Các mức riêng một bảng đang dùng (để Cài đặt chặn xóa mức đang dùng).
+const breakdownRateIds=breakdown=>new Set((breakdown?.stages||[]).flatMap(stage=>stage.items.map(item=>item.rate)).filter(rate=>rate&&rate!==GENERAL_RATE));
+// Lịch chi theo tháng: [{month, year, stage (chỉ số), base (giá năm gốc), nominal (đã tăng giá), amount (cộng dự phòng)}], xếp theo tháng.
+function breakdownSchedule(breakdown,growth={}){
+  const extra=1+num(breakdown.contingency)/100,out=[];
+  breakdown.stages.forEach((stage,stageIndex)=>{
+    for(let k=0;k<stage.years;k++){
+      const month=monthAfter(stage.start,12*k),year=Number(month.slice(0,4));
+      let base=0,nominal=0;
+      for(const item of stage.items){base+=num(item.amount);nominal+=num(item.amount)*growthFactor(item.rate,growth,breakdown.baseYear,year)}
+      out.push({month,year,stage:stageIndex,base,nominal,amount:nominal*extra});
+    }
+  });
+  return out.sort((a,b)=>a.month<b.month?-1:a.month>b.month?1:a.stage-b.stage);
+}
+// Số tiền mục tiêu và hạn suy ra từ bảng: tổng chi đã tăng giá + dự phòng (làm tròn lên nghìn đồng); hạn = ngày 1 của tháng chi khoản cuối.
+// Số tiền lưu trong goals.target chỉ là ảnh chụp lúc lưu; trang mục tiêu luôn tính lại theo Cài đặt hiện tại (breakdownPlan).
+function breakdownGoalFields(breakdown,growth={}){
+  const schedule=breakdownSchedule(breakdown,growth);
+  return {target:roundUp(sum(schedule.map(payment=>payment.amount))),targetDate:`${schedule.at(-1).month}-01`,firstMonth:schedule[0].month,lastMonth:schedule.at(-1).month};
+}
+// Quỹ chạy theo tháng từ tháng này (t = 0) tới khoản chi cuối: cuối mỗi tháng t ≥ 1 sinh lãi rồi nhận khoản góp, khoản chi rơi vào tháng nào thì trừ ngay tháng đó.
+// Thiếu tiền ở tháng nào thì ghi phần thiếu và quỹ về 0 (coi như phải xoay khoản khác bù).
+// stopAt: tháng cuối cùng còn góp (hạn góp xong); sau đó quỹ chỉ sinh lãi và chi.
+function simulateFund({current,payments,monthly,annualPercent,stopAt=Infinity}){
+  const rate=monthlyRate(annualPercent),last=payments.length?payments.at(-1).offset:0,byMonth=new Map();
+  for(const payment of payments)byMonth.set(payment.offset,(byMonth.get(payment.offset)||0)+payment.amount);
+  let balance=Math.max(num(current),0),short=0,shortNow=0,first=null;const series=[];
+  for(let t=0;t<=last;t++){
+    if(t>0)balance=balance*(1+rate)+(t<=stopAt?monthly:0);
+    balance-=byMonth.get(t)||0;
+    if(balance<-0.5){if(t===0)shortNow+=-balance;else{short+=-balance;if(first===null)first=t}balance=0}
+    series.push(balance);
+  }
+  return {short,shortNow,first,end:balance,series};
+}
+function breakdownPlan(breakdown,{today,annualRate=0,current=0,monthlyPlan=0,growth={},fundBy=breakdown.fundBy}={}){
+  const schedule=breakdownSchedule(breakdown,growth),extra=num(breakdown.contingency)/100;
+  // Hạn góp xong chỉ có nghĩa khi trước tháng chi cuối; từ đó trở đi không góp nữa.
+  const fundMonth=isDay(String(fundBy||''))&&String(fundBy).slice(0,7)<schedule.at(-1).month?String(fundBy).slice(0,7):null;
+  const thisMonth=String(today).slice(0,7),stopAt=fundMonth?monthOffset(today,fundMonth):Infinity,future=schedule.filter(payment=>payment.month>=thisMonth).map(payment=>({...payment,offset:monthOffset(today,payment.month)}));
+  const base=sum(schedule.map(payment=>payment.base)),nominal=sum(schedule.map(payment=>payment.nominal)),target=roundUp(nominal*(1+extra));
+  const stages=breakdown.stages.map((stage,index)=>{
+    const own=schedule.filter(payment=>payment.stage===index),stageNominal=sum(own.map(payment=>payment.nominal));
+    const items=stage.items.map(item=>{
+      const info=rateInfo(item.rate,growth),itemNominal=sum(own.map(payment=>num(item.amount)*growthFactor(item.rate,growth,breakdown.baseYear,payment.year)));
+      return {name:item.name,amount:item.amount,rate:item.rate,rateLabel:info.label,rateText:info.text,rateMissing:Boolean(info.missing),base:num(item.amount)*stage.years,nominal:itemNominal,note:item.note||''};
+    });
+    return {index,name:stage.name,note:stage.note,start:stage.start,end:own.at(-1).month,years:stage.years,perYear:sum(stage.items.map(item=>item.amount)),base:sum(own.map(payment=>payment.base)),nominal:stageNominal,amount:stageNominal*(1+extra),share:nominal>0?stageNominal/nominal*100:0,past:own.every(payment=>payment.month<thisMonth),items};
+  });
+  const years=[...new Set(schedule.map(payment=>payment.year))].map(year=>{const rows=schedule.filter(payment=>payment.year===year);return {year,amount:sum(rows.map(payment=>payment.amount)),byStage:breakdown.stages.map((_,index)=>sum(rows.filter(payment=>payment.stage===index).map(payment=>payment.amount)))}});
+  const futureAmount=sum(future.map(payment=>payment.amount)),have=Math.max(num(current),0),rate=num(annualRate);
+  const idle=future.length?simulateFund({current:have,payments:future,monthly:0,annualPercent:rate}):null;
+  // Mức góp đều nhỏ nhất để không thiếu tiền ở tháng nào từ tháng sau trở đi (khoản chi rơi đúng tháng này thì góp không kịp: báo riêng shortNow).
+  // Có hạn góp xong: chỉ góp tới hạn đó. Hạn đã qua thì không còn góp được (required = null nếu quỹ không đủ).
+  let required=0;
+  if(idle&&idle.short>0.5){
+    if(stopAt<1)required=null;
+    else{
+      let low=0,high=futureAmount*Math.max(1,future.length);
+      for(let step=0;step<80;step++){const middle=(low+high)/2;if(simulateFund({current:have,payments:future,monthly:middle,annualPercent:rate,stopAt}).short>0.5)low=middle;else high=middle}
+      required=roundUp(high);
+    }
+  }
+  // Lịch góp giảm dần: mức đều nhỏ nhất chỉ cần giữ tới lần chi "chặn" (lần chi làm quỹ về gần 0), sau đó tính lại cho phần còn lại.
+  // Ví dụ mua xe 2028 rồi nuôi xe tới 2031: góp nhiều tới lúc mua, sau đó chỉ cần góp ít. Bậc đầu luôn bằng `required`.
+  const steps=[];
+  if(required>0&&fundMonth)steps.push({monthly:required,until:fundMonth});
+  else if(required>0){
+    let at=0,balance=Math.max(have-sum(future.filter(payment=>payment.offset===0).map(payment=>payment.amount)),0);
+    while(steps.length<12){
+      const rest=future.filter(payment=>payment.offset>at).map(payment=>({...payment,offset:payment.offset-at}));
+      if(!rest.length)break;
+      const run=monthly=>simulateFund({current:balance,payments:rest,monthly,annualPercent:rate});
+      if(run(0).short<=0.5)break;
+      let low=0,high=sum(rest.map(payment=>payment.amount));
+      for(let step=0;step<60;step++){const middle=(low+high)/2;if(run(middle).short>0.5)low=middle;else high=middle}
+      const monthly=roundUp(high),sim=run(monthly),lowest=Math.min(...rest.map(payment=>sim.series[payment.offset]));
+      // Lần chi chặn: số dư sau lần chi thấp nhất (sai số do làm tròn mức góp lên nghìn đồng), lấy lần muộn nhất.
+      const binding=[...rest].reverse().find(payment=>sim.series[payment.offset]<=lowest+ROUND_STEP*payment.offset*1.5+1)||rest.at(-1);
+      steps.push({monthly,until:monthAfter(thisMonth,at+binding.offset)});
+      balance=sim.series[binding.offset];at+=binding.offset;
+    }
+  }
+  const plan=num(monthlyPlan)>0&&future.length?simulateFund({current:have,payments:future,monthly:num(monthlyPlan),annualPercent:rate,stopAt}):null;
+  const firstShort=sim=>sim&&sim.first!==null?(()=>{const payment=future.find(item=>item.offset>=sim.first);return payment?{month:payment.month,stage:breakdown.stages[payment.stage]?.name||''}:null})():null;
+  // Cần có ngay hôm nay: giá trị hiện tại của các khoản chi còn lại theo lãi kỳ vọng, trừ số đang có.
+  const presentValue=sum(future.map(payment=>payment.amount/Math.pow(1+monthlyRate(rate),payment.offset)));
+  // Các mức tăng giá bảng đang dùng (đọc từ Cài đặt), để trang mục tiêu ghi rõ căn cứ.
+  const used=new Set(breakdown.stages.flatMap(stage=>stage.items.filter(item=>item.amount>0).map(item=>item.rate)));
+  const usesInflation=[...used].some(rate=>rate===GENERAL_RATE||(rate&&!growthIndex(rate,growth)));
+  return {
+    baseYear:breakdown.baseYear,contingencyPct:num(breakdown.contingency),annualRate:rate,
+    totals:{base,growth:nominal-base,contingency:target-nominal,target,nominal},
+    firstMonth:schedule[0].month,lastMonth:schedule.at(-1).month,paymentCount:schedule.length,fundBy:fundMonth,fundByPassed:Boolean(fundMonth)&&stopAt<1,
+    stages,years,
+    growth:{inflation:usesInflation?{steps:growth?.steps||[],text:stepsText(growth?.steps),missing:!growth?.steps?.length}:null,indices:(growth?.indices||[]).filter(item=>used.has(item.id)),unknown:[...used].filter(rate=>rate&&rate!==GENERAL_RATE&&!growthIndex(rate,growth))},
+    future:{amount:futureAmount,count:future.length,next:future[0]?{month:future[0].month,stage:breakdown.stages[future[0].stage]?.name||'',amount:future[0].amount}:null,pastCount:schedule.length-future.length,pastAmount:sum(schedule.filter(payment=>payment.month<thisMonth).map(payment=>payment.amount))},
+    required,steps,dueNow:idle?idle.shortNow:0,lumpToday:Math.max(roundUp(presentValue-have),0),
+    idle:idle&&{short:idle.short+idle.shortNow,ok:idle.short+idle.shortNow<=0.5,firstShort:firstShort(idle),end:idle.end},
+    plan:plan&&{monthly:num(monthlyPlan),short:plan.short+plan.shortNow,ok:plan.short+plan.shortNow<=0.5,firstShort:firstShort(plan),end:plan.end}
+  };
+}
+// Bảng bóc tách thành các dòng của tệp mẫu (xuất CSV để sửa trong Excel rồi nhập lại; goal-import.parseTemplate đọc đúng định dạng này).
+// Cột "Mức tăng giá" ghi TÊN mức chung (Lạm phát chung / tên mức riêng trong Cài đặt / Không tăng); các dòng "Tăng giá" phía trên chỉ để đối chiếu, % lấy theo Cài đặt.
+const BREAKDOWN_HEADER=['Giai đoạn','Năm bắt đầu','Tháng chi','Số năm','Khoản chi','Số tiền mỗi năm (đồng, giá năm gốc)','Mức tăng giá','Ghi chú'];
+const NO_GROWTH_LABEL='Không tăng',GENERAL_LABEL='Lạm phát chung';
+const BREAKDOWN_SAMPLE={baseYear:2026,contingency:10,params:[{label:'Dòng xe dự kiến',value:'SUV 7 chỗ'}],
+  stages:[{name:'Mua xe',start:'2028-06',years:1,note:'Trả thẳng, không vay',items:[{name:'Giá xe',amount:900e6,rate:GENERAL_RATE},{name:'Lệ phí trước bạ, đăng ký, biển số',amount:110e6,rate:GENERAL_RATE},{name:'Bảo hiểm năm đầu, phụ kiện',amount:30e6,rate:GENERAL_RATE}]},
+    {name:'Nuôi xe',start:'2029-06',years:3,note:'Bảo hiểm, bảo dưỡng, gửi xe',items:[{name:'Bảo hiểm, đăng kiểm',amount:20e6,rate:GENERAL_RATE},{name:'Bảo dưỡng, gửi xe',amount:24e6,rate:GENERAL_RATE}]}]};
+function breakdownToRows({name='',annualRate=null,initialAmount=null}={},breakdown=BREAKDOWN_SAMPLE,growth={}){
+  const used=new Set(breakdown.stages.flatMap(stage=>stage.items.map(item=>item.rate)));
+  const label=rate=>rate===''?NO_GROWTH_LABEL:growthIndex(rate,growth)?.label||GENERAL_LABEL;
+  const rows=[['Bảng bóc tách mục tiêu (Personal Finwealth). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
+    ['Tên mục tiêu',name],['Năm gốc (giá hôm nay)',breakdown.baseYear],['Dự phòng phát sinh (%)',num(breakdown.contingency)],['Lãi suất đầu tư kỳ vọng (%/năm)',annualRate??''],
+    ...(initialAmount===null?[]:[['Đã tích lũy (đồng)',num(initialAmount)]]),
+    ['Tăng giá',GENERAL_LABEL,growth?.steps?.length?inflationRateFor(growth.steps,breakdown.baseYear):'','theo Cài đặt › Lạm phát; cột Mức tăng giá ghi tên một mức: Lạm phát chung, tên mức riêng trong Cài đặt, hoặc Không tăng'],
+    ...(growth?.indices||[]).filter(item=>used.has(item.id)).map(item=>['Tăng giá',item.label,item.rate,'mức riêng trong Cài đặt › Lạm phát']),
+    ...(breakdown.params||[]).map(param=>['Giả định',param.label,param.value]),
+    [],BREAKDOWN_HEADER];
+  for(const stage of breakdown.stages)stage.items.forEach((item,index)=>rows.push([stage.name,Number(stage.start.slice(0,4)),Number(stage.start.slice(5,7)),stage.years,item.name,item.amount,label(item.rate),index===0?stage.note||'':item.note||'']));
+  return rows;
+}
+const csvCell=value=>{const text=String(value??'');return /[",;\n\r]/.test(text)?`"${text.replace(/"/g,'""')}"`:text};
+const rowsToCsv=rows=>'﻿'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+
 // ----- Đánh giá một mục tiêu -----
 // goal: bản ghi đã chuẩn hóa (kind, target, startValue, startDate, targetDate, monthlyPlan, annualRate, status, links).
 // input: {entries:[{date,amount}], linked (tổng tiền các tài khoản gắn, loại save), debt (dư nợ hiện tại, loại debt), netWorth (loại networth), snapshots:[{day,amount}], inflationSteps (mốc lạm phát trong Cài đặt)}
@@ -174,6 +398,9 @@ function evaluate(goal,input,today){
   else if(kind==='debt'){debt=Math.max(num(input.debt),0);goalAmount=Math.max(num(goal.startValue)-num(goal.target),0);current=num(goal.startValue)-debt}
   else if(kind==='networth'){current=num(input.netWorth);goalAmount=num(goal.target)}
   else{current=sum(entries.map(entry=>entry.amount))+num(input.linked);goalAmount=inflatedTarget(goal,input.inflationSteps)}
+  // Có bảng bóc tách: số tiền cần là tổng các khoản chi CÒN LẠI (khoản đã tới tháng chi coi như đã chi từ quỹ), cần góp mỗi tháng và tình trạng theo mô phỏng quỹ.
+  const breakdown=kind==='save'&&goal.breakdown?.stages?.length?breakdownPlan(goal.breakdown,{today,growth:{steps:input.inflationSteps||[],indices:input.priceIndices||[]},annualRate:goal.annualRate,current,monthlyPlan:num(goal.monthlyPlan)||(goal.contribution?.mode==='auto'?num(goal.contribution.amount):0)}):null;
+  if(breakdown&&breakdown.future.count)goalAmount=roundUp(breakdown.future.amount);
   const priceFrom=isDay(goal.priceDate)?goal.priceDate:goal.startDate;
   const inflationInfo=kind==='save'&&goal.inflation&&goalAmount>num(goal.target)?{rate:averageInflation(input.inflationSteps,priceFrom,goal.targetDate),priceDate:priceFrom,baseAmount:num(goal.target),extra:goalAmount-num(goal.target)}:null;
   // Tiền đang có là tiền HÔM NAY; số tiền mục tiêu đã nhân lạm phát là tiền LÚC TỚI HẠN. Các số hiện tại (còn thiếu, %, mốc 25/50/75%) so với mục tiêu theo GIÁ HÔM NAY
@@ -188,7 +415,7 @@ function evaluate(goal,input,today){
   // Đường kế hoạch thẳng từ lúc bắt đầu đến hạn: số tiền lẽ ra phải có hôm nay, và chênh lệch tính bằng "số tháng góp".
   // Chỉ mục tiêu GÓP ĐỀU mới có đường này: mục tiêu góp khi phát sinh / chờ tài sản tăng giá không đi theo đường thẳng nào, so "vượt/chậm" với nó là vô nghĩa.
   let expected=null,lead=null,elapsedPercent=null;
-  if(regular&&hasDate&&isDay(goal.startDate)){
+  if(regular&&hasDate&&isDay(goal.startDate)&&!breakdown){
     const total=dayDiff(goal.startDate,goal.targetDate);
     if(total>0){
       const elapsed=clamp(dayDiff(goal.startDate,today),0,total),span=goalAmount-scale,step=span>0?span/(total/MONTH_DAYS):0;
@@ -197,29 +424,30 @@ function evaluate(goal,input,today){
     }
   }
   // Mục tiêu số tháng: đơn vị bên trong là THÁNG sống; số tiền góp (kế hoạch, cần góp) đổi qua chi phí sinh hoạt mỗi tháng.
-  const signed=!isSaving(kind),requiredUnits=!achieved&&hasDate&&daysLeft>0?requiredMonthly(current,goalAmount,monthsLeft,rate,signed):null;
+  const signed=!isSaving(kind),requiredUnits=breakdown?(!achieved&&breakdown.future.count?breakdown.required:null):!achieved&&hasDate&&daysLeft>0?requiredMonthly(current,goalAmount,monthsLeft,rate,signed):null;
   const required=requiredUnits===null?null:runway?(living>0?roundUp(requiredUnits*living):null):roundUp(requiredUnits);
   const planUnits=num(goal.monthlyPlan)>0?(runway?(living>0?num(goal.monthlyPlan)/living:null):num(goal.monthlyPlan)):null;
-  const plan=planUnits!==null&&!achieved?projection(current,goalAmount,planUnits,rate,today,signed):null;
+  const plan=planUnits!==null&&!achieved&&!breakdown?projection(current,goalAmount,planUnits,rate,today,signed):null;
   // Nếu không góp thêm: số đang có tự lớn theo lãi / tăng giá kỳ vọng (goal.annualRate) tới hạn, và còn thiếu bao nhiêu. Đây là con số chính của mục tiêu
   // KHÔNG góp đều (góp khi có phát sinh, chờ tài sản tăng giá); trả nợ và số tháng sống được không có lãi nên chỉ là phần còn thiếu hôm nay.
   let idle=null;
-  if(!achieved&&hasDate&&daysLeft>0){
+  if(breakdown&&breakdown.idle&&!achieved)idle={atDeadline:Math.max(goalAmount-breakdown.idle.short,0),shortfall:breakdown.idle.short,rate:rate||0};
+  else if(!achieved&&hasDate&&daysLeft>0){
     const months=Math.max(1,Math.ceil(monthsLeft-1e-9)),base=signed?current:Math.max(current,0),atDeadline=rate>0?base*Math.pow(1+monthlyRate(rate),months):base;
     idle={atDeadline,shortfall:Math.max(goalAmount-atDeadline,0),rate:rate||0};
   }
   // Mục tiêu không góp đều có lãi / tăng giá kỳ vọng: đường giá trị nếu chỉ chờ tăng giá, từ hôm nay tới hạn (để vẽ thay cho đường kế hoạch góp).
   let growth=null;
-  if(!regular&&idle&&rate>0){
+  if(!regular&&idle&&rate>0&&!breakdown){
     const months=Math.max(1,Math.ceil(monthsLeft-1e-9)),steps=Math.min(24,months),base=signed?current:Math.max(current,0);
     growth=Array.from({length:steps+1},(_,index)=>{const month=months*index/steps;return {day:index===steps?goal.targetDate:addDays(today,Math.round(month*MONTH_DAYS)),value:base*Math.pow(1+monthlyRate(rate),month)}});
   }
   const pace=paceOf(series,current,today);
   // Đà thực tế đã gồm lãi và biến động giá nên dự báo theo đà không cộng thêm lãi kỳ vọng nữa.
-  const byPace=!achieved&&pace!==null&&pace>0?projection(current,goalAmount,pace,0,today,signed):null;
+  const byPace=!breakdown&&!achieved&&pace!==null&&pace>0?projection(current,goalAmount,pace,0,today,signed):null;
   // Mục tiêu không góp đều mà chưa đủ dữ liệu đà: dự báo theo lãi / tăng giá kỳ vọng, không góp thêm.
   const byGrowth=!regular&&!achieved&&rate>0?projection(current,goalAmount,0,rate,today,signed):null;
-  const projected=plan&&plan.date?{...plan,basis:'plan'}:byPace&&byPace.date?{...byPace,basis:'pace'}:byGrowth&&byGrowth.date?{...byGrowth,basis:'growth',rate}:null;
+  const projected=breakdown?null:plan&&plan.date?{...plan,basis:'plan'}:byPace&&byPace.date?{...byPace,basis:'pace'}:byGrowth&&byGrowth.date?{...byGrowth,basis:'growth',rate}:null;
   if(projected)projected.monthlyMoney=toMoney(projected.monthly);
   // Cùng quy ước làm tròn lên số tháng với requiredMonthly: góp đúng số cần góp thì không bị báo muộn vài ngày.
   if(projected&&hasDate){projected.lateDays=dayDiff(goal.targetDate,projected.date);projected.onTime=daysLeft>0&&projected.months<=Math.max(1,Math.ceil(monthsLeft-1e-9))}
@@ -229,18 +457,19 @@ function evaluate(goal,input,today){
   else if(achieved)status='achieved';
   else if(goal.status==='paused')status='paused';
   else if(hasDate&&daysLeft<0)status='overdue';
+  else if(breakdown&&breakdown.future.count)status=regular?(breakdown.plan?.ok?'on_track':'behind'):(breakdown.idle?.ok?'covered':'short');
   else if(!regular&&hasDate)status=idle&&idle.shortfall<=0.5?'covered':'short';
   else if(hasDate&&lead!==null)status=lead>=AHEAD_MONTHS?'ahead':lead>BEHIND_MONTHS?'on_track':'behind';
   else status='open';
   const reached=MILESTONES.filter(point=>percentRaw>=point),next=MILESTONES.find(point=>percentRaw<point)||null;
   return {
-    kind,current,goalAmount,presentTarget,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,
+    kind,current,goalAmount,presentTarget,remaining,percent,percentRaw,achieved,status,statusLabel:STATUS_LABELS[status],debt,inflation:inflationInfo,breakdown,
     unit:runway?'months':'money',livingCost:runway?living:undefined,tier:runway?goal.tier:undefined,requiredUnits,
     daysLeft,monthsLeft,requiredMonthly:required,regular,idle,growth,plan:plan&&{...plan},pace,paceMoney:pace===null?null:toMoney(pace),projected,
     planGap:required!==null&&num(goal.monthlyPlan)>0?required-num(goal.monthlyPlan):null,
     expected,lead,elapsedPercent,gap:expected===null?null:current-expected,
     milestones:{reached,next},series,
-    ideal:regular&&hasDate&&isDay(goal.startDate)&&dayDiff(goal.startDate,goal.targetDate)>0?[{day:goal.startDate,value:scale},{day:goal.targetDate,value:goalAmount}]:null
+    ideal:!breakdown&&regular&&hasDate&&isDay(goal.startDate)&&dayDiff(goal.startDate,goal.targetDate)>0?[{day:goal.startDate,value:scale},{day:goal.targetDate,value:goalAmount}]:null
   };
 }
 
@@ -363,10 +592,25 @@ const amountField=(value,label,{min=0,allowZero=false}={})=>{
   return amount;
 };
 // Chuẩn hóa dữ liệu tạo/sửa. existing = bản ghi hiện có khi sửa (không đổi được loại mục tiêu). startValue do máy chủ tính khi tạo (số đang có), người dùng chỉ ghi đè khi sửa.
-function clean(input,{existing=null,today,inflationSteps=[]}){
+function clean(input,{existing=null,today,inflationSteps=[],priceIndices=[]}){
   const source={...(existing||{}),...input},kind=existing?existing.kind:String(source.kind||'save');
   if(!KINDS[kind])throw bad('Loại mục tiêu không hợp lệ.');
   if(existing&&input.kind&&input.kind!==existing.kind)throw bad('Không đổi được loại của mục tiêu đã tạo. Hãy tạo mục tiêu mới.');
+  // Bảng bóc tách (chỉ mục tiêu tiết kiệm): số tiền mục tiêu và hạn lấy từ bảng; tăng giá đã nằm trong bảng nên không nhân lạm phát chung lần nữa.
+  // Không gửi trường breakdown thì giữ bảng đang có; gửi null để bỏ bảng (khi đó số tiền và hạn giữ nguyên con số cuối cùng của bảng, sửa tay được).
+  if(kind!=='save'&&input.breakdown)throw bad('Chỉ mục tiêu tiết kiệm / mua sắm mới có bảng bóc tách chi phí.');
+  // Bảng MỚI gửi lên phải dùng mức tăng giá có trong Cài đặt; bảng đang lưu thì không kiểm lại (Cài đặt chặn xóa mức đang dùng).
+  const breakdown=kind==='save'?('breakdown' in input?cleanBreakdown(input.breakdown,{indices:priceIndices}):cleanBreakdown(existing?.breakdown)):null;
+  if(breakdown){
+    const fields=breakdownGoalFields(breakdown,{steps:inflationSteps,indices:priceIndices});
+    // "Hạn hoàn thành" của mục tiêu có bảng = hạn góp xong (breakdown.fundBy): sửa ở hộp Sửa mục tiêu (ô hạn) hoặc ngay trong bảng. Trống hoặc từ tháng chi cuối trở đi = góp tới lần chi cuối.
+    if(!('breakdown' in input)&&'targetDate' in input&&existing&&String(input.targetDate||'')!==String(existing.targetDate||''))breakdown.fundBy=input.targetDate?String(input.targetDate):null;
+    if(breakdown.fundBy&&!(isDay(breakdown.fundBy)&&breakdown.fundBy.slice(0,7)<fields.lastMonth))breakdown.fundBy=null;
+    if(!breakdown.fundBy)delete breakdown.fundBy;
+    Object.assign(source,{target:fields.target,targetDate:breakdown.fundBy||fields.targetDate,inflation:false});
+    const startDay=source.startDate?String(source.startDate):today;
+    if(isDay(startDay)&&fields.targetDate<=startDay)throw bad('Khoản chi cuối cùng trong bảng bóc tách phải sau ngày bắt đầu mục tiêu.');
+  }
   const name=String(source.name||'').replace(/\s+/g,' ').trim();
   if(!name||name.length>80)throw bad('Tên mục tiêu cần từ 1 đến 80 ký tự.');
   const startDate=source.startDate?String(source.startDate):today;
@@ -412,7 +656,7 @@ function clean(input,{existing=null,today,inflationSteps=[]}){
     kind,name,target,startValue,startDate,targetDate,
     tier,inflation,priceDate,monthlyPlan:planRaw>0?Math.round(planRaw):null,annualRate:kind==='debt'||runway||!(rateRaw>0)?null:Math.round(rateRaw*100)/100,
     priority,icon:ICONS.includes(source.icon)?source.icon:DEFAULT_ICON[kind],color:COLORS.includes(source.color)?source.color:DEFAULT_COLOR[kind],
-    note,links:cleanLinks(source.links,kind),status
+    note,links:cleanLinks(source.links,kind),status,breakdown
   };
 }
 function cleanEntry(input,{today,manualTotal,contributors=null}){
@@ -691,5 +935,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={addCostFrom,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;
