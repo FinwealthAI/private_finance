@@ -731,9 +731,13 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // Trả: months (sống được bao nhiêu tháng; Infinity nếu lương hưu đủ trang trải trước khi hết tiền), needed / neededWithout (cần có để đủ targetMonths,
 // có / không tính BHXH), coveredFrom (tháng thứ mấy kể từ nay thì lương hưu đủ trang trải chi phí, null nếu không bao giờ).
 // ----- Báo cáo số tháng sống được: kế hoạch theo hồ sơ/nhóm (app_settings.runway_targets[scopeId]) -----
-// target: mốc dài hạn {months, tier}; costDrop: mốc giảm chi phí {from: 'YYYY-MM', categories: [hạng mục sinh hoạt sẽ không còn]};
-// retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04, goalIds: [mục tiêu cộng phần còn thiếu như thể đã đạt],
-//   excludeGoalIds: [mục tiêu mà tài sản gắn với nó sẽ dùng cho việc khác (vd. mua nhà), không tính là tiền để sống],
+// target: mốc dài hạn {months, tier};
+// costChanges: chi phí sinh hoạt thay đổi theo thời gian, mỗi hạng mục một dòng {category, mode: 'end' (hết hẳn) | 'pct' (giảm pct%), pct, at: {month:'YYYY-MM'} | {child, age}};
+// children: [{name, birth:'YYYY-MM'}] để đặt mốc theo tuổi con (vd. "khi Sonic 22 tuổi"). Bản cũ costDrop {from, categories} đọc thành các dòng 'end' cùng mốc.
+// retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04,
+//   goalRoles: [{id, role, full}] vai trò tiền của từng mục tiêu khi nghỉ: 'live' (dùng để sống: giữ số đang có + phần sẽ góp tới lúc nghỉ theo kế hoạch,
+//     full=true thì coi như góp đủ trước khi nghỉ) | 'spend' (chi cho mục tiêu: trừ số đang có khỏi tài sản); không có dòng = giữ nguyên số đang có.
+//   Bản cũ goalIds (cộng phần còn thiếu) đọc thành 'live', excludeGoalIds (tài sản dành việc khác) thành 'spend' (trùng thì 'spend').
 //   costRise: [{name, monthly}] chi phí mới phát sinh từ tháng nghỉ (vd. bảo hiểm sức khỏe tự mua khi mất bảo hiểm của công ty),
 //   passiveIncome: [{name, monthly}] thu nhập thụ động bắt đầu từ tháng nghỉ (vd. cho thuê nhà; KHÔNG gồm lãi/cổ tức của tài sản đã có, phần đó nằm trong realRate),
 //   contribute: true = trước khi nghỉ vẫn góp hằng tháng cho các mục tiêu goalIds (tới khi đủ) thay vì cộng phần còn thiếu một lần}.
@@ -747,6 +751,46 @@ function cleanRunwayTarget(input={}){
   if(!TIERS[tier])throw bad('Nhóm tài sản tính số tháng sống được không hợp lệ.');
   return {months,tier};
 }
+// Mốc theo tuổi con: tháng con tròn `age` tuổi (tháng sinh + age năm). Không có con đó / thiếu ngày sinh thì null.
+function resolveCostAt(at,children=[]){
+  if(at?.month&&MONTH_RE.test(at.month))return at.month;
+  if(at?.child!==undefined){
+    const child=(children||[]).find(item=>item.name===at.child),age=Number(at.age);
+    if(!child||!MONTH_RE.test(String(child.birth||''))||!Number.isInteger(age))return null;
+    return `${Number(child.birth.slice(0,4))+age}-${child.birth.slice(5,7)}`;
+  }
+  return null;
+}
+function cleanChildren(input){
+  if(input===null||input===undefined||input==='')return [];
+  return (Array.isArray(input)?input:[]).slice(0,6).map((item,index)=>{
+    const name=String(item?.name??'').trim().slice(0,40),birth=String(item?.birth||'');
+    if(!name)throw bad(`Con thứ ${index+1}: thiếu tên.`);
+    if(!MONTH_RE.test(birth))throw bad(`Con thứ ${index+1} (${name}): tháng sinh không hợp lệ.`);
+    return {name,birth};
+  }).filter((item,index,list)=>list.findIndex(other=>other.name===item.name)===index);
+}
+function cleanCostChanges(input){
+  if(input===null||input===undefined||input==='')return [];
+  return (Array.isArray(input)?input:[]).slice(0,30).map((item,index)=>{
+    const category=String(item?.category??'').trim().slice(0,120),mode=item?.mode==='pct'?'pct':'end',at=item?.at||{};
+    if(!category)throw bad(`Dòng chi phí thứ ${index+1}: chọn hạng mục.`);
+    let pct;
+    if(mode==='pct'){pct=Math.round(Number(item.pct));if(!Number.isFinite(pct)||pct<1||pct>99)throw bad(`Dòng chi phí “${category}”: mức giảm phải từ 1 đến 99%.`)}
+    let cleanAt;
+    if(at.child!==undefined&&at.child!==null&&at.child!==''){
+      const age=Math.round(Number(at.age));
+      if(!Number.isFinite(age)||age<0||age>60)throw bad(`Dòng chi phí “${category}”: tuổi không hợp lệ.`);
+      cleanAt={child:String(at.child).trim().slice(0,40),age};
+    }else{
+      if(!MONTH_RE.test(String(at.month||'')))throw bad(`Dòng chi phí “${category}”: chọn tháng bắt đầu.`);
+      cleanAt={month:at.month};
+    }
+    return {category,mode,...(mode==='pct'?{pct}:{}),at:cleanAt};
+  });
+}
+// Bản cũ: một mốc giảm cho cả nhóm hạng mục → mỗi hạng mục một dòng "hết hẳn" cùng mốc.
+const costDropToChanges=drop=>drop&&MONTH_RE.test(String(drop.from||''))?(drop.categories||[]).map(category=>({category,mode:'end',at:{month:drop.from}})):[];
 function cleanCostDrop(input){
   if(input===null||input===undefined||input==='')return null;
   const from=String(input.from||'');
@@ -754,31 +798,52 @@ function cleanCostDrop(input){
   const categories=[...new Set((Array.isArray(input.categories)?input.categories:[]).map(item=>String(item??'').trim().slice(0,120)).filter(Boolean))].slice(0,60);
   return {from,categories};
 }
+// Vai trò tiền mục tiêu khi nghỉ. Không gửi goalRoles thì đọc bản cũ: goalIds → 'live', excludeGoalIds → 'spend' (trùng thì 'spend').
+function cleanGoalRoles(input){
+  const ids=list=>[...new Set((Array.isArray(list)?list:[]).map(Number).filter(id=>Number.isInteger(id)&&id>0))];
+  const roles=new Map();
+  if(Array.isArray(input.goalRoles)){
+    for(const item of input.goalRoles){
+      const id=Number(item?.id),role=String(item?.role||'');
+      if(!Number.isInteger(id)||id<=0||!['live','spend'].includes(role))continue;
+      roles.set(id,{id,role,...(role==='live'&&item.full===true?{full:true}:{})});
+    }
+  }else{
+    for(const id of ids(input.goalIds))roles.set(id,{id,role:'live'});
+    for(const id of ids(input.excludeGoalIds))roles.set(id,{id,role:'spend'});
+  }
+  return [...roles.values()].slice(0,40);
+}
 function cleanRetire(input){
   if(input===null||input===undefined||input==='')return null;
   const month=String(input.month||'');
   if(!MONTH_RE.test(month))throw bad('Tháng nghỉ làm không hợp lệ.');
   const realRate=Number(input.realRate)||0;
   if(!RUNWAY_REAL_RATES.includes(realRate))throw bad('Lãi thực sau lạm phát chỉ chọn 0%, 2% hoặc 4%/năm.');
-  const ids=list=>[...new Set((Array.isArray(list)?list:[]).map(Number).filter(id=>Number.isInteger(id)&&id>0))].slice(0,30);
-  const goalIds=ids(input.goalIds),excludeGoalIds=ids(input.excludeGoalIds).filter(id=>!goalIds.includes(id));
+  const goalRoles=cleanGoalRoles(input);
   const items=(list,label)=>(Array.isArray(list)?list:[]).slice(0,10).map((item,index)=>{
     const monthly=Math.round(Number(item?.monthly));
     if(!Number.isFinite(monthly)||monthly<=0||monthly>1e10)throw bad(`${label} thứ ${index+1}: số tiền mỗi tháng không hợp lệ.`);
     return {name:String(item?.name??'').trim().slice(0,80)||`${label} ${index+1}`,monthly};
   });
-  return {month,realRate,goalIds,excludeGoalIds,costRise:items(input.costRise,'Chi phí phát sinh'),passiveIncome:items(input.passiveIncome,'Thu nhập thụ động'),contribute:input.contribute===true};
+  return {month,realRate,goalRoles,costRise:items(input.costRise,'Chi phí phát sinh'),passiveIncome:items(input.passiveIncome,'Thu nhập thụ động')};
 }
 function normalizeRunwayPlan(raw){
-  if(!raw||typeof raw!=='object')return {target:null,costDrop:null,retire:null};
+  if(!raw||typeof raw!=='object')return {target:null,costChanges:[],children:[],retire:null};
   const target=raw.target!==undefined?raw.target:(num(raw.months)>0?{months:num(raw.months),tier:raw.tier||'tier3'}:null);
-  return {target:target||null,costDrop:raw.costDrop||null,retire:raw.retire||null};
+  const costChanges=Array.isArray(raw.costChanges)?raw.costChanges:costDropToChanges(raw.costDrop);
+  // Kịch bản cũ (goalIds / excludeGoalIds / contribute) đọc ra vai trò mục tiêu.
+  const retire=raw.retire?{...raw.retire,goalRoles:Array.isArray(raw.retire.goalRoles)?raw.retire.goalRoles:cleanGoalRoles(raw.retire)}:null;
+  if(retire){delete retire.goalIds;delete retire.excludeGoalIds;delete retire.contribute}
+  return {target:target||null,costChanges,children:Array.isArray(raw.children)?raw.children:[],retire};
 }
 // Cập nhật một phần: trường nào có trong input thì thay (months/tier → mốc dài hạn, costDrop, retire), còn lại giữ như cũ.
 function cleanRunwayPlan(input={},existing=null){
   const plan=normalizeRunwayPlan(existing);
   if('months' in input||'tier' in input)plan.target=cleanRunwayTarget(input);
-  if('costDrop' in input)plan.costDrop=cleanCostDrop(input.costDrop);
+  if('costDrop' in input)plan.costChanges=costDropToChanges(cleanCostDrop(input.costDrop));
+  if('costChanges' in input)plan.costChanges=cleanCostChanges(input.costChanges);
+  if('children' in input)plan.children=cleanChildren(input.children);
   if('retire' in input)plan.retire=cleanRetire(input.retire);
   return plan;
 }
@@ -849,6 +914,37 @@ function addCostFrom(livingCost,costSteps,at,delta){
   if(!(num(delta)>0))return steps;
   const bounds=[...new Set([...steps.map(step=>step.at),from])].sort((a,b)=>a-b);
   return bounds.map(month=>({at:month,cost:costAt(livingCost,steps,month)+(month>=from?num(delta):0)}));
+}
+// Bậc chi phí từ các thay đổi {at (tháng thứ mấy kể từ nay), delta (+ tăng / − giảm mỗi tháng)}: trả mốc tuyệt đối [{at, cost}] (không âm).
+function costStepsFrom(livingCost,deltas){
+  const list=(deltas||[]).filter(item=>Number.isFinite(Number(item?.at))&&num(item.delta)!==0).map(item=>({at:Math.max(0,Math.round(num(item.at))),delta:num(item.delta)}));
+  const bounds=[...new Set(list.map(item=>item.at))].sort((a,b)=>a-b);
+  return bounds.map(at=>({at,cost:Math.max(num(livingCost)+sum(list.filter(item=>item.at<=at).map(item=>item.delta)),0)}));
+}
+const monthIndex=(today,month)=>{const [ty,tm]=String(today).slice(0,7).split('-').map(Number),[y,m]=String(month).slice(0,7).split('-').map(Number);return (y-ty)*12+(m-tm)};
+// Tiền các mục tiêu khi nghỉ (startAt: số tháng từ nay tới tháng nghỉ). goals: [{id, name, remaining, monthly, deadline 'YYYY-MM', links}]; roles: goalRoles.
+//   live  — giữ số đang có (đã nằm trong tài sản) + phần sẽ góp tới lúc nghỉ: theo mức góp hằng tháng; không đặt mức thì góp đều phần còn thiếu tới hạn;
+//           không có cả hai thì không cộng; full = coi như góp đủ phần còn thiếu trước khi nghỉ (kèm mức cần góp mỗi tháng).
+//   spend — trừ số đang có (trong nhóm tài sản tier) khỏi tài sản; phần góp thêm cũng tiêu cho mục tiêu nên không tính.
+// Trả từng mục tiêu {role, current, basis, monthly, future, needMonthly} và tổng: spend (bị trừ), lump (cộng ngay khi nghỉ từ tháng này), contributions [{monthly, cap}] cho drawdown.
+function retireGoalPlan({goals=[],roles=[],tier='tier3',startAt=0,today}){
+  const byId=new Map((roles||[]).map(item=>[Number(item.id),item])),start=Math.max(0,Math.round(num(startAt)));
+  const rows=goals.map(goal=>{
+    const role=byId.get(Number(goal.id))||null,current=goalAssetsInTier(goal.links,tier),remaining=Math.max(num(goal.remaining),0);
+    const toDeadline=goal.deadline&&today?monthIndex(today,goal.deadline):null;
+    // Theo kế hoạch của mục tiêu (planBasis/planMonthly/planFuture); "góp đủ trước khi nghỉ" (full) thay bằng phần còn thiếu chia đều tới tháng nghỉ.
+    let planBasis='none',planMonthly=0;
+    if(remaining<=0.5)planBasis='done';
+    else if(num(goal.monthly)>0){planBasis='monthly';planMonthly=num(goal.monthly)}
+    else if(toDeadline!==null){planBasis='deadline';planMonthly=remaining/Math.max(toDeadline,1)}
+    const planFuture=planBasis==='none'||planBasis==='done'?0:Math.min(remaining,planMonthly*start);
+    const full=Boolean(role?.full)&&remaining>0.5,needMonthly=start>0?remaining/start:remaining;
+    const basis=full?'full':planBasis,monthly=full?needMonthly:planMonthly,future=full?remaining:planFuture;
+    return {...goal,role:role?.role||null,full,current,remaining,basis,monthly,future,planBasis,planMonthly,planFuture,needMonthly,toDeadline,deadlineAfterRetire:toDeadline!==null&&toDeadline>start};
+  });
+  const live=rows.filter(row=>row.role==='live'&&row.future>0.5),spendRows=rows.filter(row=>row.role==='spend');
+  return {rows,spend:sum(spendRows.map(row=>row.current)),spendRows,liveFuture:sum(live.map(row=>row.future)),
+    lump:start===0?sum(live.map(row=>row.future)):0,contributions:start>0?live.map(row=>({monthly:row.monthly,cap:row.future})):[]};
 }
 // Nhóm tài khoản thuộc từng nhóm tài sản của báo cáo Số tháng sống được (cùng cách chia với health.js).
 const RUNWAY_TIER_GROUPS={tier1:['cash','earmarked','card','savings'],tier2:['cash','earmarked','card','savings','securities','realEstate','gold','forex']};
@@ -935,5 +1031,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

@@ -747,7 +747,7 @@ function getSocialInsurance(options={}){
 }
 // ----- Báo cáo số tháng sống được (Sức khỏe): mốc dài hạn + tạm tính nếu đóng đủ BHXH -----
 // Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ đen).
-// Kế hoạch theo hồ sơ/nhóm: app_settings 'runway_targets' = {scopeId: {target, costDrop, retire}} (goals.normalizeRunwayPlan đọc cả bản cũ {months, tier});
+// Kế hoạch theo hồ sơ/nhóm: app_settings 'runway_targets' = {scopeId: {target, costChanges, children, retire}} (goals.normalizeRunwayPlan đọc cả bản cũ {months, tier} và costDrop);
 // người sửa được phạm vi mới lưu được.
 const runwayTargets=()=>store.setting('runway_targets')||{};
 const pensionPerson=person=>({
@@ -2184,12 +2184,12 @@ async function handleApi(req, res, url) {
   }
   // runwayPlan theo phiên (quyền xem lương hưu), không nằm trong đệm getHealth dùng chung.
   if(req.method==='GET'&&url.pathname==='/api/health')return json(res,200,{data:{...await getHealth(),runwayPlan:runwayPlan(session)}});
-  // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier = mốc dài hạn, costDrop, retire).
+  // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier = mốc dài hạn, costChanges, children, retire).
   if(req.method==='PUT'&&url.pathname==='/api/health/runway-plan'){
     const scopeId=profileKey();
     if(!scopeEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới lưu được kế hoạch.'),{status:403});
     const all=runwayTargets(),plan=goalsLib.cleanRunwayPlan(await readJsonBody(req),all[scopeId]);
-    if(plan.target||plan.costDrop||plan.retire)all[scopeId]=plan;else delete all[scopeId];
+    if(plan.target||plan.costChanges?.length||plan.children?.length||plan.retire)all[scopeId]=plan;else delete all[scopeId];
     store.saveSetting('runway_targets',all);
     return json(res,200,{data:plan});
   }

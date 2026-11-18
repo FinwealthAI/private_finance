@@ -3063,7 +3063,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .runway-chips { display:flex; flex-wrap:wrap; gap:8px; }
 .runway-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border:1px dashed var(--border, #d1d5db); border-radius:10px; background:transparent; color:var(--text-muted, #6b7280); font:inherit; font-size:13px; cursor:pointer; text-align:left; max-width:100%; }
 .runway-chip svg { width:16px; height:16px; flex-shrink:0; }
-.runway-chip span { display:flex; flex-direction:column; min-width:0; }
+.runway-chip > span { display:flex; flex-direction:column; min-width:0; }
 .runway-chip b { font-weight:600; }
 .runway-chip small { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .runway-chip:hover { border-color:var(--primary, #1a73e8); color:var(--primary, #1a73e8); }
@@ -3079,6 +3079,42 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @media (max-width:640px) { .runway-chip { flex:1 1 100%; } .runway-save { flex-wrap:wrap; } }
 .runway-rise-list > .chart-btn { display:inline-flex; align-items:center; gap:6px; width:auto; padding:6px 12px; }
 .runway-rise-list > .chart-btn svg { width:16px; height:16px; }
+.runway-basis { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; padding:6px 10px; border-radius:8px; background:rgba(26,115,232,.07); font-size:13px; }
+.runway-basis svg { width:15px; height:15px; color:var(--primary, #1a73e8); }
+/* Số gọn (10,3 tỷ) trong ô số liệu: không ăn kiểu nhãn in hoa của .report-metric span */
+.report-metric span.num-short, .num-short { display:inline; text-transform:none; letter-spacing:normal; font:inherit; color:inherit; margin:0; }
+.runway-month-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.runway-quick { display:inline-flex; width:auto; }
+.runway-quick .goal-seg-btn { padding:6px 12px; white-space:nowrap; }
+.runway-check-locked { opacity:.65; cursor:not-allowed; }
+
+/* Tiền các mục tiêu khi nghỉ: mỗi mục tiêu một vai trò */
+.runway-goal-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.runway-goal-row { border:1px solid var(--border, #e5e7eb); border-radius:10px; padding:10px 12px; background:var(--card, #fff); }
+.runway-goal-row.live { border-color:rgba(5,150,105,.45); }
+.runway-goal-row.spend { border-color:rgba(217,119,6,.45); }
+.runway-goal-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.runway-role { display:inline-flex; width:auto; }
+.runway-role .goal-seg-btn { padding:6px 12px; white-space:nowrap; }
+.runway-goal-effect { margin:6px 0 0; font-size:13px; color:var(--text-p, #374151); }
+.runway-basis-choice { display:flex; flex-direction:column; gap:4px; margin-top:6px; font-size:13px; }
+.runway-basis-choice label { display:flex; gap:6px; align-items:flex-start; cursor:pointer; }
+.runway-basis-choice input { margin-top:3px; }
+/* Chi phí thay đổi theo thời gian */
+.runway-children, .runway-change-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; align-items:flex-start; }
+.runway-child-row, .runway-change-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; }
+.runway-change-row { width:100%; padding:8px 10px; border:1px solid var(--border, #e5e7eb); border-radius:10px; background:var(--card, #fff); }
+.runway-child-row input, .runway-change-row input, .runway-change-row select { padding:6px 8px; border:1px solid var(--border, #e5e7eb); border-radius:8px; font:inherit; background:var(--card, #fff); color:inherit; min-width:0; }
+.runway-child-row input[type=text] { width:120px; }
+.runway-change-row select[data-cc-field=category] { max-width:260px; }
+.runway-pct input { width:64px; margin-right:2px; }
+.runway-change-from { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.runway-change-row em { font-style:normal; font-weight:600; color:#065f46; margin-left:auto; }
+.runway-children > .chart-btn, .runway-change-list > .chart-btn { display:inline-flex; align-items:center; gap:6px; width:auto; padding:6px 12px; }
+.runway-children > .chart-btn svg, .runway-change-list > .chart-btn svg { width:16px; height:16px; }
+@media (max-width:640px) { .runway-change-row em { margin-left:0; width:100%; } .runway-change-row select[data-cc-field=category] { max-width:100%; width:100%; } }
+.runway-change-row > .chart-btn, .runway-child-row > .chart-btn { width:30px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
+.runway-change-row > .chart-btn svg, .runway-child-row > .chart-btn svg { width:15px; height:15px; }
 
 /* ===== Mục tiêu › Bóc tách chi phí (goal-breakdown-ui.js) ===== */
 .health-section.goal-bd-cta { display:flex; flex-direction:row; align-items:center; gap:16px; border:1px dashed var(--border); }

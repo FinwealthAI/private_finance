@@ -730,16 +730,68 @@ test('góp tự động: ngày 29–31 chạy được, tháng ngắn rơi vào 
   assert.throws(()=>goals.cleanContribution({mode:'auto',profileId:'p',sourceId:'1',targetId:'2',amount:3e6,day:32}),error=>error.status===400);
 });
 
-test('kế hoạch số tháng sống được: đọc bản lưu cũ, cập nhật từng phần, kiểm dữ liệu',()=>{
-  assert.deepEqual(goals.normalizeRunwayPlan({months:480,tier:'tier3',fromGoal:13}),{target:{months:480,tier:'tier3'},costDrop:null,retire:null});
-  assert.deepEqual(goals.normalizeRunwayPlan(null),{target:null,costDrop:null,retire:null});
+test('kế hoạch số tháng sống được: đọc bản lưu cũ (costDrop, goalIds), cập nhật từng phần, kiểm dữ liệu',()=>{
+  assert.deepEqual(goals.normalizeRunwayPlan({months:480,tier:'tier3',fromGoal:13}),{target:{months:480,tier:'tier3'},costChanges:[],children:[],retire:null});
+  assert.deepEqual(goals.normalizeRunwayPlan(null),{target:null,costChanges:[],children:[],retire:null});
+  // Bản lưu cũ: một mốc giảm cho cả nhóm → mỗi hạng mục một dòng; goalIds → 'live', excludeGoalIds → 'spend' (trùng thì 'spend').
+  const legacy=goals.normalizeRunwayPlan({target:{months:380,tier:'tier3'},costDrop:{from:'2048-11',categories:['Con cái','Hiếu hỉ']},retire:{month:'2035-03',realRate:0.02,goalIds:[28,16],excludeGoalIds:[16,15],contribute:true,costRise:[]}});
+  assert.deepEqual(legacy.costChanges,[{category:'Con cái',mode:'end',at:{month:'2048-11'}},{category:'Hiếu hỉ',mode:'end',at:{month:'2048-11'}}]);
+  assert.deepEqual(legacy.retire.goalRoles,[{id:28,role:'live'},{id:16,role:'spend'},{id:15,role:'spend'}]);
+  assert.equal('goalIds' in legacy.retire||'contribute' in legacy.retire,false);
   const old={months:480,tier:'tier3'};
-  const plan=goals.cleanRunwayPlan({retire:{month:'2035-03',realRate:0.02,goalIds:['28',28,'x']},costDrop:{from:'2048-11',categories:['Con cái',' Hiếu hỉ ','Con cái','']}},old);
-  assert.deepEqual(plan,{target:{months:480,tier:'tier3'},costDrop:{from:'2048-11',categories:['Con cái','Hiếu hỉ']},retire:{month:'2035-03',realRate:0.02,goalIds:[28],excludeGoalIds:[],costRise:[],passiveIncome:[],contribute:false}});
+  const plan=goals.cleanRunwayPlan({retire:{month:'2035-03',realRate:0.02,goalRoles:[{id:'28',role:'live',full:true},{id:15,role:'spend',full:true},{id:9,role:'x'}]},
+    children:[{name:' Sonic ',birth:'2025-08'}],costChanges:[{category:'Con cái',at:{child:'Sonic',age:'22'}},{category:'Ăn uống',mode:'pct',pct:30,at:{month:'2047-08'}}]},old);
+  assert.deepEqual(plan,{target:{months:480,tier:'tier3'},children:[{name:'Sonic',birth:'2025-08'}],
+    costChanges:[{category:'Con cái',mode:'end',at:{child:'Sonic',age:22}},{category:'Ăn uống',mode:'pct',pct:30,at:{month:'2047-08'}}],
+    retire:{month:'2035-03',realRate:0.02,goalRoles:[{id:28,role:'live',full:true},{id:15,role:'spend'}],costRise:[],passiveIncome:[]}});
+  assert.deepEqual(goals.cleanRunwayPlan({costDrop:{from:'2048-11',categories:['Hiếu hỉ']}},old).costChanges,[{category:'Hiếu hỉ',mode:'end',at:{month:'2048-11'}}],'client cũ gửi costDrop vẫn lưu được');
   assert.deepEqual(goals.cleanRunwayPlan({months:300,tier:'tier2'},plan).target,{months:300,tier:'tier2'});
   assert.equal(goals.cleanRunwayPlan({months:null},plan).target,null);
   assert.equal(goals.cleanRunwayPlan({retire:null},plan).retire,null);
-  for(const bad of [{retire:{month:'2035-13'}},{retire:{month:'2035-03',realRate:0.03}},{costDrop:{from:'2048'}}])assert.throws(()=>goals.cleanRunwayPlan(bad,old),error=>error.status===400);
+  for(const bad of [{retire:{month:'2035-13'}},{retire:{month:'2035-03',realRate:0.03}},{costDrop:{from:'2048'}},{costChanges:[{category:'',at:{month:'2048-01'}}]},{costChanges:[{category:'Ăn uống',mode:'pct',pct:0,at:{month:'2048-01'}}]},
+    {costChanges:[{category:'Ăn uống',at:{month:'2048'}}]},{costChanges:[{category:'Ăn uống',at:{child:'Sonic',age:99}}]},{children:[{name:'',birth:'2025-08'}]},{children:[{name:'Sonic',birth:'2025'}]}])
+    assert.throws(()=>goals.cleanRunwayPlan(bad,old),error=>error.status===400,JSON.stringify(bad));
+});
+test('chi phí thay đổi theo thời gian: mốc theo tuổi con, nhiều bậc giảm cộng dồn',()=>{
+  const children=[{name:'Sonic',birth:'2025-08'}];
+  assert.equal(goals.resolveCostAt({child:'Sonic',age:22},children),'2047-08');
+  assert.equal(goals.resolveCostAt({month:'2048-11'},children),'2048-11');
+  assert.equal(goals.resolveCostAt({child:'Bé Na',age:18},children),null,'không có con tên đó');
+  // Sinh hoạt 50tr: tháng 249 bớt 8tr (con cái hết), tháng 264 bớt 5tr (hiếu hỉ), cùng tháng 249 bớt thêm 3tr (ăn uống −30%).
+  const steps=goals.costStepsFrom(50e6,[{at:264,delta:-5e6},{at:249,delta:-8e6},{at:249,delta:-3e6}]);
+  assert.deepEqual(steps,[{at:249,cost:39e6},{at:264,cost:34e6}]);
+  assert.equal(goals.costAt(50e6,steps,100),50e6);assert.equal(goals.costAt(50e6,steps,250),39e6);assert.equal(goals.costAt(50e6,steps,300),34e6);
+  assert.deepEqual(goals.costStepsFrom(10e6,[{at:5,delta:-20e6}]),[{at:5,cost:0}],'không âm');
+});
+test('tiền các mục tiêu khi nghỉ: dùng để sống (theo kế hoạch / góp đủ), chi cho mục tiêu, chưa chọn',()=>{
+  const goalsList=[
+    {id:16,name:'Học phí',remaining:2.8e9,monthly:0,deadline:'2044-11',links:[{group:'earmarked',counted:214.85e6}]},
+    {id:15,name:'Mua nhà',remaining:1.8e9,monthly:0,deadline:'2031-11',links:[{group:'gold',counted:1e9},{group:'realEstate',counted:2.2e9},{group:'cash',counted:5e9,missing:true}]},
+    {id:28,name:'Hưu trí',remaining:600e6,monthly:5e6,deadline:null,links:[]},
+    {id:9,name:'Lắp PC',remaining:37.8e6,monthly:0,deadline:null,links:[{group:'cash',counted:2.2e6}]}
+  ];
+  const today='2026-11-18',startAt=100; // nghỉ 03/2035
+  const plan=goals.retireGoalPlan({goals:goalsList,roles:[{id:16,role:'live'},{id:15,role:'spend'},{id:28,role:'live'}],tier:'tier2',startAt,today});
+  const row=id=>plan.rows.find(item=>item.id===id);
+  // Học phí: không đặt mức góp → góp đều 2,8 tỷ trong 216 tháng tới hạn 11/2044; tới lúc nghỉ (100 tháng) được ≈ 1,296 tỷ.
+  assert.equal(row(16).basis,'deadline');assert.equal(row(16).toDeadline,216);
+  assert.ok(Math.abs(row(16).future-2.8e9*100/216)<1,'góp theo hạn');assert.equal(row(16).deadlineAfterRetire,true);
+  // Hưu trí: mức góp 5tr/tháng × 100 tháng = 500tr (chưa tới 600tr còn thiếu).
+  assert.equal(row(28).basis,'monthly');assert.equal(row(28).future,500e6);
+  // Mua nhà chi cho mục tiêu: trừ vàng + đất trong nhóm 2 (tài khoản đã mất không tính).
+  assert.equal(plan.spend,3.2e9);assert.equal(row(15).future>0,true,'phần góp vẫn tính ra để hiển thị');
+  // Lắp PC chưa chọn: không ảnh hưởng.
+  assert.equal(row(9).role,null);
+  assert.equal(plan.lump,0);
+  assert.deepEqual(plan.contributions.map(item=>Math.round(item.cap)),[Math.round(2.8e9*100/216),500e6],'chỉ mục tiêu để sống mới góp vào tài sản');
+  // Góp đủ trước khi nghỉ: cộng đủ phần còn thiếu, kèm mức cần góp mỗi tháng; con số "theo kế hoạch" vẫn giữ để so.
+  const full=goals.retireGoalPlan({goals:goalsList,roles:[{id:16,role:'live',full:true}],tier:'tier2',startAt,today}).rows.find(item=>item.id===16);
+  assert.equal(full.basis,'full');assert.equal(full.future,2.8e9);assert.equal(full.needMonthly,28e6);assert.ok(Math.abs(full.planFuture-2.8e9*100/216)<1);
+  // Nghỉ ngay (startAt 0): phần góp cộng một lần thay vì góp dần.
+  const now=goals.retireGoalPlan({goals:goalsList,roles:[{id:16,role:'live',full:true}],tier:'tier2',startAt:0,today});
+  assert.equal(now.lump,2.8e9);assert.deepEqual(now.contributions,[]);
+  // Mục tiêu không có mức góp, không có hạn: không cộng.
+  assert.equal(goals.retireGoalPlan({goals:goalsList,roles:[{id:9,role:'live'}],tier:'tier2',startAt,today}).rows.find(item=>item.id===9).basis,'none');
 });
 test('chi dần số dư: mốc giảm chi phí, nghỉ làm sau (startAt), lãi thực; số cần có khớp với đường số dư',()=>{
   const cost=50_000_000,steps=[{at:24,cost:30_000_000}];
@@ -763,12 +815,12 @@ test('chi dần số dư: mốc giảm chi phí, nghỉ làm sau (startAt), lãi
   assert.ok(goals.drawdown({assets:100*cost,livingCost:cost,realRate:0.04,horizon:600}).emptyAt>goals.drawdown({assets:100*cost,livingCost:cost,horizon:600}).emptyAt);
 });
 
-test('kịch bản về hưu: lưu tài sản dành cho việc khác, chi phí phát sinh khi nghỉ, góp đều tới lúc nghỉ',()=>{
-  const retire=goals.cleanRetire({month:'2035-03',realRate:0.02,goalIds:[28,16],excludeGoalIds:[15,'16',15],costRise:[{name:' Bảo hiểm sức khỏe tự mua ',monthly:'4000000'},{monthly:1500000}],passiveIncome:[{name:'Cho thuê HV3',monthly:15e6},{monthly:2e6}],contribute:true});
-  assert.deepEqual(retire,{month:'2035-03',realRate:0.02,goalIds:[28,16],excludeGoalIds:[15],costRise:[{name:'Bảo hiểm sức khỏe tự mua',monthly:4_000_000},{name:'Chi phí phát sinh 2',monthly:1_500_000}],passiveIncome:[{name:'Cho thuê HV3',monthly:15_000_000},{name:'Thu nhập thụ động 2',monthly:2_000_000}],contribute:true},'mục tiêu vừa cộng vừa trừ thì bỏ ở danh sách trừ');
+test('kịch bản về hưu: lưu vai trò mục tiêu, chi phí phát sinh khi nghỉ, thu nhập thụ động',()=>{
+  const retire=goals.cleanRetire({month:'2035-03',realRate:0.02,goalRoles:[{id:16,role:'live'},{id:15,role:'spend'}],costRise:[{name:' Bảo hiểm sức khỏe tự mua ',monthly:'4000000'},{monthly:1500000}],passiveIncome:[{name:'Cho thuê HV3',monthly:15e6},{monthly:2e6}]});
+  assert.deepEqual(retire,{month:'2035-03',realRate:0.02,goalRoles:[{id:16,role:'live'},{id:15,role:'spend'}],costRise:[{name:'Bảo hiểm sức khỏe tự mua',monthly:4_000_000},{name:'Chi phí phát sinh 2',monthly:1_500_000}],passiveIncome:[{name:'Cho thuê HV3',monthly:15_000_000},{name:'Thu nhập thụ động 2',monthly:2_000_000}]});
   assert.throws(()=>goals.cleanRetire({month:'2035-03',costRise:[{name:'x',monthly:0}]}),/Chi phí phát sinh thứ 1/);
   assert.throws(()=>goals.cleanRetire({month:'2035-03',passiveIncome:[{name:'x',monthly:-5}]}),/Thu nhập thụ động thứ 1/);
-  assert.equal(goals.cleanRetire({month:'2035-03',contribute:'yes'}).contribute,false);
+  assert.deepEqual(goals.cleanRetire({month:'2035-03',goalIds:[28,16],excludeGoalIds:[16]}).goalRoles,[{id:28,role:'live'},{id:16,role:'spend'}],'client cũ gửi goalIds/excludeGoalIds');
 });
 
 test('addCostFrom: chi phí tăng từ tháng nghỉ, ghép đúng với mốc giảm chi phí về già',()=>{
