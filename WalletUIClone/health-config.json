@@ -95,6 +95,21 @@
       "Chi phí tài chính"
     ]
   },
+  "livingWantDefaults": [
+    "Hưởng thụ",
+    "Du lịch",
+    "Phim ảnh ca nhạc",
+    "Vui chơi giải trí",
+    "Ăn tiệm",
+    "Cafe",
+    "Giao lưu, quan hệ",
+    "Phát triển bản thân",
+    "Trang phục",
+    "Quần áo",
+    "Giầy dép",
+    "Phụ kiện khác",
+    "Thể thao"
+  ],
   "sponsorWallets": {
     "cash boss": "Boss",
     "cash madam": "Madam"

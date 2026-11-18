@@ -762,7 +762,7 @@ const pensionPerson=person=>({
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 function runwayPlan(session){
   const scopeId=profileKey(),people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson);
-  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people},inflation:inflationSteps()};
+  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people},inflation:inflationSteps(),lifestyleDefaults:{wants:healthConfig.livingWantDefaults||[]}};
 }
 // Một lần lúc khởi động (lặp lại vô hại): mục tiêu "Số tháng sống được" còn theo dõi → mốc của nó thành mốc dài hạn của hồ sơ/nhóm (nếu chưa đặt), mục tiêu chuyển lưu trữ.
 function retireRunwayGoals(){
@@ -2188,12 +2188,12 @@ async function handleApi(req, res, url) {
   }
   // runwayPlan theo phiên (quyền xem lương hưu), không nằm trong đệm getHealth dùng chung.
   if(req.method==='GET'&&url.pathname==='/api/health')return json(res,200,{data:{...await getHealth(),runwayPlan:runwayPlan(session)}});
-  // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier = mốc dài hạn, costChanges, children, retire).
+  // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier/level = mốc dài hạn, costChanges, children, retire, lifestyle = các mức tự do tài chính).
   if(req.method==='PUT'&&url.pathname==='/api/health/runway-plan'){
     const scopeId=profileKey();
     if(!scopeEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới lưu được kế hoạch.'),{status:403});
     const all=runwayTargets(),plan=goalsLib.cleanRunwayPlan(await readJsonBody(req),all[scopeId]);
-    if(plan.target||plan.costChanges?.length||plan.children?.length||plan.retire)all[scopeId]=plan;else delete all[scopeId];
+    if(plan.target||plan.costChanges?.length||plan.children?.length||plan.retire||plan.lifestyle)all[scopeId]=plan;else delete all[scopeId];
     store.saveSetting('runway_targets',all);
     return json(res,200,{data:plan});
   }

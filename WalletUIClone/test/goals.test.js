@@ -731,8 +731,8 @@ test('góp tự động: ngày 29–31 chạy được, tháng ngắn rơi vào 
 });
 
 test('kế hoạch số tháng sống được: đọc bản lưu cũ (costDrop, goalIds), cập nhật từng phần, kiểm dữ liệu',()=>{
-  assert.deepEqual(goals.normalizeRunwayPlan({months:480,tier:'tier3',fromGoal:13}),{target:{months:480,tier:'tier3'},costChanges:[],children:[],retire:null});
-  assert.deepEqual(goals.normalizeRunwayPlan(null),{target:null,costChanges:[],children:[],retire:null});
+  assert.deepEqual(goals.normalizeRunwayPlan({months:480,tier:'tier3',fromGoal:13}),{target:{months:480,tier:'tier3'},costChanges:[],children:[],retire:null,lifestyle:null});
+  assert.deepEqual(goals.normalizeRunwayPlan(null),{target:null,costChanges:[],children:[],retire:null,lifestyle:null});
   // Bản lưu cũ: một mốc giảm cho cả nhóm → mỗi hạng mục một dòng; goalIds → 'live', excludeGoalIds → 'spend' (trùng thì 'spend').
   const legacy=goals.normalizeRunwayPlan({target:{months:380,tier:'tier3'},costDrop:{from:'2048-11',categories:['Con cái','Hiếu hỉ']},retire:{month:'2035-03',realRate:0.02,goalIds:[28,16],excludeGoalIds:[16,15],contribute:true,costRise:[]}});
   assert.deepEqual(legacy.costChanges,[{category:'Con cái',mode:'end',at:{month:'2048-11'}},{category:'Hiếu hỉ',mode:'end',at:{month:'2048-11'}}]);
@@ -743,7 +743,7 @@ test('kế hoạch số tháng sống được: đọc bản lưu cũ (costDrop,
     children:[{name:' Sonic ',birth:'2025-08'}],costChanges:[{category:'Con cái',at:{child:'Sonic',age:'22'}},{category:'Ăn uống',mode:'pct',pct:30,at:{month:'2047-08'}}]},old);
   assert.deepEqual(plan,{target:{months:480,tier:'tier3'},children:[{name:'Sonic',birth:'2025-08'}],
     costChanges:[{category:'Con cái',mode:'end',at:{child:'Sonic',age:22}},{category:'Ăn uống',mode:'pct',pct:30,at:{month:'2047-08'}}],
-    retire:{month:'2035-03',realRate:0.02,goalRoles:[{id:28,role:'live',full:true},{id:15,role:'spend'}],costRise:[],passiveIncome:[],people:[]}});
+    retire:{month:'2035-03',realRate:0.02,goalRoles:[{id:28,role:'live',full:true},{id:15,role:'spend'}],costRise:[],passiveIncome:[],people:[]},lifestyle:null});
   assert.deepEqual(goals.cleanRunwayPlan({costDrop:{from:'2048-11',categories:['Hiếu hỉ']}},old).costChanges,[{category:'Hiếu hỉ',mode:'end',at:{month:'2048-11'}}],'client cũ gửi costDrop vẫn lưu được');
   assert.deepEqual(goals.cleanRunwayPlan({months:300,tier:'tier2'},plan).target,{months:300,tier:'tier2'});
   assert.equal(goals.cleanRunwayPlan({months:null},plan).target,null);
@@ -751,6 +751,35 @@ test('kế hoạch số tháng sống được: đọc bản lưu cũ (costDrop,
   for(const bad of [{retire:{month:'2035-13'}},{retire:{month:'2035-03',realRate:0.03}},{costDrop:{from:'2048'}},{costChanges:[{category:'',at:{month:'2048-01'}}]},{costChanges:[{category:'Ăn uống',mode:'pct',pct:0,at:{month:'2048-01'}}]},
     {costChanges:[{category:'Ăn uống',at:{month:'2048'}}]},{costChanges:[{category:'Ăn uống',at:{child:'Sonic',age:99}}]},{children:[{name:'',birth:'2025-08'}]},{children:[{name:'Sonic',birth:'2025'}]}])
     assert.throws(()=>goals.cleanRunwayPlan(bad,old),error=>error.status===400,JSON.stringify(bad));
+});
+test('các mức tự do tài chính: chi phí từng mức, phân loại thiết yếu / hưởng thụ, khoản mơ ước',()=>{
+  const categories=[{name:'Ăn ở nhà',amount:10e6},{name:'Ăn tiệm',amount:4e6},{name:'Du lịch',amount:2e6},{name:'Phát triển bản thân',amount:1e6}];
+  const wantDefaults=['Ăn tiệm','du lịch',' Phát triển bản thân '];
+  // Mặc định theo danh sách (không phân biệt hoa thường, khoảng trắng); đã đổi tay thì theo lựa chọn đã lưu.
+  assert.equal(goals.livingClassOf('Du lịch',{},wantDefaults),'want');
+  assert.equal(goals.livingClassOf('Hạng mục mới',{},wantDefaults),'need');
+  assert.equal(goals.livingClassOf('phát triển bản thân',{'Phát triển bản thân':'need'},wantDefaults),'need');
+  const lifestyle={classes:{'Phát triển bản thân':'need'},freedom:[{name:'Du lịch nước ngoài',amount:60e6,per:'year'}],absolute:[{name:'Xe sang',amount:15e6,per:'month'}]};
+  const costs=goals.lifestyleCosts({categories,lifestyle,wantDefaults});
+  assert.equal(costs.need,11e6);assert.equal(costs.want,6e6);
+  assert.deepEqual(costs.levels.map(level=>[level.key,level.cost]),[['security',11e6],['vitality',14e6],['independence',17e6],['freedom',22e6],['absolute',37e6]]);
+  // total = chi phí sinh hoạt báo cáo đang dùng: Độc lập luôn bằng đúng con số đó, phần chênh tính vào hưởng thụ.
+  const total=goals.lifestyleCosts({categories,lifestyle,wantDefaults,total:17.5e6});
+  assert.equal(total.levels.find(level=>level.key==='independence').cost,17.5e6);
+  assert.equal(total.levels.find(level=>level.key==='security').cost,11e6);
+  // Không có khoản mơ ước thì Tự do = Tuyệt đối = Độc lập.
+  const plain=goals.lifestyleCosts({categories,wantDefaults});
+  assert.equal(plain.levels.find(level=>level.key==='absolute').cost,plain.levels.find(level=>level.key==='independence').cost);
+  assert.equal(goals.lifestyleWeight('security','want'),0);assert.equal(goals.lifestyleWeight('vitality','want'),0.5);assert.equal(goals.lifestyleWeight('security','need'),1);
+  // Lưu: chỉ giữ phân loại hợp lệ và khoản có số tiền; mốc dài hạn nhớ mức (trừ mức mặc định Độc lập).
+  const plan=goals.cleanRunwayPlan({lifestyle:{classes:{' Du lịch ':'need'},freedom:[{name:' Du lịch ',amount:'5000000.4',per:'year'},{amount:1e6,per:'x'}]},months:300,tier:'tier2',level:'freedom'},null);
+  assert.deepEqual(plan.lifestyle,{classes:{'Du lịch':'need'},freedom:[{name:'Du lịch',amount:5e6,per:'year'},{name:'Khoản mơ ước mức Tự do 2',amount:1e6,per:'month'}],absolute:[]});
+  assert.deepEqual(plan.target,{months:300,tier:'tier2',level:'freedom'});
+  assert.deepEqual(goals.cleanRunwayPlan({months:300,tier:'tier2',level:'independence'},null).target,{months:300,tier:'tier2'});
+  assert.equal(goals.cleanRunwayPlan({lifestyle:{classes:{},freedom:[],absolute:[]}},plan).lifestyle,null,'trống thì bỏ');
+  assert.deepEqual(goals.normalizeRunwayPlan(plan).lifestyle,plan.lifestyle);
+  for(const bad of [{lifestyle:{classes:{'Du lịch':'x'}}},{lifestyle:{freedom:[{name:'A',amount:0}]}},{lifestyle:{absolute:[{name:'A',amount:-1}]}},{months:300,level:'rich'}])
+    assert.throws(()=>goals.cleanRunwayPlan(bad,null),error=>error.status===400,JSON.stringify(bad));
 });
 test('chi phí thay đổi theo thời gian: mốc theo tuổi con, nhiều bậc giảm cộng dồn',()=>{
   const children=[{name:'Sonic',birth:'2025-08'}];

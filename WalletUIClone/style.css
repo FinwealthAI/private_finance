@@ -3263,3 +3263,36 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   .goal-bd-summary { padding:10px 16px; }
   .goal-bd-chart { height:220px; }
 }
+
+/* Báo cáo Tự do tài chính › Các mức tự do tài chính: 5 mức chọn được, phân loại thiết yếu / hưởng thụ, khoản mơ ước */
+.fl-levels { display:flex; flex-direction:column; gap:6px; }
+.fl-level { display:grid; grid-template-columns:28px minmax(0,1fr) 116px 116px; align-items:center; gap:12px; width:100%; padding:10px 12px; border:1px solid var(--border, #e5e7eb); border-radius:10px; background:var(--card, #fff); color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.fl-level:hover { border-color:var(--primary, #1a73e8); }
+.fl-level.active { border-color:#059669; background:rgba(5,150,105,.07); box-shadow:0 0 0 2px rgba(5,150,105,.18); }
+.fl-level-no { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; background:var(--surface-hover, #f3f4f6); font-weight:700; font-size:13px; color:var(--text-muted, #6b7280); }
+.fl-level.active .fl-level-no { background:#059669; color:#fff; }
+.fl-level-main { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.fl-level-main b { font-size:14px; }
+.fl-level-main small { font-size:12px; line-height:1.4; color:var(--text-muted, #6b7280); }
+.fl-level-num { display:flex; flex-direction:column; align-items:flex-end; text-align:right; min-width:0; }
+.fl-level-num b { font-size:15px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fl-level-num small { font-size:11px; color:var(--text-muted, #6b7280); }
+.fl-class-list { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+.fl-class-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 6px 6px 10px; border:1px solid var(--border, #e5e7eb); border-radius:10px; background:var(--card, #fff); }
+.fl-class-row.want { border-color:rgba(217,119,6,.45); }
+.fl-class-name { display:flex; flex-direction:column; min-width:0; }
+.fl-class-name small { font-size:12px; }
+.fl-class-row .goal-seg { margin:0; flex:0 0 auto; width:auto; }
+.fl-class-row .goal-seg-btn { padding:5px 10px; white-space:nowrap; }
+.runway-rise-row.fl-extra-row { grid-template-columns:minmax(0,1fr) 140px 96px auto; }
+.fl-extra-row select { min-width:0; width:100%; padding:8px; border:1px solid var(--border, #e5e7eb); border-radius:8px; font:inherit; background:var(--card, #fff); color:inherit; }
+@media (max-width:860px){
+  .fl-level { grid-template-columns:26px minmax(0,1fr) minmax(0,1fr); grid-template-areas:"no main main" "no cost months"; gap:6px 10px; }
+  .fl-level-no { grid-area:no; align-self:start; }
+  .fl-level-main { grid-area:main; }
+  .fl-level-cost { grid-area:cost; align-items:flex-start; text-align:left; }
+  .fl-level-months { grid-area:months; align-items:flex-start; text-align:left; }
+  .runway-rise-row.fl-extra-row { grid-template-columns:minmax(0,1fr) 96px auto; }
+  .fl-extra-row input[type=text] { grid-column:1 / -1; }
+}
+@media (min-width:1100px){ .fl-class-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }

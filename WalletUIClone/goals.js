@@ -745,7 +745,8 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // Trả: months (sống được bao nhiêu tháng; Infinity nếu lương hưu đủ trang trải trước khi hết tiền), needed / neededWithout (cần có để đủ targetMonths,
 // có / không tính BHXH), coveredFrom (tháng thứ mấy kể từ nay thì lương hưu đủ trang trải chi phí, null nếu không bao giờ).
 // ----- Báo cáo số tháng sống được: kế hoạch theo hồ sơ/nhóm (app_settings.runway_targets[scopeId]) -----
-// target: mốc dài hạn {months, tier};
+// target: mốc dài hạn {months, tier, level?} (level = mức tự do tài chính của mốc, không có = Độc lập);
+// lifestyle: các mức tự do tài chính {classes: {hạng mục: 'need'|'want'} (chỉ hạng mục đã đổi khỏi mặc định), freedom / absolute: [{name, amount, per: 'month'|'year'}] khoản mơ ước};
 // costChanges: chi phí sinh hoạt thay đổi theo thời gian, mỗi hạng mục một dòng {category, mode: 'end' (hết hẳn) | 'pct' (giảm pct%), pct, at: {month:'YYYY-MM'} | {child, age}};
 // children: [{name, birth:'YYYY-MM'}] để đặt mốc theo tuổi con (vd. "khi Sonic 22 tuổi"). Bản cũ costDrop {from, categories} đọc thành các dòng 'end' cùng mốc.
 // retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04,
@@ -760,12 +761,64 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // Bản lưu cũ chỉ có {months, tier} (mốc dài hạn): normalizeRunwayPlan đọc được cả hai dạng.
 const MONTH_RE=/^\d{4}-(0[1-9]|1[0-2])$/,RUNWAY_REAL_RATES=[0,0.02,0.04];
 // Mốc dài hạn: số tháng + nhóm tài sản tính số tháng. Trống hoặc 0 = bỏ mốc (null).
+// level: mức tự do tài chính của mốc (LIFESTYLE_LEVELS); không gửi hoặc mức Độc lập (mặc định) thì không lưu.
 function cleanRunwayTarget(input={}){
   const raw=input.months;
   if(raw===null||raw===undefined||raw===''||Number(raw)===0)return null;
-  const months=monthsField(raw,'Mốc số tháng'),tier=String(input.tier||'tier3');
+  const months=monthsField(raw,'Mốc số tháng'),tier=String(input.tier||'tier3'),level=input.level===undefined||input.level===null||input.level===''?LIFESTYLE_DEFAULT:String(input.level);
   if(!TIERS[tier])throw bad('Nhóm tài sản tính số tháng sống được không hợp lệ.');
-  return {months,tier};
+  if(!LIFESTYLE_BY_KEY[level])throw bad('Mức tự do tài chính không hợp lệ.');
+  return {months,tier,...(level!==LIFESTYLE_DEFAULT?{level}:{})};
+}
+// ----- Các mức tự do tài chính (báo cáo Tự do tài chính) -----
+// 5 mức quen thuộc (Tony Robbins: Financial Security, Vitality, Independence, Freedom, Absolute Freedom). Chi phí mỗi mức dựng từ chi phí sinh hoạt TB
+// theo hạng mục, mỗi hạng mục là thiết yếu (need) hoặc hưởng thụ (want): An toàn = thiết yếu; Tiện nghi = thiết yếu + ½ hưởng thụ;
+// Độc lập = toàn bộ chi phí sinh hoạt hiện nay; Tự do = Độc lập + các khoản mơ ước; Tuyệt đối = Tự do + các khoản mơ ước lớn. Khoản mơ ước theo giá hôm nay.
+const LIFESTYLE_LEVELS=[
+  {key:'security',label:'An toàn tài chính',short:'An toàn',want:0,extras:[],desc:'Đủ các khoản thiết yếu'},
+  {key:'vitality',label:'Tiện nghi tài chính',short:'Tiện nghi',want:0.5,extras:[],desc:'Thiết yếu + một nửa chi hưởng thụ hiện nay'},
+  {key:'independence',label:'Độc lập tài chính',short:'Độc lập',want:1,extras:[],desc:'Giữ nguyên mức sống hiện nay'},
+  {key:'freedom',label:'Tự do tài chính',short:'Tự do',want:1,extras:['freedom'],desc:'Mức sống hiện nay + các khoản mơ ước'},
+  {key:'absolute',label:'Tự do tài chính tuyệt đối',short:'Tuyệt đối',want:1,extras:['freedom','absolute'],desc:'Sống như mong muốn, thêm cả khoản mơ ước lớn'}
+];
+const LIFESTYLE_DEFAULT='independence',LIFESTYLE_BY_KEY=Object.fromEntries(LIFESTYLE_LEVELS.map(level=>[level.key,level])),LIFESTYLE_EXTRA_KEYS=['freedom','absolute'];
+const lifestyleName=value=>String(value??'').trim().normalize('NFC').toLowerCase();
+// Thiết yếu hay hưởng thụ: theo lựa chọn đã lưu (classes, theo tên hạng mục), không có thì theo danh sách mặc định wantDefaults (health-config.json), còn lại là thiết yếu.
+function livingClassOf(name,classes={},wantDefaults=[]){
+  const key=lifestyleName(name);
+  for(const [saved,value] of Object.entries(classes||{}))if(lifestyleName(saved)===key&&(value==='need'||value==='want'))return value;
+  return (wantDefaults||[]).some(item=>lifestyleName(item)===key)?'want':'need';
+}
+// Khoản mơ ước nhập theo tháng hoặc theo năm (du lịch, đổi xe...): quy ra mỗi tháng.
+const lifestyleExtraMonthly=item=>item?.per==='year'?num(item.amount)/12:num(item.amount);
+// Hệ số của một hạng mục ở một mức: thiết yếu luôn 1, hưởng thụ theo mức (0 / 0,5 / 1). Dùng để mốc "chi phí thay đổi theo thời gian" chỉ trừ phần hạng mục có trong mức.
+const lifestyleWeight=(levelKey,cls)=>cls==='want'?(LIFESTYLE_BY_KEY[levelKey]||LIFESTYLE_BY_KEY[LIFESTYLE_DEFAULT]).want:1;
+// Chi phí mỗi mức từ chi phí sinh hoạt theo hạng mục [{name, amount (TB/tháng)}]. total (nếu có) = chi phí sinh hoạt TB đúng như báo cáo đang dùng:
+// hưởng thụ = total − thiết yếu, để mức Độc lập luôn bằng đúng con số đó (danh sách hạng mục đã bỏ các hạng mục gần 0 hoặc âm).
+function lifestyleCosts({categories=[],lifestyle=null,wantDefaults=[],total=null}){
+  let need=0,want=0;
+  for(const item of categories||[]){const amount=num(item.amount);if(livingClassOf(item.name,lifestyle?.classes,wantDefaults)==='want')want+=amount;else need+=amount}
+  if(total!==null&&total!==undefined&&Number.isFinite(Number(total))){need=Math.min(need,Math.max(num(total),0));want=Math.max(num(total)-need,0)}
+  const extras=Object.fromEntries(LIFESTYLE_EXTRA_KEYS.map(key=>[key,(lifestyle?.[key]||[]).reduce((sum,item)=>sum+lifestyleExtraMonthly(item),0)]));
+  const levels=LIFESTYLE_LEVELS.map(level=>{const extra=level.extras.reduce((sum,key)=>sum+extras[key],0);return {...level,extra,cost:need+want*level.want+extra}});
+  return {need,want,extras,levels};
+}
+// Lưu theo phạm vi (cùng kế hoạch số tháng sống được): classes chỉ giữ hạng mục người dùng đã đổi khỏi mặc định; freedom/absolute = khoản mơ ước.
+function cleanLifestyle(input){
+  if(input===null||input===undefined||input==='')return null;
+  const classes={};
+  for(const [name,value] of Object.entries(input.classes&&typeof input.classes==='object'&&!Array.isArray(input.classes)?input.classes:{}).slice(0,200)){
+    const key=String(name).trim().slice(0,120);if(!key)continue;
+    if(value!=='need'&&value!=='want')throw bad(`Hạng mục “${key}”: chỉ chọn thiết yếu hoặc hưởng thụ.`);
+    classes[key]=value;
+  }
+  const items=(list,label)=>(Array.isArray(list)?list:[]).slice(0,15).map((item,index)=>{
+    const amount=Math.round(Number(item?.amount)),per=item?.per==='year'?'year':'month';
+    if(!Number.isFinite(amount)||amount<=0||amount>1e11)throw bad(`${label} thứ ${index+1}: số tiền không hợp lệ.`);
+    return {name:String(item?.name??'').trim().slice(0,80)||`${label} ${index+1}`,amount,per};
+  });
+  const out={classes,freedom:items(input.freedom,'Khoản mơ ước mức Tự do'),absolute:items(input.absolute,'Khoản mơ ước mức Tuyệt đối')};
+  return Object.keys(out.classes).length||out.freedom.length||out.absolute.length?out:null;
 }
 // Mốc theo tuổi con: tháng con tròn `age` tuổi (tháng sinh + age năm). Không có con đó / thiếu ngày sinh thì null.
 function resolveCostAt(at,children=[]){
@@ -879,18 +932,19 @@ function retirePeople({people=[],retire,today}){
   return {persons:persons.map(({netSalaries,...person})=>person),startAt,endAt,incomes};
 }
 function normalizeRunwayPlan(raw){
-  if(!raw||typeof raw!=='object')return {target:null,costChanges:[],children:[],retire:null};
+  if(!raw||typeof raw!=='object')return {target:null,costChanges:[],children:[],retire:null,lifestyle:null};
   const target=raw.target!==undefined?raw.target:(num(raw.months)>0?{months:num(raw.months),tier:raw.tier||'tier3'}:null);
   const costChanges=Array.isArray(raw.costChanges)?raw.costChanges:costDropToChanges(raw.costDrop);
   // Kịch bản cũ (goalIds / excludeGoalIds / contribute) đọc ra vai trò mục tiêu.
   const retire=raw.retire?{...raw.retire,goalRoles:Array.isArray(raw.retire.goalRoles)?raw.retire.goalRoles:cleanGoalRoles(raw.retire)}:null;
   if(retire){delete retire.goalIds;delete retire.excludeGoalIds;delete retire.contribute}
-  return {target:target||null,costChanges,children:Array.isArray(raw.children)?raw.children:[],retire};
+  return {target:target||null,costChanges,children:Array.isArray(raw.children)?raw.children:[],retire,lifestyle:raw.lifestyle&&typeof raw.lifestyle==='object'?raw.lifestyle:null};
 }
-// Cập nhật một phần: trường nào có trong input thì thay (months/tier → mốc dài hạn, costDrop, retire), còn lại giữ như cũ.
+// Cập nhật một phần: trường nào có trong input thì thay (months/tier/level → mốc dài hạn, costDrop, retire, lifestyle → các mức tự do tài chính), còn lại giữ như cũ.
 function cleanRunwayPlan(input={},existing=null){
   const plan=normalizeRunwayPlan(existing);
   if('months' in input||'tier' in input)plan.target=cleanRunwayTarget(input);
+  if('lifestyle' in input)plan.lifestyle=cleanLifestyle(input.lifestyle);
   if('costDrop' in input)plan.costChanges=costDropToChanges(cleanCostDrop(input.costDrop));
   if('costChanges' in input)plan.costChanges=cleanCostChanges(input.costChanges);
   if('children' in input)plan.children=cleanChildren(input.children);
@@ -1082,5 +1136,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

@@ -191,7 +191,9 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
       composition:[['cash','Tiền mặt & ngân hàng'],['savings','Tiết kiệm'],['securities','Chứng khoán'],['gold','Vàng'],['forex','Ngoại tệ'],['realEstate','Bất động sản'],['fixed','Tài sản khác'],['earmarked','Quỹ có mục đích riêng'],['receivables','Cho vay (phải thu)']].map(([key,label])=>({key,label,value:totals[key]||0})).filter(item=>item.value>0),
       assets:assetTotal,debt:debtTotal,overdrawn},
     // categories: chi phí sinh hoạt trung bình theo từng hạng mục (cùng cửa sổ window tháng) — để báo cáo trừ đúng các hạng mục sẽ không còn khi về già.
+    // livingMonths: chi sinh hoạt theo hạng mục từng tháng (18 tháng) — để báo cáo tính chi phí của từng mức tự do tài chính tại mỗi điểm diễn biến.
     runway:{livingCost,window,months:previous.map(row=>({month:row.month,value:row.livingExpense})),categories:livingCategories(previous,window),
+      livingMonths:flow.map(row=>({month:row.month,living:Object.fromEntries(Object.entries(row.living).map(([name,amount])=>[name,Math.round(amount)]))})),
       groups:CATEGORY_GROUPS.map(group=>({...group,amount:(groupTotals[group.key]||0)/window})),
       now:runwayNow,series:runwaySeries,overdrawn,
       min:config.emergencyMonths.min,target:config.emergencyMonths.target},
