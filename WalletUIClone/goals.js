@@ -754,6 +754,8 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 //   Bản cũ goalIds (cộng phần còn thiếu) đọc thành 'live', excludeGoalIds (tài sản dành việc khác) thành 'spend' (trùng thì 'spend').
 //   costRise: [{name, monthly}] chi phí mới phát sinh từ tháng nghỉ (vd. bảo hiểm sức khỏe tự mua khi mất bảo hiểm của công ty),
 //   passiveIncome: [{name, monthly}] thu nhập thụ động bắt đầu từ tháng nghỉ (vd. cho thuê nhà; KHÔNG gồm lãi/cổ tức của tài sản đã có, phần đó nằm trong realRate),
+//   people: [{id, month}] ai nghỉ khi nào, theo người đã nhập BHXH (id = profileId): month 'YYYY-MM' = nghỉ tháng riêng, null = không nghỉ sớm (làm và đóng BHXH tới tuổi nghỉ hưu);
+//     người không có dòng nghỉ cùng tháng chung `month` (bản cũ không có people = mọi người nghỉ cùng tháng),
 //   contribute: true = trước khi nghỉ vẫn góp hằng tháng cho các mục tiêu goalIds (tới khi đủ) thay vì cộng phần còn thiếu một lần}.
 // Bản lưu cũ chỉ có {months, tier} (mốc dài hạn): normalizeRunwayPlan đọc được cả hai dạng.
 const MONTH_RE=/^\d{4}-(0[1-9]|1[0-2])$/,RUNWAY_REAL_RATES=[0,0.02,0.04];
@@ -840,7 +842,41 @@ function cleanRetire(input){
     if(!Number.isFinite(monthly)||monthly<=0||monthly>1e10)throw bad(`${label} thứ ${index+1}: số tiền mỗi tháng không hợp lệ.`);
     return {name:String(item?.name??'').trim().slice(0,80)||`${label} ${index+1}`,monthly};
   });
-  return {month,realRate,goalRoles,costRise:items(input.costRise,'Chi phí phát sinh'),passiveIncome:items(input.passiveIncome,'Thu nhập thụ động')};
+  const people=new Map();
+  for(const item of (Array.isArray(input.people)?input.people:[]).slice(0,10)){
+    const id=String(item?.id??'').trim(),own=item?.month===null||item?.month===undefined||item?.month===''?null:String(item.month);
+    if(!/^[\w-]{1,80}$/.test(id))throw bad('Người nghỉ làm không hợp lệ.');
+    if(own!==null&&!MONTH_RE.test(own))throw bad('Tháng nghỉ làm của từng người không hợp lệ.');
+    people.set(id,{id,month:own});
+  }
+  return {month,realRate,goalRoles,costRise:items(input.costRise,'Chi phí phát sinh'),passiveIncome:items(input.passiveIncome,'Thu nhập thụ động'),people:[...people.values()]};
+}
+// Ai nghỉ khi nào (kịch bản về hưu). people: người đã nhập BHXH [{profileId, label, retireMonth (tháng đủ tuổi nghỉ hưu), netSalaries [{fromMonth, net}]}];
+// retire: {month, people}. Mỗi người: nghỉ cùng tháng chung (common), tháng riêng (own) hoặc không nghỉ sớm (none = làm tới hết tháng đủ tuổi nghỉ hưu).
+// Trả persons [{id, label, mode, stop ('YYYY-MM' tháng đầu tiên không đi làm), at (số tháng từ nay)}], startAt (người đầu tiên nghỉ = bắt đầu rút tài sản),
+// endAt (người cuối cùng nghỉ) và incomes: thu nhập của người còn đi làm từ startAt tới tháng họ nghỉ, ước từ lương đóng BHXH sau phần người lao động đóng
+// (chưa trừ thuế TNCN), theo từng mốc lương (kể cả mốc tăng lương tương lai) — dạng dòng tiền {label, monthly, startIn, endIn, work} như lương hưu.
+function retirePeople({people=[],retire,today}){
+  const common=retire?.month&&MONTH_RE.test(retire.month)?retire.month:null;
+  const at=month=>Math.max(monthIndex(today,month),0),next=month=>{const [y,m]=month.split('-').map(Number);return m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,'0')}`};
+  const choices=new Map((retire?.people||[]).map(item=>[String(item.id),item.month??null]));
+  const persons=(people||[]).filter(person=>person?.profileId).map(person=>{
+    const own=choices.has(String(person.profileId)),month=own?choices.get(String(person.profileId)):common;
+    const mode=!own?'common':month===null?'none':'own',stop=mode==='none'?(person.retireMonth?next(person.retireMonth):null):month;
+    return {id:person.profileId,label:person.label||'',mode,stop,at:stop?at(stop):null,netSalaries:person.netSalaries||[]};
+  }).filter(person=>person.at!==null);
+  const starts=persons.map(person=>person.at);
+  const startAt=starts.length?Math.min(...starts):common?at(common):0,endAt=starts.length?Math.max(...starts):startAt;
+  const incomes=[];
+  for(const person of persons){
+    if(person.at<=startAt)continue;
+    const rows=[...person.netSalaries].filter(row=>MONTH_RE.test(String(row?.fromMonth||''))&&num(row.net)>0).sort((a,b)=>a.fromMonth.localeCompare(b.fromMonth));
+    rows.forEach((row,index)=>{
+      const from=Math.max(startAt,monthIndex(today,row.fromMonth)),to=Math.min(person.at,index+1<rows.length?monthIndex(today,rows[index+1].fromMonth):Infinity);
+      if(to>from)incomes.push({label:person.label,monthly:num(row.net),startIn:from,endIn:to,work:true});
+    });
+  }
+  return {persons:persons.map(({netSalaries,...person})=>person),startAt,endAt,incomes};
 }
 function normalizeRunwayPlan(raw){
   if(!raw||typeof raw!=='object')return {target:null,costChanges:[],children:[],retire:null};
@@ -866,11 +902,12 @@ function cleanRunwayPlan(input={},existing=null){
 // Giá hôm nay; tháng 0 = tháng này. Chi phí sinh hoạt đổi theo các mốc costSteps [{at, cost}] (vd. về già không còn chi phí con cái);
 // lương hưu của mỗi người trừ vào chi phí từ tháng hưởng (startIn). Phần còn lại mới phải rút từ số dư (không âm).
 const cleanCostSteps=steps=>(steps||[]).filter(step=>Number.isFinite(Number(step?.at))&&Number(step.at)>=0&&Number.isFinite(Number(step.cost))).map(step=>({at:Math.round(Number(step.at)),cost:Math.max(Number(step.cost),0)})).sort((a,b)=>a.at-b.at);
-const pensionStreams=pensions=>(pensions||[]).filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),monthly:num(item.monthly)}));
+// Dòng tiền vào: lương hưu, thu nhập thụ động (từ startIn mãi mãi) hoặc thu nhập của người còn đi làm (tới trước endIn).
+const pensionStreams=pensions=>(pensions||[]).filter(item=>num(item.monthly)>0).map(item=>({at:Math.max(0,Math.round(num(item.startIn))),until:item.endIn===undefined||item.endIn===null?Infinity:Math.round(num(item.endIn)),monthly:num(item.monthly)}));
 function costAt(livingCost,steps,month){let cost=num(livingCost);for(const step of steps)if(month>=step.at)cost=step.cost;return cost}
 function burnFunction({livingCost,pensions=[],costSteps=[]}){
   const steps=cleanCostSteps(costSteps),streams=pensionStreams(pensions);
-  return month=>Math.max(costAt(livingCost,steps,month)-sum(streams.filter(item=>item.at<=month).map(item=>item.monthly)),0);
+  return month=>Math.max(costAt(livingCost,steps,month)-sum(streams.filter(item=>item.at<=month&&month<item.until).map(item=>item.monthly)),0);
 }
 // Không lãi, chi từ hôm nay: số tháng sống được, số cần có để đủ targetMonths (có / không tính lương hưu), tháng lương hưu bắt đầu lo hết chi phí.
 // Chi phí chỉ giảm theo thời gian (mốc giảm chi phí, lương hưu cộng dần) nên phần phải rút không tăng lại.
@@ -878,7 +915,7 @@ function runwayWithPensions({assets,livingCost,pensions=[],targetMonths=0,costSt
   const cost=num(livingCost);
   if(!(cost>0))return null;
   const steps=cleanCostSteps(costSteps),streams=pensionStreams(pensions),burn=burnFunction({livingCost,pensions,costSteps:steps}),bare=burnFunction({livingCost,costSteps:steps});
-  const bounds=[...new Set([0,...streams.map(item=>item.at),...steps.map(step=>step.at)])].sort((a,b)=>a-b);
+  const bounds=[...new Set([0,...streams.map(item=>item.at),...streams.map(item=>item.until).filter(Number.isFinite),...steps.map(step=>step.at)])].sort((a,b)=>a-b);
   const segments=fn=>bounds.map((from,index)=>({from,to:index+1<bounds.length?bounds[index+1]:Infinity,burn:fn(from)}));
   const withPension=segments(burn),coveredFrom=withPension.find(segment=>segment.burn<=0)?.from??null;
   let months;
@@ -1045,5 +1082,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

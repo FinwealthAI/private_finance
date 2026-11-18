@@ -734,9 +734,11 @@ async function getInsurance({all=false}={}){
     profiles:listed.map(item=>({id:item.id,name:item.name})),currentProfileId:profileKey(),group:memberIds?{name:groups.find(group=>group.id===profileKey())?.name||'',members:members.map(member=>member.name)}:null,otherProfiles,people:[...new Set(contracts.map(item=>item.insured))]};
 }
 // Bảo hiểm xã hội: hồ sơ cụ thể trả về một người; hồ sơ gộp trả về từng thành viên đã có dữ liệu BHXH (chỉ xem, ghi vẫn phải ở hồ sơ cụ thể).
-// options.stopMonth: ngừng đóng từ tháng đó (kịch bản nghỉ làm sớm của báo cáo số tháng sống được).
+// options.stopMonth: ngừng đóng từ tháng đó (kịch bản nghỉ làm sớm của báo cáo số tháng sống được);
+// options.stops: {profileId: 'YYYY-MM' | null} tháng ngừng đóng riêng từng người (null = đóng tới tuổi nghỉ hưu), người không có trong đó dùng stopMonth.
 function socialOf(profile,options={}){
-  const data=socialLib.compute({person:store.socialPerson(profile.id),salaries:store.socialSalaries(profile.id),today:todayLocal(),config:healthConfig,stopMonth:options.stopMonth||null});
+  const stopMonth=options.stops&&Object.hasOwn(options.stops,profile.id)?options.stops[profile.id]:options.stopMonth||null;
+  const data=socialLib.compute({person:store.socialPerson(profile.id),salaries:store.socialSalaries(profile.id),today:todayLocal(),config:healthConfig,stopMonth});
   return {profileId:profile.id,profileName:profile.name||'',...data};
 }
 function getSocialInsurance(options={}){
@@ -753,7 +755,9 @@ const runwayTargets=()=>store.setting('runway_targets')||{};
 const pensionPerson=person=>({
   profileId:person.profileId,label:person.profileName,monthly:person.pension.monthly||0,startDate:person.pension.startDate,startIn:person.pension.monthsUntilStart,until:person.pension.until,
   eligibleNow:person.pension.eligibleNow,reason:person.pension.reason||null,rate:person.pension.rate,paid:person.paid?{years:person.paid.years,months:person.paid.months}:null,
-  minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears});
+  minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears,retireMonth:person.pension.retireMonth,
+  // Kịch bản về hưu: người còn đi làm khi người khác đã nghỉ có thu nhập ước từ lương đóng BHXH trừ phần người lao động đóng (chưa trừ thuế TNCN).
+  netSalaries:(person.salaries||[]).map(row=>({fromMonth:row.fromMonth,net:Math.max(row.salary-row.employee,0)}))});
 // Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Boss và Madam, mỗi người nhập ở hồ sơ của mình), cùng giả định,
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 function runwayPlan(session){
@@ -2194,10 +2198,17 @@ async function handleApi(req, res, url) {
     return json(res,200,{data:plan});
   }
   // Kịch bản về hưu: lương hưu ước tính khi NGỪNG đóng BHXH từ tháng nghỉ, cho mọi người trong phạm vi (cùng phạm vi với trang BHXH).
+  // stop=profileId:YYYY-MM,profileId:none — tháng ngừng đóng riêng từng người (none = đóng tới tuổi nghỉ hưu); người không nêu dùng tháng chung retire.
   if(req.method==='GET'&&url.pathname==='/api/health/runway-scenario'){
-    const retire=String(url.searchParams.get('retire')||'');
-    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(retire))throw badRequest('Tháng nghỉ làm không hợp lệ.');
-    return json(res,200,{data:{retire,people:(getSocialInsurance({stopMonth:retire}).people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson)}});
+    const retire=String(url.searchParams.get('retire')||''),monthOk=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+    if(!monthOk(retire))throw badRequest('Tháng nghỉ làm không hợp lệ.');
+    const stops={};
+    for(const part of String(url.searchParams.get('stop')||'').split(',').filter(Boolean).slice(0,10)){
+      const [id,month]=part.split(':');
+      if(!/^[\w-]{1,80}$/.test(id||'')||!(month==='none'||monthOk(month||'')))throw badRequest('Tháng nghỉ làm của từng người không hợp lệ.');
+      stops[id]=month==='none'?null:month;
+    }
+    return json(res,200,{data:{retire,people:(getSocialInsurance({stopMonth:retire,stops}).people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson)}});
   }
   if(req.method==='GET'&&url.pathname==='/api/sponsor-topups')return json(res,200,{data:{enabled:Boolean(healthConfig.sponsorTopUp),plans:await sponsorPlans()}});
   // Phân nhóm hạng mục chi dùng chung cho mọi hồ sơ (lưu theo tên hạng mục trong cơ sở dữ liệu): liệt kê toàn bộ hạng mục chi của tất cả hồ sơ,

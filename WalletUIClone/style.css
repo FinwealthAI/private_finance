@@ -3105,6 +3105,12 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .runway-basis-choice { display:flex; flex-direction:column; gap:4px; margin-top:6px; font-size:13px; }
 .runway-basis-choice label { display:flex; gap:6px; align-items:flex-start; cursor:pointer; }
 .runway-basis-choice input { margin-top:3px; }
+/* Ai nghỉ: mỗi người một dòng (tên, chọn kiểu nghỉ, tháng riêng nếu có, thu nhập ước khi còn đi làm) */
+.runway-person-list { display:flex; flex-direction:column; gap:8px; }
+.runway-person-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; }
+.runway-person-row b { min-width:64px; }
+.runway-person-row select { padding:6px 8px; border:1px solid var(--border, #e5e7eb); border-radius:8px; font:inherit; background:var(--card, #fff); color:inherit; min-width:0; max-width:100%; }
+.runway-person-row small { flex-basis:100%; }
 /* Chi phí thay đổi theo thời gian */
 .runway-children, .runway-change-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; align-items:flex-start; }
 .runway-child-row, .runway-change-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; }
