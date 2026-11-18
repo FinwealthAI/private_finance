@@ -854,3 +854,13 @@ test('thu nhập thụ động từ tháng nghỉ: trừ vào số phải rút n
   assert.ok(Math.abs(rent.emptyAt-32)<1e-9,'có 20tr thuê nhà: 600tr / 30tr = 20 tháng');
   assert.equal(goals.drawdown({...base,pensions:[{monthly:50e6,startIn:12}]}).emptyAt,null,'thu nhập thụ động đủ chi phí thì không hết tiền');
 });
+
+test('matchGoalByName: khớp đúng một mục tiêu theo tên (không phân biệt hoa thường/dấu), nhiều hoặc không khớp thì null', () => {
+  const list = [{ id: 16, name: 'Học phí cho con' }, { id: 15, name: 'Mua nhà' }];
+  assert.equal(goals.matchGoalByName(list, 'học phí cho con').id, 16);
+  assert.equal(goals.matchGoalByName(list, '  HOC PHI  cho con ').id, 16);
+  assert.equal(goals.matchGoalByName(list, 'Du lịch'), null);
+  assert.equal(goals.matchGoalByName(list, ''), null);
+  assert.equal(goals.matchGoalByName([...list, { id: 30, name: 'Học phí cho con' }], 'Học phí cho con'), null, 'trùng tên hai mục tiêu thì không đoán');
+  assert.equal(goals.matchGoalByName(null, 'Mua nhà'), null);
+});

@@ -302,7 +302,7 @@
       const notice=editor.mode==='import'?`<div class="goal-alert ${editor.warnings?.length?'warn':'info'}"><i data-lucide="${editor.method==='ai'?'sparkles':'file-spreadsheet'}"></i><span>Đã đọc “${esc(editor.fileName)}” ${editor.method==='ai'?`bằng AI (${esc(editor.model||'')}). AI có thể đọc sai hoặc tự suy luận: <b>kiểm tra từng dòng</b> trước khi lưu.`:'theo tệp mẫu.'} Chưa có gì được lưu.${editor.warnings?.length?`<ul>${editor.warnings.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:''}</span></div>`:'';
       const pending=editor.pending?.length?`<div class="goal-alert info goal-bd-pending"><i data-lucide="sliders-horizontal"></i><span>Tệp có mức tăng giá riêng chưa có trong Cài đặt. ${canSettings?'Thêm vào cấu hình chung (dùng được cho mọi mục tiêu):':'Chỉ chủ tài khoản thêm được mức chung; các khoản này sẽ tính theo lạm phát chung.'}
         ${editor.pending.map((item,index)=>`<label class="check-row"><input type="checkbox" data-f="pending.${index}.add"${item.add&&canSettings?' checked':''}${canSettings?'':' disabled'}> “${esc(item.label)}”<span class="goal-bd-unit"><input type="number" class="form-input" data-f="pending.${index}.rate" value="${item.rate}" step="0.1" min="-20" max="60"${canSettings?'':' disabled'}><span>%/năm</span></span></label>`).join('')}</span></div>`:'';
-      const targetRow=editor.mode==='import'?`<div class="form-row"><label for="bdTarget">Dùng bảng này cho</label><select class="form-select" id="bdTarget" data-f="target"><option value="new">Tạo mục tiêu mới</option>${targets.map(goal=>`<option value="${goal.id}"${String(editor.targetId)===String(goal.id)?' selected':''}>Cập nhật: ${esc(goal.name)} (${short(goal.target)}${goal.hasBreakdown?', thay bảng cũ':''})</option>`).join('')}</select><span class="form-hint">Cập nhật mục tiêu có sẵn thì giữ nguyên tài khoản gắn, khoản đã góp và lịch sử; chỉ số tiền mục tiêu và hạn đổi theo bảng.</span></div>`:'';
+      const targetRow=editor.mode==='import'?`<div class="form-row"><label for="bdTarget">Dùng bảng này cho</label><select class="form-select" id="bdTarget" data-f="target"><option value="new">Tạo mục tiêu mới</option>${targets.map(goal=>`<option value="${goal.id}"${String(editor.targetId)===String(goal.id)?' selected':''}>Cập nhật: ${esc(goal.name)} (${short(goal.target)}${goal.hasBreakdown?', thay bảng cũ':''})</option>`).join('')}</select>${editor.autoMatch&&String(editor.targetId)!=='new'?`<span class="form-hint"><b>Tên trong tệp trùng mục tiêu “${esc(editor.autoMatch)}” nên đã chọn cập nhật mục tiêu này.</b> Muốn lập mục tiêu riêng thì đổi sang “Tạo mục tiêu mới”.</span>`:''}<span class="form-hint">Cập nhật mục tiêu có sẵn thì giữ nguyên tài khoản gắn, khoản đã góp và lịch sử; chỉ số tiền mục tiêu và hạn đổi theo bảng.</span></div>`:'';
       const isNew=editor.mode==='new'||(editor.mode==='import'&&editor.targetId==='new');
       const goalRows=isNew?`<div class="goal-bd-grid3"><div class="form-row"><label for="bdName">Tên mục tiêu</label><input class="form-input" id="bdName" data-f="name" maxlength="80" value="${esc(draft.name||'')}" autocomplete="off"></div>
         <div class="form-row"><label for="bdRate">Lãi đầu tư kỳ vọng (%/năm)</label><input type="number" class="form-input" id="bdRate" data-f="annualRate" min="0" max="30" step="0.1" value="${draft.annualRate??''}" placeholder="0"></div>
@@ -383,6 +383,10 @@
       const result=cleaned();if(result.error){toast(result.error,true);return}
       const draft=editor.draft,isNew=editor.mode==='new'||(editor.mode==='import'&&editor.targetId==='new'),save=document.getElementById('goalBdSave');
       if(isNew&&!String(draft.name||'').trim()){toast('Nhập tên mục tiêu.',true);document.getElementById('bdName')?.focus();return}
+      if(isNew){
+        const same=(ctx.state.goals?.goals||[]).find(goal=>GOALS.plainLabel(goal.name)===GOALS.plainLabel(draft.name));
+        if(same&&!confirm(`Đã có mục tiêu “${same.name}”. Tạo thêm một mục tiêu trùng tên?\n\nBấm Hủy rồi chọn “Cập nhật: ${same.name}” ở ô “Dùng bảng này cho” nếu muốn gắn bảng vào mục tiêu có sẵn.`))return;
+      }
       save.disabled=true;
       try{
         // Mức tăng giá riêng mới (đề xuất từ tệp, người dùng giữ dấu chọn): thêm vào Cài đặt › Lạm phát trước, rồi mới lưu bảng dùng nó.
@@ -446,6 +450,9 @@
         const canSettings=Boolean(importInfo?.canEditSettings);
         Object.assign(editor,{step:'edit',dirty:true,method:data.method,model:data.model,warnings:data.warnings||[],fileName:file.name,useRate:true,pending:(data.newIndices||[]).map(item=>({...item,add:canSettings})),
           draft:{name:data.goal.name||file.name.replace(/\.[^.]+$/,''),icon:data.goal.icon||'target',color:'blue',annualRate:data.goal.annualRate??'',initialAmount:data.goal.initialAmount||0,breakdown:data.breakdown}});
+        // Vào từ danh sách mục tiêu (chưa chọn đích) mà tên trong tệp khớp đúng một mục tiêu có sẵn → chọn cập nhật mục tiêu đó, tránh tạo trùng.
+        editor.autoMatch=null;
+        if(editor.targetId==='new'){const match=GOALS.matchGoalByName(editableGoals(),editor.draft.name);if(match){editor.targetId=String(match.id);editor.autoMatch=match.name}}
         renderEditor();
       }catch(error){if(status)status.innerHTML=`<span class="neg">${esc(error.message)}</span>`;button.disabled=false}
     }

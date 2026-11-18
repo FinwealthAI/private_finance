@@ -3,6 +3,7 @@
 // bảo hiểm chỉ chủ tài khoản...) vẫn do server.js quyết định. Agent không tự chọn đường dẫn: đường dẫn và nội dung ghi do code ở đây dựng từ dữ liệu đã kiểm.
 const crypto=require('crypto');
 const cardLib=require('./card');
+const goalsLib=require('./goals');
 const {ReaderError,plain,maskIdentifiers}=require('./advisor-reader');
 
 const TTL_MS=6*3600_000,MAX_ITEMS=60,MAX_PENDING_PER_USER=20;
@@ -227,6 +228,99 @@ async function proposeGoalEntry({reader,today,input,email}){
   return {proposal,text:`Đã lập đề xuất ${amount>0?'góp':'rút'} ${money(Math.abs(amount))} cho mục tiêu #${goal.id} “${goal.name}” (${scope.name}); đã góp tay trước đó ${money(manual)}.${warnings.length?` Lưu ý: ${warnings.join(' ')}`:''} Chưa ghi: người dùng phải đồng ý.`};
 }
 
+// ---- Mục tiêu: bảng bóc tách chi phí (tạo mục tiêu mới hoặc gắn bảng vào mục tiêu có sẵn) ----
+// Agent đưa bảng theo cấu trúc (stages) hoặc nguyên văn CSV theo mẫu của app. Cả hai đều đổi thành CSV mẫu rồi đi qua đúng đường nhập tệp của giao diện
+// (POST /api/goals/import, chỉ đọc): cùng bộ đọc, cùng cách ánh xạ mức tăng giá theo Cài đặt › Lạm phát, cùng kiểm tra; khác ở chỗ không bao giờ gọi AI.
+const BREAKDOWN_CSV_MAX=200_000;
+const csvFileName=name=>`bang-boc-tach-${String(name||'muc-tieu').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,60)||'muc-tieu'}.csv`;
+const editableBreakdownGoals=data=>(data.goals||[]).filter(goal=>goal.kind==='save'&&['active','paused'].includes(goal.status)&&!goal.owner&&goal.access!=='shared');
+// Các tên được phép ở "growth" (cột Mức tăng giá): lạm phát chung, không tăng, hoặc tên một mức riêng trong Cài đặt.
+const growthChoices=growth=>[{label:goalsLib.GENERAL_LABEL,pctPerYear:growth?.steps?.length?Math.round((goalsLib.yearsFactor(growth.steps,new Date().getFullYear(),new Date().getFullYear()+1)-1)*10000)/100:null,note:'mặc định; theo các mốc trong Cài đặt › Lạm phát'},{label:goalsLib.NO_GROWTH_LABEL,pctPerYear:0,note:'giữ nguyên giá'},...(growth?.indices||[]).map(item=>({label:item.label,pctPerYear:item.rate,note:'mức riêng trong Cài đặt › Lạm phát'}))];
+
+function breakdownCsvFromInput(input,{name,growth}){
+  const stages=Array.isArray(input.stages)?input.stages:[];
+  if(!stages.length)throw bad('Cần stages (các giai đoạn chi) hoặc csv.');
+  const choices=growthChoices(growth),known=new Map(choices.map(item=>[plain(item.label),item.label]));
+  const year=new Date().getFullYear(),rows=[['Bảng bóc tách mục tiêu (Personal Finwealth). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
+    ['Tên mục tiêu',name],['Năm gốc (giá hôm nay)',input.base_year??year],['Dự phòng phát sinh (%)',input.contingency_pct??0],['Lãi suất đầu tư kỳ vọng (%/năm)',input.annual_rate_pct??''],
+    ...(input.initial_amount==null?[]:[['Đã tích lũy (đồng)',Math.round(Number(input.initial_amount)||0)]]),
+    ...(input.assumptions||[]).map(item=>['Giả định',clip(item.label,80),clip(item.value,120)]),
+    [],goalsLib.BREAKDOWN_HEADER];
+  for(const [index,stage] of stages.entries()){
+    const start=String(stage.start||'');
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))throw bad(`Giai đoạn thứ ${index+1} (“${clip(stage.name,40)}”): start phải dạng YYYY-MM (tháng bắt đầu chi).`);
+    const items=Array.isArray(stage.items)?stage.items:[];
+    if(!items.length)throw bad(`Giai đoạn “${clip(stage.name,40)}” chưa có khoản chi nào.`);
+    items.forEach((item,itemIndex)=>{
+      const label=item.growth?known.get(plain(item.growth)):goalsLib.GENERAL_LABEL;
+      if(!label)throw bad(`Khoản “${clip(item.name,40)}”: mức tăng giá “${clip(item.growth,40)}” không có. Chỉ dùng: ${choices.map(choice=>choice.label).join(' | ')}. Muốn mức riêng mới thì người dùng thêm ở Cài đặt › Lạm phát trước.`);
+      rows.push([clip(stage.name,80),Number(start.slice(0,4)),Number(start.slice(5,7)),stage.years,clip(item.name,80),Math.round(Number(item.amount)),label,itemIndex===0?clip(stage.note,200):clip(item.note,200)]);
+    });
+  }
+  return goalsLib.rowsToCsv(rows);
+}
+
+async function proposeGoalBreakdown({reader,today,input,email}){
+  const requested=await reader.resolveScope(input.scope),all=(await reader.scopes()).list,data=await reader.get('/api/goals',{},requested);
+  const growth=data.meta?.inflation||{steps:[],indices:[]},editable=editableBreakdownGoals(data);
+  const scope=all.find(item=>item.id===requested);
+  if(!data.canEdit||!scope||(scope.readOnly&&scope.kind!=='group'))throw new ReaderError(`"${scope?.name||requested}" chỉ để xem (hoặc mục tiêu nhóm chỉ chủ tài khoản sửa được): không tạo/sửa mục tiêu ở đây.`,403,'read_only_scope');
+  // Mục tiêu đích: id/tên chỉ rõ → cập nhật; không chỉ rõ mà tên trùng đúng một mục tiêu sửa được → cập nhật mục tiêu đó (như giao diện), trừ khi create_new.
+  let target=null;
+  if(input.goal){
+    target=(await findGoal(reader,requested,input.goal)).goal;
+    if(target.access==='shared'||target.owner)throw new ReaderError(`Mục tiêu “${target.name}” thuộc ${target.owner?.label?`"${target.owner.label}"`:'người khác'}: chuyển sang đúng hồ sơ/nhóm đó để gắn bảng.`,403,'read_only_scope');
+    if(target.kind!=='save')throw bad(`Mục tiêu “${target.name}” không phải loại tiết kiệm: chỉ mục tiêu tiết kiệm mới có bảng bóc tách.`);
+    if(!['active','paused'].includes(target.status))throw bad(`Mục tiêu “${target.name}” đã ${target.status==='done'?'hoàn thành':'lưu trữ'}: mở lại trong tab Mục tiêu trước.`);
+  }
+  if(!input.csv&&!clip(input.name,80)&&!target)throw bad('Cần name (tên mục tiêu mới) hoặc goal (mục tiêu có sẵn).');
+  let csv;
+  if(input.csv){csv=String(input.csv);if(csv.length>BREAKDOWN_CSV_MAX)throw bad('CSV quá dài.')}
+  else csv=breakdownCsvFromInput(input,{name:clip(input.name,80)||target?.name||'',growth});
+  const fileName=clip(input.file_name,100)||csvFileName(clip(input.name,80)||target?.name);
+  const parsed=await reader.post('/api/goals/import',{fileName:/\.(csv|tsv|txt)$/i.test(fileName)?fileName:`${fileName}.csv`,data:Buffer.from(csv,'utf8').toString('base64'),useAi:false},requested);
+  if(parsed.newIndices?.length)throw bad(`Bảng dùng mức tăng giá chưa có trong Cài đặt › Lạm phát: ${parsed.newIndices.map(item=>`“${item.label}” ${item.rate}%`).join(', ')}. Người dùng thêm mức đó trong Cài đặt trước, hoặc đổi sang: ${growthChoices(growth).map(choice=>choice.label).join(' | ')}.`);
+  const name=clip(parsed.goal?.name||input.name||target?.name,80);
+  const warnings=[...(parsed.warnings||[])];
+  let matched=false;
+  if(!target&&!input.create_new){const hit=goalsLib.matchGoalByName(editable,name);if(hit){target=hit;matched=true}}
+  if(!target&&(data.goals||[]).some(goal=>plain(goal.name)===plain(name)))warnings.push(`Đã có mục tiêu tên “${name}”: đề xuất này tạo thêm một mục tiêu trùng tên.`);
+  if(target?.hasBreakdown)warnings.push(`Mục tiêu “${target.name}” đã có bảng bóc tách: bảng mới sẽ THAY bảng cũ.`);
+  const fields=parsed.fields||{},plan=parsed.plan||{},annualRate=parsed.goal?.annualRate;
+  const summary=`Số tiền mục tiêu ${money(fields.target)} (giá hôm nay ${money(plan.totals?.base)} + tăng giá ${money(plan.totals?.growth)} + dự phòng ${money(plan.totals?.contingency)}); chi từ ${fields.firstMonth} tới ${fields.lastMonth}${plan.required?`; cần góp ${money(plan.required)}/tháng`:''}`;
+  const stageLines=(parsed.breakdown?.stages||[]).slice(0,8).map(stage=>`${clip(stage.name,40)} từ ${stage.start} × ${stage.years} năm: ${stage.items.map(item=>`${clip(item.name,30)} ${money(item.amount)}/năm`).join(', ')}`);
+  const action=target
+    ?{method:'PUT',path:`/api/goals/${target.id}`,body:{breakdown:parsed.breakdown,...(annualRate===null||annualRate===undefined?{}:{annualRate})}}
+    :{method:'POST',path:'/api/goals',body:{kind:'save',name,icon:parsed.goal?.icon||'target',color:'blue',priority:2,annualRate:annualRate??null,initialAmount:Math.max(0,Math.round(Number(parsed.goal?.initialAmount)||0)),links:[],breakdown:parsed.breakdown}};
+  const items=[{label:target?`Gắn bảng bóc tách vào mục tiêu “${clip(target.name,60)}” (#${target.id})${matched?' (trùng tên trong bảng)':''}`:`Tạo mục tiêu mới “${clip(name,60)}” từ bảng bóc tách`,
+    detail:`${summary}. ${stageLines.join(' | ')}${target?' · giữ nguyên tài khoản gắn, khoản đã góp và lịch sử; số tiền mục tiêu và hạn đổi theo bảng':''}`,action}];
+  const proposal={email,kind:'goal_breakdown',title:target?`Bảng bóc tách cho ${clip(target.name,50)}`:`Mục tiêu mới ${clip(name,50)}`,scopeId:requested,scopeName:scope.name,items,warnings,findings:[]};
+  return {proposal,csv:csv.replace(/^﻿/,''),fileName,
+    text:`Đã lập đề xuất ${target?`gắn bảng vào mục tiêu #${target.id} “${target.name}”${matched?' (tên trong bảng trùng mục tiêu này; muốn tạo mục tiêu riêng thì gọi lại với create_new=true)':''}`:`tạo mục tiêu mới “${name}”`} (${scope.name}). ${summary}.${warnings.length?` Lưu ý: ${warnings.join(' ')}`:''} Chưa ghi: người dùng phải bấm "Ghi vào sổ". Nội dung tệp CSV (để người dùng lưu, sửa trong Excel rồi nhập lại ở Mục tiêu › Nhập từ tệp) nằm ở trường csv.`};
+}
+
+// Hướng dẫn lập bảng bóc tách cho agent: định dạng, các mức tăng giá dùng được, mẫu CSV, các mục tiêu gắn bảng được.
+async function goalBreakdownGuide({reader,input}){
+  const scopeId=await reader.resolveScope(input.scope),data=await reader.get('/api/goals',{},scopeId),growth=data.meta?.inflation||{steps:[],indices:[]};
+  const sample=goalsLib.rowsToCsv(goalsLib.breakdownToRows({name:'Mua xe',annualRate:6,initialAmount:0},goalsLib.BREAKDOWN_SAMPLE,growth)).replace(/^﻿/,'');
+  return {
+    howTo:[
+      'Bảng bóc tách = dự trù chi phí của MỘT mục tiêu tiết kiệm theo giai đoạn; app tự tính số tiền mục tiêu (giá hôm nay + tăng giá + dự phòng), hạn (tháng chi cuối) và mức cần góp mỗi tháng.',
+      'Mỗi giai đoạn: name, start (YYYY-MM, tháng bắt đầu chi), years (số năm chi lặp lại hằng năm vào cùng tháng, 1 = chi một lần), items [{name, amount = số tiền MỖI NĂM theo giá năm gốc (giá hôm nay), growth}].',
+      `growth là TÊN một mức tăng giá trong growthChoices (bỏ trống = ${goalsLib.GENERAL_LABEL}); % lấy theo Cài đặt › Lạm phát, không đặt riêng trong bảng. Muốn mức riêng mới thì người dùng thêm trong Cài đặt trước.`,
+      'Các ô chung: base_year (năm của giá hôm nay, mặc định năm nay), contingency_pct (dự phòng phát sinh %), annual_rate_pct (lãi đầu tư kỳ vọng của quỹ), initial_amount (đã tích lũy, chỉ dùng khi tạo mới), assumptions [{label, value}] ghi giả định.',
+      'Gửi bằng propose_goal_breakdown (stages hoặc nguyên văn csv theo mẫu dưới). Có goal = gắn vào mục tiêu đó (thay bảng cũ); không có goal mà name trùng đúng một mục tiêu sửa được thì cũng gắn vào mục tiêu đó, trừ khi create_new=true.',
+      'Kết quả đề xuất trả kèm nội dung tệp CSV: đưa cho người dùng lưu nếu họ muốn sửa trong Excel rồi nhập lại (Mục tiêu › Nhập từ tệp).'
+    ],
+    limits:{stages:goalsLib.BREAKDOWN_LIMITS.stages,itemsPerStage:goalsLib.BREAKDOWN_LIMITS.items,assumptions:goalsLib.BREAKDOWN_LIMITS.params,yearsPerStage:goalsLib.BREAKDOWN_LIMITS.years},
+    growthChoices:growthChoices(growth),
+    csvColumns:goalsLib.BREAKDOWN_HEADER,
+    sampleCsv:sample,
+    canEdit:Boolean(data.canEdit),
+    goalsAcceptingBreakdown:editableBreakdownGoals(data).map(goal=>({id:goal.id,name:clip(goal.name,80),target:Math.round(Number(goal.target)||0),hasBreakdown:Boolean(goal.hasBreakdown)}))
+  };
+}
+
 // ---- Đối chiếu sao kê tài khoản ngân hàng / ví với sổ (chỉ đọc) ----
 // lines: các dòng trên sao kê (số dương = tiền vào, số âm = tiền ra). Ghép với giao dịch trong sổ của đúng tài khoản theo số tiền và ngày lệch ≤ tolerance_days.
 // Số dư cuối kỳ của sổ = số dư hiện tại − (tiền vào − tiền ra) sau ngày cuối kỳ, nên so được với số dư cuối kỳ trên sao kê dù sao kê đã cũ.
@@ -293,10 +387,10 @@ async function executeProposal(proposal,include,writer){
   const done=[];let failed=null;
   for(const index of wanted){
     const item=proposal.items[index];
-    try{const data=await writer.write(item.action.path,item.action.body,proposal.scopeId);done.push({index,label:item.label,id:data?.id??null})}
+    try{const data=await writer.write(item.action.path,item.action.body,proposal.scopeId,item.action.method||'POST');done.push({index,label:item.label,id:data?.id??null})}
     catch(error){failed={index,label:item.label,message:error.message,status:error.status||500};break}
   }
   return {done,failed,skipped:wanted.filter(index=>!done.some(item=>item.index===index)&&index!==failed?.index)};
 }
 
-module.exports={createProposalStore,publicView,findGoal,proposeGoalEntry,auditAccountStatement,proposeTransactions,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,MAX_ITEMS,UI_TYPES};
+module.exports={createProposalStore,publicView,findGoal,proposeGoalEntry,proposeGoalBreakdown,goalBreakdownGuide,breakdownCsvFromInput,auditAccountStatement,proposeTransactions,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,MAX_ITEMS,UI_TYPES};

@@ -4301,7 +4301,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#advisorFiles').addEventListener('click',async event=>{const button=event.target.closest('[data-advisor-file-remove]');if(!button)return;const id=button.dataset.advisorFileRemove;advisor.files=advisor.files.filter(file=>file.id!==id);advisorSave();renderAdvisorFiles();try{await api(`/advisor/attachments/${id}`,{method:'DELETE'})}catch{}});
 
   // --- Đề xuất ghi sổ: agent chỉ lập đề xuất, người dùng tick chọn rồi bấm "Ghi vào sổ" ---
-  const PROPOSAL_KIND={transactions:'Ghi giao dịch',goal_entry:'Góp vào mục tiêu',card_statement:'Cập nhật thẻ tín dụng',insurance_value:'Sao kê bảo hiểm',insurance_claim:'Hồ sơ bồi thường'};
+  const PROPOSAL_KIND={transactions:'Ghi giao dịch',goal_entry:'Góp vào mục tiêu',goal_breakdown:'Bảng bóc tách mục tiêu',card_statement:'Cập nhật thẻ tín dụng',insurance_value:'Sao kê bảo hiểm',insurance_claim:'Hồ sơ bồi thường'};
   const LEVEL_LABEL={danger:'GẤP',warn:'CHÚ Ý',info:'Lưu ý',ok:'Khớp'};
   function advisorProposalNode(proposal,message){
     const node=document.createElement('div');node.className='advisor-proposal';node.dataset.proposalId=proposal.id;

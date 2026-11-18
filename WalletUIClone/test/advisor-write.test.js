@@ -216,6 +216,10 @@ test('xác nhận: quyền ghi do server quyết (không phải chủ bị 403 �
     assert.equal(outcome.failed.status,403);assert.match(outcome.failed.message,/chủ tài khoản/);
     await assert.rejects(()=>env.reader.write('/api/profiles/select',{id:'x'},'madam'),error=>error.code==='path_not_allowed');
     await assert.rejects(()=>env.reader.write('/api/transactions/9',{},'madam'),error=>error.code==='path_not_allowed');
+    // PUT chỉ cho đúng /api/goals/<id> (gắn bảng bóc tách); method lạ hoặc đường khác bị chặn trước khi gửi.
+    await assert.rejects(()=>env.reader.write('/api/transactions',{},'madam','PUT'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/goals/5/entries',{},'madam','PUT'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/goals/5',{},'madam','DELETE'),error=>error.code==='path_not_allowed');
     await assert.rejects(()=>env.reader.post('/api/transactions',{},'madam'),error=>error.code==='path_not_allowed','post() chỉ-đọc không ghi được giao dịch');
     await assert.rejects(()=>env.reader.write('/api/transactions',{},'all'),error=>error.code==='scope_not_allowed'||error.code==='read_only_scope');
     // công cụ của agent không có đường ghi

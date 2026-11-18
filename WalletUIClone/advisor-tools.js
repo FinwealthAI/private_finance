@@ -464,14 +464,26 @@ const TOOLS=[
     async run({reader,input,proposals}){return propose(proposals,await actions.proposeInsuranceClaim({reader,input,email:proposals?.email}))}},
   {name:'propose_goal_entry',description:'LẬP ĐỀ XUẤT ghi một khoản góp tay (số dương) hoặc rút (số âm) vào mục tiêu tiết kiệm / cho vay (chưa ghi gì). Đây là sổ góp của mục tiêu, KHÔNG tạo giao dịch Firefly. Không dùng cho tiền đã chuyển vào tài khoản gắn với mục tiêu (đã tự tính) hay khoản góp tự động.',
     input_schema:schema({scope:scopeProp,goal:{type:'string',maxLength:80,description:'Id hoặc tên mục tiêu (get_goals).'},amount:{type:'number',minimum:-1e13,maximum:1e13,description:'VND; dương = góp, âm = rút.'},date:dateProp('Ngày góp, mặc định hôm nay.'),note:{type:'string',maxLength:200},contributor:{type:'string',maxLength:60,description:'Chỉ mục tiêu của nhóm: tên thành viên đã góp.'}},['goal','amount']),
-    async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeGoalEntry({reader,today,input,email:proposals?.email}))}}
+    async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeGoalEntry({reader,today,input,email:proposals?.email}))}},
+  {name:'get_goal_breakdown_template',description:'Hướng dẫn lập BẢNG BÓC TÁCH CHI PHÍ cho mục tiêu tiết kiệm (vd học phí cho con theo cấp học, mua xe rồi nuôi xe): định dạng giai đoạn/khoản chi, các mức tăng giá dùng được (theo Cài đặt › Lạm phát), mẫu tệp CSV của app, giới hạn, và các mục tiêu đang gắn bảng được. Đọc trước khi gọi propose_goal_breakdown. Chỉ đọc.',
+    input_schema:schema({scope:scopeProp}),
+    async run({reader,input}){return actions.goalBreakdownGuide({reader,input})}},
+  {name:'propose_goal_breakdown',description:'LẬP ĐỀ XUẤT tạo mục tiêu tiết kiệm mới từ bảng bóc tách chi phí, hoặc gắn/thay bảng bóc tách cho mục tiêu có sẵn (chưa ghi gì; người dùng bấm "Ghi vào sổ"). App tự tính số tiền mục tiêu, hạn và mức cần góp từ bảng. Đưa bảng bằng stages (khuyên dùng) hoặc nguyên văn csv theo mẫu (get_goal_breakdown_template). Có goal → gắn vào mục tiêu đó; không có goal mà tên trùng đúng một mục tiêu có sẵn → cũng gắn vào mục tiêu đó (tránh tạo trùng), trừ khi create_new=true. Kết quả trả kèm nội dung tệp CSV để người dùng lưu/sửa.',
+    input_schema:schema({scope:scopeProp,goal:{type:'string',maxLength:80,description:'Id hoặc tên mục tiêu tiết kiệm có sẵn để gắn bảng (bỏ trống = tạo mới hoặc tự khớp theo tên).'},name:{type:'string',maxLength:80,description:'Tên mục tiêu (bắt buộc khi tạo mới bằng stages).'},create_new:{type:'boolean',description:'true = luôn tạo mục tiêu mới dù trùng tên mục tiêu có sẵn.'},
+      base_year:{type:'integer',minimum:2000,maximum:2100,description:'Năm của giá hôm nay (mặc định năm nay).'},contingency_pct:{type:'number',minimum:0,maximum:100,description:'Dự phòng phát sinh %.'},annual_rate_pct:{type:'number',minimum:0,maximum:30,description:'Lãi đầu tư kỳ vọng của quỹ %/năm.'},initial_amount:{type:'number',minimum:0,maximum:1e13,description:'Đã tích lũy (VND), chỉ dùng khi tạo mới.'},
+      assumptions:{type:'array',maxItems:30,items:{type:'object',properties:{label:{type:'string',maxLength:80},value:{type:'string',maxLength:120}},required:['label']}},
+      stages:{type:'array',maxItems:30,description:'Các giai đoạn chi.',items:{type:'object',properties:{name:{type:'string',maxLength:80},start:{type:'string',pattern:'^\\d{4}-(0[1-9]|1[0-2])$',description:'Tháng bắt đầu chi YYYY-MM.'},years:{type:'integer',minimum:1,maximum:50,description:'Số năm chi (mỗi năm một lần vào cùng tháng; 1 = chi một lần).'},note:{type:'string',maxLength:200},
+        items:{type:'array',maxItems:25,items:{type:'object',properties:{name:{type:'string',maxLength:80},amount:{type:'number',minimum:0,maximum:1e12,description:'VND MỖI NĂM theo giá năm gốc.'},growth:{type:'string',maxLength:80,description:'Tên mức tăng giá trong growthChoices; bỏ trống = Lạm phát chung.'},note:{type:'string',maxLength:200}},required:['name','amount']}}},required:['name','start','years','items']}},
+      csv:{type:'string',maxLength:200000,description:'Thay cho stages: nguyên văn tệp CSV theo mẫu của app.'},file_name:{type:'string',maxLength:100,description:'Tên tệp ghi vào nguồn của bảng (mặc định bang-boc-tach-<tên>.csv).'}}),
+    async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeGoalBreakdown({reader,today,input,email:proposals?.email}))}}
 ];
 // Lưu đề xuất vào kho và trả cho model biết mã; bản xem trước đi tiếp tới giao diện qua proposals.list.
 function propose(proposals,built){
   if(!proposals)throw new ReaderError('Không lập được đề xuất ở đây.',500,'internal');
   const id=proposals.store.add(built.proposal),saved={...built.proposal,id};
   proposals.list.push(actions.publicView({...saved,createdAt:Date.now(),status:'pending'}));
-  return {proposalId:id,pending:true,message:built.text};
+  // Bảng bóc tách: trả kèm nội dung tệp CSV để agent đưa cho người dùng lưu/sửa.
+  return {proposalId:id,pending:true,message:built.text,...(built.csv?{fileName:built.fileName,csv:built.csv}:{})};
 }
 const BY_NAME=new Map(TOOLS.map(tool=>[tool.name,tool]));
 const toolDefinitions=names=>names.map(name=>{const {description,input_schema}=BY_NAME.get(name);return {name,description,input_schema}});
