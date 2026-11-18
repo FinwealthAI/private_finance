@@ -150,10 +150,13 @@ KEYWORD_RULES = [
     ("Sức khỏe", r"\b(thuoc|kham|vac ?xin|benh|nha khoa|cau long|the thao|gym|bao cao su)\b"),
     ("Đi lại", r"\b(xang|grab|taxi|gui xe|giu xe|cau duong|duong bo|bao hiem (oto|xe)|sua xe|xe may|oto|o to|vinfast|ac quy)\b"),
     ("Dịch vụ sinh hoạt", r"\b(dien thoai|internet|wifi|apple service|5g|tien dien|tien nuoc|truyen hinh)\b"),
+    # Trang phục đứng trước nhóm ăn: "quan ao" không được khớp chữ "quan" (quán) của Ăn tiệm.
+    ("Trang phục", r"\b(quan ao|giay dep|my pham|hot toc|cat toc)\b"),
+    # Từ chắc chắn là ăn ngoài, xét trước Ăn ở nhà vì "ca phe"/"lau ca" chứa chữ "ca" (cá).
+    ("Ăn tiệm", r"\b(cafe|ca phe|lau|dimsum|nha hang|buffet)\b"),
     ("Ăn ở nhà", r"\b(cho|sieu thi|trai cay|ca|cua|hai san|thuc an|mua do an)\b"),
     ("Ăn tiệm", r"\b(an|com|lau|dimsum|nha hang|quan|banh|bia|do uong|bun|pho|nuong|buffet|cafe|ca phe)\b"),
     ("Nhà cửa", r"\b(thue nha|sua nha|gia dung|do dac|noi that)\b"),
-    ("Trang phục", r"\b(quan ao|giay dep|my pham|hot toc|cat toc)\b"),
     ("Hưởng thụ", r"\b(du lich|di choi|khach san|xem phim|coi phim|resort|chup hinh)\b"),
     ("Ngân hàng", r"\b(lai suat|ngan hang|bank)\b"),
 ]
