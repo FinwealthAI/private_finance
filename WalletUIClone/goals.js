@@ -20,9 +20,9 @@ const KINDS={
   lend:{label:'Cho người khác vay / mượn',hint:'Chuẩn bị đủ một khoản để cho người khác vay/mượn trước một ngày. Tiền đã chuẩn bị tính từ các khoản góp bạn ghi và số dư tài khoản gắn kèm, như mục tiêu tiết kiệm. Đến hạn bấm Hoàn thành để ghi bút toán cho vay.'},
   debt:{label:'Trả nợ',hint:'Giảm dư nợ các khoản vay xuống một mức. Tiến độ tự tính từ dư nợ trong Firefly.'},
   networth:{label:'Tài sản ròng',hint:'Đạt một mức tài sản ròng (tài sản trừ nợ). Số hiện tại lấy tự động từ trang Sức khỏe.'},
-  // Ngừng tạo mới từ 16/11/2026: số tháng sống được là báo cáo (Sức khỏe › Số tháng sống được, có mốc dài hạn), không góp thẳng vào được.
+  // Ngừng tạo mới từ 16/11/2026: số tháng sống được là báo cáo (Báo cáo › Tự do tài chính, có mốc dài hạn), không góp thẳng vào được.
   // Giữ để mục tiêu cũ (đã lưu trữ) vẫn hiện đúng.
-  runway:{label:'Số tháng sống được',retired:true,hint:'Không tạo mới: xem Báo cáo › Số tháng sống được và đặt mốc dài hạn ở đó.'}
+  runway:{label:'Số tháng sống được',retired:true,hint:'Không tạo mới: xem Báo cáo › Tự do tài chính và đặt mốc dài hạn ở đó.'}
 };
 // Nhóm tài sản tính số tháng sống được, đúng ba nhóm của trang Sức khỏe: nhóm 1 = thanh khoản + tiết kiệm, nhóm 2 = thêm đầu tư, nhóm 3 = toàn bộ tài sản ròng.
 const TIERS={tier1:'Thanh khoản + tiết kiệm (quỹ khẩn cấp)',tier2:'Cả đầu tư (vàng, ngoại tệ, chứng khoán, bất động sản)',tier3:'Toàn bộ tài sản ròng'};
@@ -960,7 +960,7 @@ function retireGoalPlan({goals=[],roles=[],tier='tier3',startAt=0,today}){
   return {rows,spend:sum(spendRows.map(row=>row.current)),spendRows,liveFuture:sum(live.map(row=>row.future)),
     lump:start===0?sum(live.map(row=>row.future)):0,contributions:start>0?live.map(row=>({monthly:row.monthly,cap:row.future})):[]};
 }
-// Nhóm tài khoản thuộc từng nhóm tài sản của báo cáo Số tháng sống được (cùng cách chia với health.js).
+// Nhóm tài khoản thuộc từng nhóm tài sản của báo cáo Tự do tài chính (cùng cách chia với health.js).
 const RUNWAY_TIER_GROUPS={tier1:['cash','earmarked','card','savings'],tier2:['cash','earmarked','card','savings','securities','realEstate','gold','forex']};
 const inRunwayTier=(group,tier)=>tier==='tier3'||(RUNWAY_TIER_GROUPS[tier]||[]).includes(group);
 // Phần tài sản (trong nhóm tier) đang gắn với một mục tiêu: các tài khoản gắn còn tồn tại, theo số tính vào mục tiêu (counted).

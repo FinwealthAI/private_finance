@@ -815,7 +815,7 @@ document.addEventListener('DOMContentLoaded', () => {
     expense:{title:'Chi tiêu theo hạng mục',desc:'Theo nhóm và theo hạng mục cha – con · bấm để xem ghi chép',health:true,period:true},
     income:{title:'Thu nhập theo hạng mục',desc:'Xếp hạng theo tổng số tiền đã thu · đã bỏ giao dịch vay/nợ',period:true},
     budget:{title:'Ngân sách',desc:'Theo dõi ngân sách của nhóm (chỉ xem) · thiết lập ở Cài đặt › Ngân sách nhóm'},
-    runway:{title:'Số tháng sống được',desc:'Tài sản đủ trang trải bao nhiêu tháng chi phí sinh hoạt',health:true},
+    runway:{title:'Tự do tài chính',desc:'Tài sản đủ trang trải bao nhiêu tháng chi phí sinh hoạt',health:true},
     networth:{title:'Tài sản ròng',desc:'Diễn biến theo thời gian và cơ cấu tài sản hiện tại',health:true},
     debt:{title:'Nợ & cho vay',desc:'Chỉ số nợ, các khoản cho vay và đi vay',health:true},
     investments:{title:'Hiệu quả đầu tư',desc:'Lợi suất từng kênh · mua bán và hạch toán ở Tài khoản › Đầu tư',health:true},
@@ -1162,7 +1162,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const signedMoney=value=>`${value>0?'+':''}${money(value)}`;
   const monthLabel=value=>{const [year,month]=value.split('-');return `T${Number(month)}/${year.slice(2)}`};
   const runwayClass=(months,health)=>months===null?'':months<health.runway.min?'neg':months<health.runway.target?'warn':'pos';
-  // Số tháng sống được theo 3 nhóm tài sản (số liệu và chuỗi theo tháng do máy chủ tính và lưu).
+  // Báo cáo Tự do tài chính: số tháng sống được theo 3 nhóm tài sản (số liệu và chuỗi theo tháng do máy chủ tính và lưu).
   function renderHealthRunway(health){
     const runway=health.runway,now=runway.now,tiers=[
       {key:'tier1',label:'Nhóm 1 · Thanh khoản + tiết kiệm',color:'#ef4444',detail:`Tài khoản thanh khoản ${moneyC(now.liquid)} + tiết kiệm ${moneyC(now.savings)}`},
@@ -1993,12 +1993,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const goal=state.goals?.goals.find(item=>String(item.id)===String(id));if(!goal)return null;
     return {id:goal.id,scopeId:state.currentProfileId,name:goal.name,kind:goal.kind,current:goal.view.current,goalAmount:goal.view.goalAmount,presentTarget:goalTargetNow(goal),percent:goal.view.percent,achieved:goal.view.achieved,unit:goal.view.unit,links:goal.links.filter(link=>!link.missing).map(link=>({profileId:link.profileId,accountId:link.accountId,name:link.name,held:link.held}))};
   }
-  // Định dạng dùng chung cho báo cáo số tháng sống được (và mục tiêu cũ đã lưu trữ).
+  // Định dạng dùng chung cho báo cáo Tự do tài chính (và mục tiêu cũ đã lưu trữ).
   const spanText=span=>!span?'—':[span.years?`${span.years} năm`:'',span.months?`${span.months} tháng`:''].filter(Boolean).join(' ')||'0 tháng';
   const monthOfDay=day=>day?`${day.slice(5,7)}/${day.slice(0,4)}`:'—';
   // Chi phí sinh hoạt của mục tiêu số tháng sống được là trung bình N tháng đã qua (không gồm tháng này), tự trượt mỗi đầu tháng.
   const goalLivingSpan=goal=>{const living=goal.living;return living?.window&&living.from&&living.to?`trung bình ${living.window} tháng ${monthOfDay(living.from+'-01')}–${monthOfDay(living.to+'-01')}`:''};
-  // ----- Báo cáo › Số tháng sống được: mốc dài hạn, kịch bản về hưu, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
+  // ----- Báo cáo › Tự do tài chính: mốc dài hạn, kịch bản về hưu, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
   // Theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen). Máy chủ gửi health.runwayPlan: target, costChanges, children, retire (kế hoạch đã lưu của phạm vi), canEdit,
   // pension.people (mọi người trong phạm vi đã nhập BHXH, giả định đóng đủ tới tuổi nghỉ hưu). Kịch bản về hưu lấy thêm lương hưu khi NGỪNG đóng từ tháng nghỉ
   // (GET /health/runway-scenario) và danh sách mục tiêu (GET /goals). Người xem thử thay đổi được (state.runwayDraft); chỉ người sửa được phạm vi mới lưu.
@@ -2070,7 +2070,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   // Tiêu đề nhóm "Công cụ": mọi phần bên dưới là phép tính giả định trên số dư hiện có, không phải số liệu đã xảy ra.
   const runwayToolsHead=ctx=>`<div class="runway-tools-head"><h3><i data-lucide="calculator"></i> Công cụ: tính toán giả định</h3><p>Các phần dưới đây là phép tính “nếu…” trên số dư hiện có của ${esc(RUNWAY_TIER_LABELS[ctx.tier])} (đổi ở ô “Tính trên”), giá hôm nay: không còn thu nhập từ hôm nay, đóng đủ BHXH, hoặc nghỉ làm từ một tháng bạn chọn. Không làm thay đổi số liệu thực tế ở trên.</p></div>`;
-  // Trang Số tháng sống được: số tiền gọn (10,3 tỷ · 13,9 triệu), rê chuột xem số đầy đủ. Bảng chi tiết theo năm vẫn ghi đủ.
+  // Trang Tự do tài chính: số tiền gọn (10,3 tỷ · 13,9 triệu), rê chuột xem số đầy đủ. Bảng chi tiết theo năm vẫn ghi đủ.
   const moneyC=value=>{const amount=Number(value)||0,abs=Math.abs(amount),text=n=>n.toLocaleString('vi-VN',{maximumFractionDigits:1});const short=abs>=1e9?`${text(amount/1e9)} tỷ`:abs>=1e6?`${text(amount/1e6)} triệu`:money(amount);return abs>=1e6?`<span class="num-short" title="${money(amount)}">${short}</span>`:short};
   function runwayTargetHtml(ctx){
     const target=ctx.target,editing=Boolean(state.runwayEditing&&ctx.canEdit);
@@ -2845,7 +2845,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return `<tr data-category-row data-search="${esc(search)}" data-group="${row.group}" ${visible?'':'hidden'}><td>${esc(row.name)}${row.custom?'':' <small class="muted">mặc định</small>'}</td>${rowCells(row)}<td><select class="form-select compact" data-category-group="${esc(row.name)}">${data.groups.map(group=>`<option value="${group.key}" ${group.key===row.group?'selected':''}>${esc(group.label)}</option>`).join('')}</select></td></tr>`}).join('');
     const uncategorizedRow=hasUncategorized?`<tr data-category-row data-search="chua co hang muc" data-group="living" ${categoryMatches('chua co hang muc','living')?'':'hidden'}><td><i>(Chưa có hạng mục)</i></td>${profiles.map(profile=>`<td class="num-col">${data.uncategorized[profile.id]>0?money(data.uncategorized[profile.id]):'<span class="muted">—</span>'}</td>`).join('')}<td>${esc(groupLabel('living'))} <small class="muted">cố định</small></td></tr>`:'';
     const visibleCount=data.rows.filter(row=>categoryMatches(plainText(row.name),row.group)).length+(hasUncategorized&&categoryMatches('chua co hang muc','living')?1:0);
-    return `<div class="settings-card"><div class="settings-card-head"><h2>Phân nhóm hạng mục chi</h2><p><b>Áp dụng chung cho mọi hồ sơ, nhóm và mọi báo cáo</b> (Sức khỏe, Số tháng sống được kể cả diễn biến các tháng trước, Chi tiêu theo hạng mục, Ngân sách, Cố vấn), có hiệu lực ngay. Chỉ nhóm “Chi phí sinh hoạt” được tính vào chi phí sinh hoạt, tức mẫu số của số tháng sống được. Các nhóm khác (đầu tư, khấu hao, tài chính...) vẫn là chi tiêu nhưng không tính vào đó. Thiết lập này <b>dùng chung cho tất cả hồ sơ</b> (${profiles.map(profile=>esc(profile.name)).join(', ')}): mỗi hạng mục chỉ cần chọn nhóm một lần. Chi tiêu là trung bình mỗi tháng trong ${data.window} tháng gần nhất, tách theo từng hồ sơ.</p></div>
+    return `<div class="settings-card"><div class="settings-card-head"><h2>Phân nhóm hạng mục chi</h2><p><b>Áp dụng chung cho mọi hồ sơ, nhóm và mọi báo cáo</b> (Sức khỏe, Tự do tài chính kể cả diễn biến các tháng trước, Chi tiêu theo hạng mục, Ngân sách, Cố vấn), có hiệu lực ngay. Chỉ nhóm “Chi phí sinh hoạt” được tính vào chi phí sinh hoạt, tức mẫu số của số tháng sống được. Các nhóm khác (đầu tư, khấu hao, tài chính...) vẫn là chi tiêu nhưng không tính vào đó. Thiết lập này <b>dùng chung cho tất cả hồ sơ</b> (${profiles.map(profile=>esc(profile.name)).join(', ')}): mỗi hạng mục chỉ cần chọn nhóm một lần. Chi tiêu là trung bình mỗi tháng trong ${data.window} tháng gần nhất, tách theo từng hồ sơ.</p></div>
       <div class="health-table-wrap"><table class="invest-table category-summary"><thead><tr><th>Tổng theo nhóm (TB/tháng)</th>${profiles.map(profile=>`<th class="num-col">${esc(profile.name)}</th>`).join('')}</tr></thead><tbody>${summary.map(group=>`<tr class="${group.key==='living'?'is-living':''}"><td>${esc(group.label)}</td>${profiles.map(profile=>`<td class="num-col">${money(totalOf(group,profile.id))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <div class="settings-toolbar"><input type="search" class="form-input compact" id="categorySearch" placeholder="Tìm hạng mục..." value="${esc(filter.query)}" autocomplete="off"><select class="form-select compact" id="categoryGroupFilter"><option value="">Tất cả nhóm</option>${data.groups.map(group=>`<option value="${group.key}" ${group.key===filter.group?'selected':''}>${esc(group.label)}</option>`).join('')}</select><span class="muted" id="categoryCount">${categoryCountText(visibleCount,data.rows.length+(hasUncategorized?1:0))}</span></div>
       <div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Hạng mục chi</th>${profiles.map(profile=>`<th class="num-col">${esc(profile.name)}</th>`).join('')}<th>Nhóm</th></tr></thead><tbody>${rows}${uncategorizedRow}</tbody></table></div>

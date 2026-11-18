@@ -746,7 +746,7 @@ function getSocialInsurance(options={}){
   return {available:people.length>0,group:true,people};
 }
 // ----- Báo cáo số tháng sống được (Sức khỏe): mốc dài hạn + tạm tính nếu đóng đủ BHXH -----
-// Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ đen).
+// Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo Tự do tài chính theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ đen).
 // Kế hoạch theo hồ sơ/nhóm: app_settings 'runway_targets' = {scopeId: {target, costChanges, children, retire}} (goals.normalizeRunwayPlan đọc cả bản cũ {months, tier} và costDrop);
 // người sửa được phạm vi mới lưu được.
 const runwayTargets=()=>store.setting('runway_targets')||{};
@@ -1006,7 +1006,7 @@ async function updateGoal({session,scopeId,existing,input,today,sharedEditor=fal
   const steps=inflationSteps();
   const indices=priceIndices();
   let data=goalsLib.clean(input,{existing,today,inflationSteps:steps,priceIndices:indices});
-  if(goalsLib.KINDS[existing.kind]?.retired&&['active','paused'].includes(data.status)&&!['active','paused'].includes(existing.status))throw badRequest('Số tháng sống được nay là báo cáo (Báo cáo › Số tháng sống được), không khôi phục thành mục tiêu được.');
+  if(goalsLib.KINDS[existing.kind]?.retired&&['active','paused'].includes(data.status)&&!['active','paused'].includes(existing.status))throw badRequest('Số tháng sống được nay là báo cáo (Báo cáo › Tự do tài chính), không khôi phục thành mục tiêu được.');
   if(sharedEditor){
     if(data.status!==existing.status&&!['active','paused'].includes(data.status))throw Object.assign(new Error('Chỉ người tạo mục tiêu mới hoàn thành hoặc lưu trữ được.'),{status:403});
     data={...data,links:goalsLib.mergeSharedLinks({existing:existing.links,submitted:data.links,editorProfileIds:visibleProfiles(session).map(profile=>profile.id)})};
@@ -1856,7 +1856,7 @@ async function handleApi(req, res, url) {
       const input=await readJsonBody(req,200_000);
       if(store.goals(scopeId).length>=MAX_GOALS)throw badRequest(`Tối đa ${MAX_GOALS} mục tiêu cho mỗi hồ sơ.`);
       const steps=inflationSteps(),data=goalsLib.clean({...input,startValue:0},{today,inflationSteps:steps,priceIndices:priceIndices()});
-      if(goalsLib.KINDS[data.kind]?.retired)throw badRequest('Số tháng sống được nay là báo cáo, không tạo thành mục tiêu: xem Báo cáo › Số tháng sống được và đặt mốc dài hạn ở đó.');
+      if(goalsLib.KINDS[data.kind]?.retired)throw badRequest('Số tháng sống được nay là báo cáo, không tạo thành mục tiêu: xem Báo cáo › Tự do tài chính và đặt mốc dài hạn ở đó.');
       if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
       const accounts=data.links.length?await goalAccounts():new Map();goalCheckLinks(data.kind,data.links,accounts);
       const initial=goalsLib.isSaving(data.kind)?Math.max(0,Math.round(Number(input.initialAmount)||0)):0;
