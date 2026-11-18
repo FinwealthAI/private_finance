@@ -308,7 +308,7 @@ async function goalBreakdownGuide({reader,input}){
       'Bảng bóc tách = dự trù chi phí của MỘT mục tiêu tiết kiệm theo giai đoạn; app tự tính số tiền mục tiêu (giá hôm nay + tăng giá + dự phòng), hạn (tháng chi cuối) và mức cần góp mỗi tháng.',
       'Mỗi giai đoạn: name, start (YYYY-MM, tháng bắt đầu chi), years (số năm chi lặp lại hằng năm vào cùng tháng, 1 = chi một lần), items [{name, amount = số tiền MỖI NĂM theo giá năm gốc (giá hôm nay), growth}].',
       `growth là TÊN một mức tăng giá trong growthChoices (bỏ trống = ${goalsLib.GENERAL_LABEL}); % lấy theo Cài đặt › Lạm phát, không đặt riêng trong bảng. Muốn mức riêng mới thì người dùng thêm trong Cài đặt trước.`,
-      'Các ô chung: base_year (năm của giá hôm nay, mặc định năm nay), contingency_pct (dự phòng phát sinh %), annual_rate_pct (lãi đầu tư kỳ vọng của quỹ), initial_amount (đã tích lũy, chỉ dùng khi tạo mới), assumptions [{label, value}] ghi giả định.',
+      'Các ô chung: base_year (năm của giá hôm nay, mặc định năm nay), contingency_pct (dự phòng phát sinh %), annual_rate_pct (lãi đầu tư kỳ vọng của quỹ), initial_amount (đã tích lũy, chỉ dùng khi tạo mới), assumptions [{label, value}] chỉ là ghi chú không tham gia tính (vd. năm sinh của con, năm vào đại học); năm gốc, dự phòng, lãi, % tăng giá đưa vào trường riêng, dòng ghi chú trùng các thông số này bị bỏ.',
       'Gửi bằng propose_goal_breakdown (stages hoặc nguyên văn csv theo mẫu dưới). Có goal = gắn vào mục tiêu đó (thay bảng cũ); không có goal mà name trùng đúng một mục tiêu sửa được thì cũng gắn vào mục tiêu đó, trừ khi create_new=true.',
       'Kết quả đề xuất trả kèm nội dung tệp CSV: đưa cho người dùng lưu nếu họ muốn sửa trong Excel rồi nhập lại (Mục tiêu › Nhập từ tệp).'
     ],

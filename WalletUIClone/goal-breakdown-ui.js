@@ -104,6 +104,7 @@
         <div class="goal-bd-fact"><span>Năm gốc (giá hôm nay)</span><b>${bd.baseYear}</b><small>các số trong bảng là giá năm này</small></div>
         <div class="goal-bd-fact"><span>Hạn góp xong</span><b data-bd-live="fundByMonth">${bd.fundBy?monthText(bd.fundBy.slice(0,7)):monthText(plan.lastMonth)}</b><small data-bd-live="fundBy">${fundByNote(plan)}</small></div>
         <div class="goal-bd-fact"><span>Dự phòng phát sinh</span><b>${pctText(bd.contingency)}</b><small>cộng thêm cho khoản ngoài dự kiến</small></div>
+        <div class="goal-bd-fact"><span>Lãi đầu tư kỳ vọng</span><b>${Number(goal.annualRate)>0?`${pctText(goal.annualRate)}/năm`:'Không tính'}</b><small>quỹ sinh lời tới lúc chi · đổi ở nút Sửa</small></div>
         <p class="goal-bd-growth"><i data-lucide="trending-up"></i><span><span data-bd-live="growth">Tăng giá theo cấu hình chung: ${growthText(plan)}</span>. Đổi % ở ${settingsLink}.</span></p>
       </div>`;
       const stages=bd.stages.map((stage,index)=>{
@@ -122,7 +123,8 @@
           <div class="goal-bd-items"${open?'':' hidden'}>${body}</div>
         </div>`;
       }).join('');
-      const params=goal.breakdown.params?.length?`<div class="goal-bd-params"><b>Giả định gốc</b>${goal.breakdown.params.map(param=>`<span>${esc(param.label)}: <b>${esc(param.value)}</b></span>`).join('')}</div>`:'';
+      const notes=(goal.breakdown.params||[]).filter(param=>!GOALS.isCalcParam(param.label));
+      const params=notes.length?`<div class="goal-bd-params"><b>Ghi chú giả định <small>(không tham gia tính)</small></b>${notes.map(param=>`<span>${esc(param.label)}: <b>${esc(param.value)}</b></span>`).join('')}</div>`:'';
       const source=goal.breakdown.source?.file?`<p class="goal-bd-source"><i data-lucide="${goal.breakdown.source.method==='ai'?'sparkles':'file-spreadsheet'}"></i>Nhập từ tệp “${esc(goal.breakdown.source.file)}”${goal.breakdown.source.method==='ai'?` (AI đọc${goal.breakdown.source.model?`: ${esc(goal.breakdown.source.model)}`:''})`:' (theo mẫu)'}${goal.breakdown.source.at?` ngày ${goal.breakdown.source.at.split('-').reverse().join('/')}`:''}.</p>`:'';
       return `<div class="health-section-head goal-bd-head"><div><h2>Bóc tách chi phí</h2><p>Căn cứ của số tiền mục tiêu: mỗi giai đoạn chi mỗi năm một lần vào tháng bắt đầu; khoản chi năm nào = giá năm gốc × hệ số tăng giá tới năm đó (mức chung trong Cài đặt), cộng % dự phòng.${editable?' Bấm vào một giai đoạn để xem từng khoản; sửa bảng ở nút Sửa cả bảng.':''}</p></div>${actions}</div>
         ${assume}
@@ -179,6 +181,7 @@
           else stage[path[2]]=value;
           return false;
         }
+        case 'param':{const param=bd.params?.[path[1]];if(param&&(path[2]==='label'||path[2]==='value'))param[path[2]]=value;return false}
         case 'item':{
           const item=bd.stages[path[1]]?.items[path[2]];if(!item)return false;
           if(path[3]==='amount')item.amount=value===''?0:Math.round(Number(value)*1e6);else item[path[3]]=value;
@@ -226,7 +229,8 @@
     function editGoal(id){
       const goal=ctx.state.goalDetail&&String(ctx.state.goalDetail.id)===String(id)?ctx.state.goalDetail:null;if(!goal)return;
       const table=inlineFor(goal)?inline.draft:goal.breakdown;
-      openEditor({mode:'goal',goalId:goal.id,goalName:goal.name,current:goal.view.current,annualRate:goal.annualRate,draft:{breakdown:clone(table||starter(goal))}});
+      const breakdown=clone(table||starter(goal));breakdown.params=(breakdown.params||[]).filter(param=>!GOALS.isCalcParam(param.label));
+      openEditor({mode:'goal',goalId:goal.id,goalName:goal.name,current:goal.view.current,annualRate:goal.annualRate,draft:{breakdown}});
     }
     function newGoal({name='',icon='target',color='blue'}={}){
       openEditor({mode:'new',draft:{name,icon,color,annualRate:'',initialAmount:0,breakdown:starter({name:name||'Khoản chi chính'})}});
@@ -259,17 +263,20 @@
         <button type="button" class="health-link-btn" data-bd-action="add-item" data-i="${index}"><i data-lucide="plus"></i> Thêm khoản chi</button>
         <input class="form-input goal-bd-stage-note" data-f="stage.${index}.note" value="${esc(stage.note||'')}" maxlength="500" placeholder="Ghi chú (căn cứ, nguồn giá...)" aria-label="Ghi chú giai đoạn">
       </fieldset>`).join('');
-      const params=bd.params?.length?`<details class="goal-bd-params-edit"><summary>Giả định gốc của tệp (${bd.params.length})</summary>${bd.params.map((param,index)=>`<div><span>${esc(param.label)}: <b>${esc(param.value)}</b></span><button type="button" class="icon-action-btn" data-bd-action="del-param" data-i="${index}" aria-label="Bỏ dòng này"><i data-lucide="x"></i></button></div>`).join('')}</details>`:'';
+      // Giả định: các con số làm căn cứ cho bảng (năm sinh của con, năm vào đại học, loại trường...). Chỉ để ghi lại và hiện trên trang mục tiêu, không vào phép tính.
+      const params=`<details class="goal-bd-params-edit"${editor.paramsOpen?' open':''}><summary>Ghi chú giả định (${bd.params?.length||0}) <small>không tham gia tính</small></summary><p class="form-hint">Ghi căn cứ của các con số trong bảng (vd. năm sinh của con, năm vào đại học, loại trường). Chỉ để ghi nhớ. Năm gốc, dự phòng, lãi đầu tư và % tăng giá là thông số tính ở phần trên.</p>${(bd.params||[]).map((param,index)=>`<div class="goal-bd-param-row"><input class="form-input" data-f="param.${index}.label" value="${esc(param.label)}" maxlength="80" placeholder="Ghi chú (vd. Năm vào đại học)" aria-label="Tên giả định"><input class="form-input" data-f="param.${index}.value" value="${esc(param.value)}" maxlength="120" placeholder="Giá trị (vd. 2043)" aria-label="Giá trị"><button type="button" class="icon-action-btn" data-bd-action="del-param" data-i="${index}" aria-label="Bỏ giả định này"><i data-lucide="x"></i></button></div>`).join('')}${(bd.params?.length||0)<GOALS.BREAKDOWN_LIMITS.params?'<button type="button" class="health-link-btn" data-bd-action="add-param"><i data-lucide="plus"></i> Thêm ghi chú giả định</button>':''}</details>`;
       const g=growth(),usedNow=usedRates(bd),usedIndices=(g.indices||[]).filter(item=>usedNow.has(item.id));
       body.innerHTML=`${notice}${pending}${targetRow}${goalRows}
-        <h4 class="goal-bd-h">Giả định chung</h4>
+        <h4 class="goal-bd-h">Thông số tính toán <small>Các số này tham gia phép tính; sửa ngay ở đây, hoặc ở nơi ghi bên cạnh.</small></h4>
         <div class="goal-bd-grid2"><div class="form-row"><label for="bdBase">Năm gốc (giá hôm nay)</label><input type="number" class="form-input" id="bdBase" data-f="baseYear" value="${bd.baseYear}" min="2000" max="2100"></div><div class="form-row"><label for="bdCont">Dự phòng phát sinh (% trên tổng)</label><input type="number" class="form-input" id="bdCont" data-f="contingency" value="${bd.contingency}" min="0" max="100" step="1"></div></div>
+        ${editor.mode==='goal'?`<div class="goal-bd-calc-row"><span>Lãi đầu tư kỳ vọng <b>${Number(editor.annualRate)>0?`${pctText(editor.annualRate)}/năm`:'không tính'}</b> · đổi ở nút Sửa của mục tiêu</span><span>Hạn góp xong <b>${bd.fundBy?monthText(bd.fundBy.slice(0,7)):'tới lần chi cuối'}</b> · đổi ở nút Sửa (Hạn hoàn thành)</span></div>`:''}
         <p class="goal-bd-growth"><i data-lucide="trending-up"></i><span>Mức tăng giá là cấu hình chung: lạm phát chung ${esc((g.steps||[]).map(step=>`${step.rate}%/năm từ ${step.from}`).join(', ')||'chưa đặt')}${usedIndices.length?`; mức riêng bảng này đang dùng: ${usedIndices.map(item=>`${esc(item.label)} ${pctText(item.rate)}/năm`).join(', ')}`:''}. Mỗi khoản chỉ chọn mức; đổi % ở ${settingsLink}.</span></p>
         <h4 class="goal-bd-h">Giai đoạn chi <small>Mỗi giai đoạn chi mỗi năm một lần vào tháng đã chọn; chi một lần thì để 1 năm. Số tiền theo giá năm gốc, đơn vị triệu đồng.</small></h4>
         ${stages}
         <button type="button" class="icon-action-btn goal-text-btn" data-bd-action="add-stage"><i data-lucide="plus"></i> Thêm giai đoạn</button>
         ${params}`;
       footer.innerHTML=`${editor.mode==='import'?'<button type="button" class="btn-cancel goal-bd-back" data-bd-action="back"><i data-lucide="arrow-left"></i> Chọn tệp khác</button>':''}<button type="button" class="btn-cancel" data-bd-action="close">Hủy</button><button type="button" class="btn-save" data-bd-action="save" id="goalBdSave"><i data-lucide="check"></i> ${isNew?'Tạo mục tiêu':'Lưu bảng'}</button>`;
+      document.querySelector('#goalBdBody .goal-bd-params-edit')?.addEventListener('toggle',event=>{if(editor)editor.paramsOpen=event.target.open});
       lucide.createIcons();renderSummary();
     }
     function setField(input){
@@ -320,6 +327,7 @@
       else if(action==='add-item'){const stage=bd.stages[i];stage.items.push({name:'',amount:0,rate:stage.items.at(-1)?.rate??GENERAL})}
       else if(action==='del-item'){bd.stages[i].items.splice(j,1)}
       else if(action==='del-param'){bd.params.splice(i,1)}
+      else if(action==='add-param'){bd.params=[...(bd.params||[]),{label:'',value:''}];editor.paramsOpen=true;renderEditor();document.querySelector(`#goalBdBody [data-f="param.${bd.params.length-1}.label"]`)?.focus();return}
       else return;
       renderEditor();
     }

@@ -2,6 +2,7 @@
 // model không cần và không nên nhìn cả JSON thô hàng trăm KB. Con số nào cũng lấy từ hệ thống; cảnh báo ("findings") và phép tính tài chính do code làm, model chỉ giải thích.
 const {ReaderError,maskIdentifiers,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
+const goalsLib=require('./goals');
 
 const MAX_TOOL_CHARS=30_000;
 const num=value=>Number.isFinite(Number(value))?Math.round(Number(value)):0;
@@ -370,7 +371,7 @@ function goalDetailDigest(data){
       priceGrowth:{source:'Cài đặt › Lạm phát (dùng chung, không đặt theo mục tiêu)',generalInflation:bd.growth?.inflation?.text,specificRates:(bd.growth?.indices||[]).map(rate=>({label:text(rate.label,60),pctPerYear:rate.rate}))},
       stages:bd.stages.map(stage=>({name:text(stage.name,60),from:stage.start,to:stage.end,years:stage.years,perYearTodayPrice:num(stage.perYear),totalWhenPaid:num(stage.amount),sharePct:Math.round(stage.share),
         items:stage.items.map(item=>({name:text(item.name,60),perYearTodayPrice:num(item.amount),growth:`${item.rateLabel} (${item.rateText})`}))})),
-      assumptions:(data.breakdown?.params||[]).slice(0,15).map(param=>`${text(param.label,60)}: ${text(param.value,60)}`),
+      assumptions:(data.breakdown?.params||[]).filter(param=>!goalsLib.isCalcParam(param.label)).slice(0,15).map(param=>`${text(param.label,60)}: ${text(param.value,60)}`),
       source:data.breakdown?.source?.file?`${data.breakdown.source.method==='ai'?'AI đọc':'mẫu'} từ tệp ${text(data.breakdown.source.file,60)}`:undefined}))(view.breakdown):undefined,
     accounts:(data.links||[]).map(link=>({name:text(link.name,60),profile:link.profileLabel||undefined,group:link.group||undefined,mode:link.mode==='amount'?`chia ${num(link.amount).toLocaleString('vi-VN')}₫`:'toàn bộ số dư',counted:num(link.counted),balance:num(link.balance),
       bookValue:link.book!=null&&link.market?num(link.book):undefined,unrealizedGain:link.market?num(link.market.unrealized):undefined,savingMaturity:link.saving?.maturityDate||undefined,missing:link.missing||undefined,short:link.short||undefined})),

@@ -253,3 +253,14 @@ test('nhập tệp: theo mẫu thì không gọi AI; không theo mẫu và chưa
   await assert.rejects(imp.importGoalFile({input:{fileName:'x.csv',data:Buffer.from('Cấp học,Học phí\nTiểu học,10\n').toString('base64')},config:{enabled:false},user:'u',today:'2026-11-18'}),error=>error.code==='ai_disabled'&&error.status===422);
   await assert.rejects(imp.importGoalFile({input:{fileName:'x.csv',data:Buffer.from('Cấp học,Học phí\nTiểu học,10\n').toString('base64'),useAi:false},config:{enabled:true},user:'u',today:'2026-11-18'}),error=>error.code==='needs_ai');
 });
+
+test('ghi chú giả định: dòng là thông số tính (năm gốc, dự phòng, lãi, % tăng giá, đã tích lũy) bị bỏ, chỉ giữ ghi chú thật',()=>{
+  const calc=['Năm gốc (giá hôm nay)','Lạm phát học thêm, ăn uống, chi phí khác (%/năm)','Tăng học phí đại học (%/năm)','Dự phòng phát sinh (% trên tổng)','Lãi suất đầu tư kỳ vọng (%/năm)','Đã tích lũy cho mục tiêu này (triệu đồng)'];
+  const notes=['Năm sinh của con','Năm vào lớp 1','Năm vào đại học','Loại trường'];
+  for(const label of calc)assert.equal(goals.isCalcParam(label),true,label);
+  for(const label of notes)assert.equal(goals.isCalcParam(label),false,label);
+  const bd=goals.cleanBreakdown({...education(),params:[...calc,...notes].map(label=>({label,value:'x'}))});
+  assert.deepEqual(bd.params.map(param=>param.label),notes);
+  const rows=goals.breakdownToRows({name:'Học phí'},{...bd,params:[{label:'Năm gốc (giá hôm nay)',value:'2026'},{label:'Năm sinh của con',value:'2025'}]},GROWTH);
+  assert.deepEqual(rows.filter(row=>row[0]==='Giả định').map(row=>row[1]),['Năm sinh của con'],'CSV không ghi lại dòng thông số chết');
+});

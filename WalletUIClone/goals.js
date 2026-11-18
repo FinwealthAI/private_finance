@@ -187,6 +187,10 @@ function matchGoalByName(goals,name){
   const hits=(goals||[]).filter(goal=>plainLabel(goal?.name)===key);
   return hits.length===1?hits[0]:null;
 }
+// Ghi chú giả định của bảng (params) KHÔNG tham gia phép tính. Dòng nào thực ra là thông số tính (năm gốc, dự phòng, lãi đầu tư, đã tích lũy, mức tăng giá / lạm phát)
+// thì đã có ô riêng lấy giá trị thật (bảng, hộp Sửa mục tiêu, Cài đặt › Lạm phát): bỏ khỏi ghi chú để không còn một con số chết dễ lệch với số đang tính.
+const CALC_PARAM_PREFIXES=['nam goc','du phong','lai suat','lai dau tu','lai ky vong','da tich luy','da co','tang gia','lam phat','tang hoc phi','muc tang'];
+const isCalcParam=label=>{const key=plainLabel(label);return CALC_PARAM_PREFIXES.some(prefix=>key.startsWith(prefix))||/%\s*\/\s*nam/.test(key)};
 const slugId=text=>plainLabel(text).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,24)||'muc';
 // Mức tăng giá riêng dùng chung (Cài đặt › Lạm phát): [{id, label, rate %/năm}] — cho loại chi tăng khác lạm phát chung (học phí đại học, giá nhà...).
 function cleanPriceIndices(raw){
@@ -262,7 +266,7 @@ function cleanBreakdown(input,{indices=null}={}){
     return {name,start,years,note:text(stage?.note,500),items};
   });
   if(!stages.some(stage=>stage.items.some(item=>item.amount>0)))throw bad('Bảng bóc tách chưa có khoản chi nào lớn hơn 0.');
-  const params=(Array.isArray(input.params)?input.params:[]).slice(0,BREAKDOWN_LIMITS.params).map(item=>({label:text(item?.label,80),value:text(item?.value,120)})).filter(item=>item.label);
+  const params=(Array.isArray(input.params)?input.params:[]).slice(0,BREAKDOWN_LIMITS.params).map(item=>({label:text(item?.label,80),value:text(item?.value,120)})).filter(item=>item.label&&!isCalcParam(item.label));
   const source=input.source&&typeof input.source==='object'?{file:text(input.source.file,120),method:['template','ai','manual'].includes(input.source.method)?input.source.method:'manual',model:text(input.source.model,80),at:isDay(input.source.at)?input.source.at:''}:null;
   const fundBy=isDay(String(input.fundBy||''))?String(input.fundBy):null;
   return {baseYear,contingency,stages,params,...(source?{source}:{}),...(fundBy?{fundBy}:{})};
@@ -385,7 +389,7 @@ function breakdownToRows({name='',annualRate=null,initialAmount=null}={},breakdo
     ...(initialAmount===null?[]:[['Đã tích lũy (đồng)',num(initialAmount)]]),
     ['Tăng giá',GENERAL_LABEL,growth?.steps?.length?inflationRateFor(growth.steps,breakdown.baseYear):'','theo Cài đặt › Lạm phát; cột Mức tăng giá ghi tên một mức: Lạm phát chung, tên mức riêng trong Cài đặt, hoặc Không tăng'],
     ...(growth?.indices||[]).filter(item=>used.has(item.id)).map(item=>['Tăng giá',item.label,item.rate,'mức riêng trong Cài đặt › Lạm phát']),
-    ...(breakdown.params||[]).map(param=>['Giả định',param.label,param.value]),
+    ...(breakdown.params||[]).filter(param=>!isCalcParam(param.label)).map(param=>['Giả định',param.label,param.value]),
     [],BREAKDOWN_HEADER];
   for(const stage of breakdown.stages)stage.items.forEach((item,index)=>rows.push([stage.name,Number(stage.start.slice(0,4)),Number(stage.start.slice(5,7)),stage.years,item.name,item.amount,label(item.rate),index===0?stage.note||'':item.note||'']));
   return rows;
@@ -1041,5 +1045,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;
