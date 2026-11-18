@@ -609,8 +609,12 @@ function clean(input,{existing=null,today,inflationSteps=[],priceIndices=[]}){
   const breakdown=kind==='save'?('breakdown' in input?cleanBreakdown(input.breakdown,{indices:priceIndices}):cleanBreakdown(existing?.breakdown)):null;
   if(breakdown){
     const fields=breakdownGoalFields(breakdown,{steps:inflationSteps,indices:priceIndices});
-    // "Hạn hoàn thành" của mục tiêu có bảng = hạn góp xong (breakdown.fundBy): sửa ở hộp Sửa mục tiêu (ô hạn) hoặc ngay trong bảng. Trống hoặc từ tháng chi cuối trở đi = góp tới lần chi cuối.
+    // "Hạn hoàn thành" của mục tiêu có bảng = hạn góp xong (breakdown.fundBy). CHỈ sửa ở một chỗ: ô hạn trong hộp Sửa mục tiêu (gửi targetDate, không gửi bảng).
+    // Trống hoặc từ tháng chi cuối trở đi = góp tới lần chi cuối.
     if(!('breakdown' in input)&&'targetDate' in input&&existing&&String(input.targetDate||'')!==String(existing.targetDate||''))breakdown.fundBy=input.targetDate?String(input.targetDate):null;
+    // Gửi bảng mới (sửa cả bảng, nhập lại từ tệp, MCP) mà bảng không ghi hạn: giữ hạn đang có của mục tiêu, không để thay bảng làm mất hạn.
+    // Mục tiêu chưa có bảng thì hạn hoàn thành đang đặt trở thành hạn góp xong (bỏ nếu không sớm hơn tháng chi cuối).
+    else if('breakdown' in input&&existing&&!breakdown.fundBy){const kept=existing.breakdown?existing.breakdown.fundBy:existing.targetDate;if(isDay(String(kept||'')))breakdown.fundBy=String(kept)}
     if(breakdown.fundBy&&!(isDay(breakdown.fundBy)&&breakdown.fundBy.slice(0,7)<fields.lastMonth))breakdown.fundBy=null;
     if(!breakdown.fundBy)delete breakdown.fundBy;
     Object.assign(source,{target:fields.target,targetDate:breakdown.fundBy||fields.targetDate,inflation:false});

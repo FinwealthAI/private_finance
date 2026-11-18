@@ -3172,7 +3172,10 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-bd-form-note > span { flex:1 1 auto; min-width:0; }
 .goal-bd-form-note svg { margin-top:2px; }
 .goal-bd-assume > label small { font-size:11px; color:var(--text-muted); }
-.goal-bd-assume > label .form-input.goal-bd-month { width:150px; }
+.goal-bd-fact { display:flex; flex-direction:column; gap:4px; }
+.goal-bd-fact > span { color:var(--text-muted); font-size:12px; }
+.goal-bd-fact > b { font-size:15px; line-height:38px; color:var(--text-p); }
+.goal-bd-fact > small { font-size:12px; color:var(--text-muted); }
 .goal-bd-form-note svg { width:14px; height:14px; flex:0 0 14px; }
 /* Hộp soạn / nhập */
 #goalBdModal .modal-box.goal-bd-modal { width:min(860px,96vw); max-height:92vh; display:flex; flex-direction:column; }
@@ -3222,18 +3225,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-bd-assume .goal-bd-unit .form-input { width:80px; }
 .goal-bd-growth { flex:1 1 280px; display:flex; gap:6px; align-items:flex-start; margin:0; font-size:12.5px; color:var(--text-muted); }
 .goal-bd-growth svg { width:14px; height:14px; flex:0 0 14px; margin-top:2px; }
-.goal-bd-items.editable .goal-bd-when { margin:4px 0 8px; max-width:520px; }
-.goal-bd-item.edit { grid-template-columns:minmax(0,1.3fr) 130px minmax(0,1.1fr) 140px 32px; align-items:center; }
-.goal-bd-item.edit .form-input, .goal-bd-item.edit .form-select { padding:6px 10px; font-size:13px; }
-.goal-bd-item.edit .goal-bd-unit .form-input { width:100%; }
 .goal-bd-num-cell { text-align:right; font-variant-numeric:tabular-nums; }
-.goal-bd-item.head.edit span:nth-child(3) { text-align:left; }
-.goal-bd-items.editable > .health-link-btn { margin-top:6px; }
-.goal-bd-savebar { position:sticky; bottom:12px; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 14px; border-radius:12px; background:var(--surface); border:1px solid var(--primary); box-shadow:var(--shadow-md); font-size:13px; }
-.goal-bd-savebar[hidden] { display:none; }
-.goal-bd-savebar > span:first-child { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-.goal-bd-savebar svg { width:15px; height:15px; }
-.goal-bd-savebar-actions { display:flex; gap:8px; margin-left:auto; }
 .report-metric-grid.goal-bd-preview .report-metric { outline:2px dashed var(--primary-light); outline-offset:-2px; }
 .goal-bd-pending .check-row { margin-top:6px; flex-wrap:wrap; }
 .goal-bd-pending .goal-bd-unit .form-input { width:80px; padding:5px 8px; }
@@ -3254,12 +3246,6 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   .goal-bd-edit-item .goal-bd-amount { grid-column:1; }
   .goal-bd-edit-item select { grid-column:1; }
   .goal-bd-edit-item button { grid-column:2; grid-row:1; }
-  .goal-bd-item.edit { grid-template-columns:minmax(0,1fr) 32px; row-gap:6px; padding:8px 0; }
-  .goal-bd-item.edit > * { grid-column:1; }
-  .goal-bd-item.edit > button { grid-column:2; grid-row:1; }
-  .goal-bd-item.edit .goal-bd-num-cell { text-align:left; color:var(--text-muted); font-size:12px; }
-  .goal-bd-item.head.edit { display:none; }
-  .goal-bd-savebar { bottom:76px; }
   .goal-bd-summary { padding:10px 16px; }
   .goal-bd-chart { height:220px; }
 }

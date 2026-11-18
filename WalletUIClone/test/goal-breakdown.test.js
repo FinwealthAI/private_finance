@@ -134,6 +134,15 @@ test('hạn hoàn thành = hạn góp xong: sửa được, sau hạn quỹ tự
   assert.equal(goals.clean({breakdown:{...early.breakdown,contingency:10}},{existing:{...existing,...early},...opts}).targetDate,'2043-08-15');
   assert.equal(goals.clean({targetDate:'2050-01-01'},{existing,...opts}).targetDate,'2048-09-01','muộn hơn lần chi cuối: về lần chi cuối');
   assert.equal(goals.clean({targetDate:''},{existing:{...existing,...early},...opts}).targetDate,'2048-09-01','xóa hạn: góp tới lần chi cuối');
+  // Thay cả bảng (sửa cả bảng / nhập lại từ tệp / MCP) mà bảng mới không ghi hạn: GIỮ hạn đang có (hạn chỉ sửa ở hộp Sửa).
+  const {fundBy,...fresh}=early.breakdown;
+  assert.equal(goals.clean({breakdown:fresh},{existing:{...existing,...early},...opts}).breakdown.fundBy,'2043-08-15');
+  assert.equal(goals.clean({breakdown:fresh},{existing,...opts}).breakdown.fundBy,undefined,'chưa đặt hạn riêng thì vẫn góp tới lần chi cuối');
+  // Gắn bảng lần đầu vào mục tiêu đã có hạn: hạn đó thành hạn góp xong; hạn không sớm hơn lần chi cuối thì bỏ.
+  const plain={kind:'save',name:'Học phí',target:3e9,targetDate:'2044-11-13',startValue:0,startDate:'2026-01-01',status:'active',links:[],id:2,breakdown:null};
+  const attached=goals.clean({breakdown:education()},{existing:plain,...opts});
+  assert.equal(attached.breakdown.fundBy,'2044-11-13');assert.equal(attached.targetDate,'2044-11-13');
+  assert.equal(goals.clean({breakdown:education()},{existing:{...plain,targetDate:'2050-01-01'},...opts}).breakdown.fundBy,undefined);
   // Góp xong sớm hơn thì mỗi tháng phải góp nhiều hơn; sau hạn không góp nữa mà quỹ vẫn đủ.
   const bd=goals.cleanBreakdown(education()),base={today:'2026-11-18',growth:GROWTH,annualRate:10};
   const full=goals.breakdownPlan(bd,base),fund=goals.breakdownPlan({...bd,fundBy:'2043-08-01'},base);
