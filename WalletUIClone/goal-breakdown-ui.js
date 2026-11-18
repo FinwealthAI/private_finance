@@ -102,7 +102,7 @@
       const actions=`<div class="goal-bd-actions">${editable?`<button type="button" class="icon-action-btn goal-text-btn" data-bd-action="edit" data-id="${goal.id}" title="Thêm/bớt giai đoạn, đổi tên"><i data-lucide="table-properties"></i> Sửa cả bảng</button><button type="button" class="icon-action-btn goal-text-btn" data-bd-action="import" data-id="${goal.id}"><i data-lucide="file-up"></i> Nhập lại từ tệp</button>`:''}<button type="button" class="icon-action-btn goal-text-btn" data-bd-action="csv" data-id="${goal.id}"><i data-lucide="download"></i> Tải CSV</button>${editable?`<button type="button" class="icon-action-btn goal-text-btn danger" data-bd-action="remove" data-id="${goal.id}"><i data-lucide="unlink"></i> Bỏ bảng</button>`:''}</div>`;
       const assume=`<div class="goal-bd-assume">
         <label>Năm gốc (giá hôm nay)${editable?`<input type="number" class="form-input" data-inline="baseYear" value="${bd.baseYear}" min="2000" max="2100">`:` <b>${bd.baseYear}</b>`}</label>
-        <label>Hạn góp xong${editable?`<input type="month" class="form-input goal-bd-month" data-inline="fundBy" value="${esc((bd.fundBy||'').slice(0,7))}" max="${esc(plan.lastMonth)}" title="Trống = góp tới lần chi cuối">`:` <b>${bd.fundBy?monthText(bd.fundBy.slice(0,7)):'tới lần chi cuối'}</b>`}<small data-bd-live="fundBy">${fundByNote(plan)}</small></label>
+        <label>Hạn góp xong${editable?`<input type="month" class="form-input goal-bd-month" data-inline="fundBy" value="${esc((bd.fundBy||plan.lastMonth||'').slice(0,7))}" max="${esc(plan.lastMonth)}" title="Mặc định = tháng chi cuối; chọn sớm hơn để góp xong trước">`:` <b>${bd.fundBy?monthText(bd.fundBy.slice(0,7)):'tới lần chi cuối'}</b>`}<small data-bd-live="fundBy">${fundByNote(plan)}</small></label>
         <label>Dự phòng phát sinh${editable?`<span class="goal-bd-unit"><input type="number" class="form-input" data-inline="contingency" value="${bd.contingency}" min="0" max="100" step="1"><span>%</span></span>`:` <b>${pctText(bd.contingency)}</b>`}</label>
         <p class="goal-bd-growth"><i data-lucide="trending-up"></i><span><span data-bd-live="growth">Tăng giá theo cấu hình chung: ${growthText(plan)}</span>. Đổi % ở ${settingsLink}.</span></p>
       </div>`;
@@ -137,7 +137,7 @@
         <div class="goal-bd-savebar" data-bd-live="savebar" hidden></div>
         ${params}${source}`;
     }
-    const fundByNote=plan=>plan.fundBy?`chi tiếp tới ${monthText(plan.lastMonth)} bằng quỹ`:`trống = tới lần chi cuối ${monthText(plan.lastMonth)}`;
+    const fundByNote=plan=>plan.fundBy?`góp xong trước, quỹ chi tiếp tới ${monthText(plan.lastMonth)}`:`= lần chi cuối; chọn sớm hơn để góp xong trước`;
     const stageWhen=live=>live?`${live.years>1?`${monthText(live.start)} – ${monthText(live.end)} · ${live.years} năm`:`${monthText(live.start)} · chi một lần`}${live.past?' · đã qua':''}`:'';
     function calcHtml(plan){
       const total=plan.totals.target||1,part=value=>Math.max(value/total*100,0).toFixed(2);
@@ -179,7 +179,9 @@
         bar.hidden=false;bar.innerHTML=`<span class="neg"><i data-lucide="triangle-alert"></i> ${esc(result.error)}</span><span class="goal-bd-savebar-actions"><button type="button" class="btn-cancel" data-bd-action="inline-undo">Hoàn tác</button></span>`;lucide.createIcons();return;
       }
       const plan=result.plan;
-      set('calc',calcHtml(plan));set('fundBy',fundByNote(plan));set('growth',`Tăng giá theo cấu hình chung: ${growthText(plan)}`);
+      set('calc',calcHtml(plan));set('fundBy',fundByNote(plan));
+      // Sửa bảng làm đổi tháng chi cuối: ô hạn (đang để mặc định) theo tháng chi cuối mới.
+      const fundInput=section.querySelector('[data-inline="fundBy"]');if(fundInput&&plan.lastMonth){fundInput.max=plan.lastMonth;if(!inline.draft.fundBy&&document.activeElement!==fundInput)fundInput.value=plan.lastMonth}set('growth',`Tăng giá theo cấu hình chung: ${growthText(plan)}`);
       plan.stages.forEach((stage,index)=>{set(`when.${index}`,stageWhen(stage));set(`per.${index}`,short(stage.perYear));set(`amount.${index}`,short(stage.amount));set(`share.${index}`,`${Math.round(stage.share)}%`);stage.items.forEach((item,itemIndex)=>set(`item.${index}.${itemIndex}`,money(item.nominal*(1+plan.contingencyPct/100))))});
       drawChart(plan);
       // Bốn ô số phía trên (Số tiền đích, Cần góp...) theo bảng đang chỉnh.
@@ -229,7 +231,8 @@
       if(input.value===MORE_RATES){const [,i,j]=input.dataset.inline.split('.');expandRates(input,inline.draft.stages[i].items[j].rate);return}
       applyField(inline.draft,input.dataset.inline.split('.'),input.value);
       // Ô tháng không có ngày: chọn lại đúng tháng của hạn đã lưu thì giữ nguyên ngày đã lưu (không coi là thay đổi).
-      if(input.dataset.inline==='fundBy'){const saved=JSON.parse(inline.saved).fundBy;if(saved&&saved.slice(0,7)===input.value)inline.draft.fundBy=saved}
+      // Ô hạn hiện sẵn tháng chi cuối: chọn từ tháng chi cuối trở đi (hoặc xóa trống) nghĩa là góp tới lần chi cuối = không đặt hạn riêng.
+      if(input.dataset.inline==='fundBy'){const saved=JSON.parse(inline.saved).fundBy;if(saved&&saved.slice(0,7)===input.value)inline.draft.fundBy=saved;else if(!input.value||(input.max&&input.value>=input.max))delete inline.draft.fundBy}
       refreshInline(goal);
     }
     document.addEventListener('input',event=>{if(event.target.dataset?.inline&&event.target.closest('#goalBdSection'))inlineInput(event.target)});
@@ -503,7 +506,7 @@
       let note=document.getElementById('goalBdFormNote');
       if(!note){note=document.createElement('p');note.id='goalBdFormNote';note.className='form-hint goal-bd-form-note';document.getElementById('goalTarget')?.closest('.form-row')?.after(note)}
       const last=goal?.view?.breakdown?.lastMonth;
-      if(locked)note.innerHTML=`<i data-lucide="list-tree"></i><span>Số tiền mục tiêu lấy từ bảng bóc tách (${money(goal.view?.breakdown?.totals?.target??goal.target)}); tăng giá theo Cài đặt › Lạm phát; chỉnh số liệu ở mục <b>Bóc tách chi phí</b> trên trang mục tiêu. <b>Hạn hoàn thành</b> là hạn góp xong: để trống thì góp tới lần chi cuối${last?` (${monthText(last)})`:''}; đặt sớm hơn nếu muốn góp xong trước (vd. trước khi con vào đại học), quỹ tiếp tục chi các năm sau.</span>`;
+      if(locked)note.innerHTML=`<i data-lucide="list-tree"></i><span>Số tiền mục tiêu lấy từ bảng bóc tách (${money(goal.view?.breakdown?.totals?.target??goal.target)}); tăng giá theo Cài đặt › Lạm phát; chỉnh số liệu ở mục <b>Bóc tách chi phí</b> trên trang mục tiêu. <b>Hạn hoàn thành</b> là hạn góp xong, mặc định là tháng chi cuối${last?` (${monthText(last)})`:''}; đặt sớm hơn nếu muốn góp xong trước (vd. trước khi con vào đại học), quỹ tiếp tục chi các năm sau.</span>`;
       else if(!goal)note.innerHTML=`<button type="button" class="health-link-btn" data-bd-form="new"><i data-lucide="list-tree"></i> Chưa chắc con số? Lập bảng bóc tách chi phí để tính số tiền mục tiêu</button>`;
       else note.innerHTML='';
       note.hidden=!locked&&Boolean(goal);

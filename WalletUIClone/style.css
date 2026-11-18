@@ -2819,6 +2819,11 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-whatif-row label { color:var(--text-p); font-weight:600; }
 .goal-whatif-row .form-input { width:200px; max-width:100%; }
 .goal-whatif-out { margin-top:10px; padding:12px 14px; border-radius:10px; background:var(--surface-hover); color:var(--text-p); }
+.goal-whatif-open { margin-top:0; align-self:flex-start; }
+.goal-whatif { gap:12px; }
+.goal-whatif .goal-whatif-out, .goal-whatif .goal-whatif-row { margin-top:0; }
+.goal-whatif-row { margin-top:10px; }
+.goal-whatif-row[hidden], .goal-whatif-open[hidden] { display:none; }
 .goal-note { white-space:pre-wrap; padding:12px 14px; border-radius:10px; background:var(--surface-hover); }
 .goal-table td:first-child { overflow-wrap:anywhere; }
 .goal-row-actions { text-align:right; width:44px; }
