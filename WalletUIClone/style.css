@@ -2905,7 +2905,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-runway-table td small { margin-left:4px; }
 @media (max-width:640px) { .goal-chart.runway { height:280px; } }
 .goal-pension-people { margin:0 0 12px; padding-left:18px; display:grid; gap:4px; font-size:13px; color:var(--text-p); }
-.goal-pension-grid { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:10px; }
+.goal-pension-grid { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); margin-bottom:10px; }
 @media (max-width:640px) { .goal-pension-grid { grid-template-columns:1fr; } }
 .goal-inflows { margin:10px 0 4px; }
 .goal-inflows p { margin:0 0 6px; color:var(--text-muted); font-size:13px; }
@@ -3051,3 +3051,31 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .runway-toggle { display:flex; gap:8px; align-items:flex-start; margin-top:10px; font-size:13px; cursor:pointer; }
 .runway-toggle input { margin-top:2px; flex-shrink:0; }
 @media (max-width:860px){ .runway-rise-row { grid-template-columns:minmax(0,1fr) 120px auto; } }
+.invest-residence { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; margin:12px 0 4px; }
+.invest-residence .runway-toggle { margin-top:0; }
+.invest-residence-status { font-size:12px; font-weight:600; color:var(--text-muted, #6b7280); }
+.invest-residence-status.ok { color:#059669; }
+.invest-residence-status.err, .invest-residence-status.warn { color:#b45309; }
+
+/* Kịch bản về hưu (phương án A): phần chính luôn hiện, điều chỉnh là các nút mở khung */
+.runway-adjust { display:flex; flex-direction:column; gap:8px; margin-top:14px; }
+.runway-adjust-label { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted, #6b7280); }
+.runway-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.runway-chip { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border:1px dashed var(--border, #d1d5db); border-radius:10px; background:transparent; color:var(--text-muted, #6b7280); font:inherit; font-size:13px; cursor:pointer; text-align:left; max-width:100%; }
+.runway-chip svg { width:16px; height:16px; flex-shrink:0; }
+.runway-chip span { display:flex; flex-direction:column; min-width:0; }
+.runway-chip b { font-weight:600; }
+.runway-chip small { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.runway-chip:hover { border-color:var(--primary, #1a73e8); color:var(--primary, #1a73e8); }
+.runway-chip.on { border-style:solid; border-color:rgba(5,150,105,.45); background:rgba(5,150,105,.08); color:#065f46; }
+.runway-chip.on small { color:#047857; }
+.runway-chip.open { border-style:solid; border-color:var(--primary, #1a73e8); box-shadow:0 0 0 2px rgba(26,115,232,.15); }
+.runway-chip-caret { opacity:.6; }
+.runway-panel { margin-top:10px; padding:12px 14px; border:1px solid var(--border, #e5e7eb); border-radius:12px; background:var(--surface-hover, #f9fafb); }
+.runway-panel .runway-field { margin:0; }
+.runway-save { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border, #e5e7eb); }
+.runway-table-toggle { margin-top:10px; }
+.runway-table-toggle > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--primary, #1a73e8); padding:6px 0; }
+@media (max-width:640px) { .runway-chip { flex:1 1 100%; } .runway-save { flex-wrap:wrap; } }
+.runway-rise-list > .chart-btn { display:inline-flex; align-items:center; gap:6px; width:auto; padding:6px 12px; }
+.runway-rise-list > .chart-btn svg { width:16px; height:16px; }

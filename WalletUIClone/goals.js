@@ -491,6 +491,7 @@ function monthlyInflows({links,transactionsByAccount,today,months=3}){
 // retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04, goalIds: [mục tiêu cộng phần còn thiếu như thể đã đạt],
 //   excludeGoalIds: [mục tiêu mà tài sản gắn với nó sẽ dùng cho việc khác (vd. mua nhà), không tính là tiền để sống],
 //   costRise: [{name, monthly}] chi phí mới phát sinh từ tháng nghỉ (vd. bảo hiểm sức khỏe tự mua khi mất bảo hiểm của công ty),
+//   passiveIncome: [{name, monthly}] thu nhập thụ động bắt đầu từ tháng nghỉ (vd. cho thuê nhà; KHÔNG gồm lãi/cổ tức của tài sản đã có, phần đó nằm trong realRate),
 //   contribute: true = trước khi nghỉ vẫn góp hằng tháng cho các mục tiêu goalIds (tới khi đủ) thay vì cộng phần còn thiếu một lần}.
 // Bản lưu cũ chỉ có {months, tier} (mốc dài hạn): normalizeRunwayPlan đọc được cả hai dạng.
 const MONTH_RE=/^\d{4}-(0[1-9]|1[0-2])$/,RUNWAY_REAL_RATES=[0,0.02,0.04];
@@ -517,12 +518,12 @@ function cleanRetire(input){
   if(!RUNWAY_REAL_RATES.includes(realRate))throw bad('Lãi thực sau lạm phát chỉ chọn 0%, 2% hoặc 4%/năm.');
   const ids=list=>[...new Set((Array.isArray(list)?list:[]).map(Number).filter(id=>Number.isInteger(id)&&id>0))].slice(0,30);
   const goalIds=ids(input.goalIds),excludeGoalIds=ids(input.excludeGoalIds).filter(id=>!goalIds.includes(id));
-  const costRise=(Array.isArray(input.costRise)?input.costRise:[]).slice(0,10).map((item,index)=>{
+  const items=(list,label)=>(Array.isArray(list)?list:[]).slice(0,10).map((item,index)=>{
     const monthly=Math.round(Number(item?.monthly));
-    if(!Number.isFinite(monthly)||monthly<=0||monthly>1e10)throw bad(`Chi phí phát sinh thứ ${index+1}: số tiền mỗi tháng không hợp lệ.`);
-    return {name:String(item?.name??'').trim().slice(0,80)||`Chi phí ${index+1}`,monthly};
+    if(!Number.isFinite(monthly)||monthly<=0||monthly>1e10)throw bad(`${label} thứ ${index+1}: số tiền mỗi tháng không hợp lệ.`);
+    return {name:String(item?.name??'').trim().slice(0,80)||`${label} ${index+1}`,monthly};
   });
-  return {month,realRate,goalIds,excludeGoalIds,costRise,contribute:input.contribute===true};
+  return {month,realRate,goalIds,excludeGoalIds,costRise:items(input.costRise,'Chi phí phát sinh'),passiveIncome:items(input.passiveIncome,'Thu nhập thụ động'),contribute:input.contribute===true};
 }
 function normalizeRunwayPlan(raw){
   if(!raw||typeof raw!=='object')return {target:null,costDrop:null,retire:null};
