@@ -896,7 +896,14 @@ document.addEventListener('DOMContentLoaded', () => {
     gifts:{title:'Sổ hiếu hỉ',desc:'Ai đã đi tiền các dịp của nhà mình (cưới, tang, thôi nôi...), mình đã đi lại bao nhiêu · gợi ý số tiền lần tới'}
   };
   // Sổ hiếu hỉ (gift-book-ui.js): trang trong Báo cáo + thẻ gợi ý ở form ghi chép.
-  const GB=window.FinwealthGiftBook.create({api,money,esc,toast,$});
+  // Từ Sổ hiếu hỉ: mở khoản mình đã đi trong Ghi chép thu chi (mọi tài khoản, mọi thời gian) và tô sáng dòng đó.
+  // Khoản của hồ sơ khác hồ sơ đang xem thì không có trong danh sách: báo để chuyển hồ sơ.
+  async function openGiftTransaction({transactionId,profileId,profileName}){
+    await openTransactionInHistory(transactionId,'');
+    const found=state.txns.some(t=>String(t.id)===String(transactionId)&&(!t.profileId||!profileId||String(t.profileId)===String(profileId)));
+    if(!found)toast(`Không thấy khoản này trong hồ sơ đang xem: khoản thuộc hồ sơ ${profileName||profileId}. Chuyển sang hồ sơ đó (hoặc Cả nhà) để xem.`,true);
+  }
+  const GB=window.FinwealthGiftBook.create({api,money,esc,toast,$,openTransaction:openGiftTransaction});
   const LEGACY_REPORT_VIEWS={overview:'cashflow'};
   async function ensureHealth(){if(state.health&&Date.now()-(state.loadedAt.health||0)<60_000)return state.health;const result=await api('/health');state.health=result.data;state.loadedAt.health=Date.now();return state.health}
   // Thẻ sức khỏe tài chính ở Trang chủ: tải riêng, không chặn phần tài khoản/giao dịch hiện ra trước.

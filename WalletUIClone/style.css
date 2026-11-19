@@ -3396,3 +3396,5 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .gift-person-actions input[type=search] { flex:0 1 180px; min-width:0; }
 .gift-person-actions select { flex:0 1 240px; min-width:0; max-width:100%; }
 @media (max-width:860px){ .gift-person-actions input[type=search],.gift-person-actions select { flex:1 1 100%; } }
+.gift-txn-link { display:inline; padding:0; font:inherit; font-weight:600; text-align:left; white-space:normal; }
+.gift-txn-link svg { width:12px; height:12px; vertical-align:-1px; }
