@@ -1878,7 +1878,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+(\/merge)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   // Luật chọn hạng mục dùng chung (gợi ý khi nhập, cố vấn/MCP biết chọn đúng hạng mục) và gợi ý cho một diễn giải.
   if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),aliases:categoryTaxonomy.aliases||{}}})}
@@ -1951,6 +1951,13 @@ async function handleApi(req, res, url) {
       if(store.giftPeople(book.id).some(item=>item.groupLabel===person.groupLabel&&giftsLib.plain(item.name)===giftsLib.plain(person.name)))throw badRequest('Nhóm này đã có người cùng tên. Thêm nơi quen hoặc ký hiệu vào tên để phân biệt.');
       const id=store.upsertGiftPerson(book.id,person);store.updateGiftPerson(id,person);
       return json(res,201,{data:{id}});
+    }
+    const mergeRoute=url.pathname.match(/^\/api\/gifts\/people\/(\d+)\/merge$/);
+    if(mergeRoute&&req.method==='POST'){
+      const input=await readJsonBody(req),from=store.giftPerson(Number(mergeRoute[1])),into=store.giftPerson(Number(input.into));
+      if(!from||from.ownerId!==book.id||!into||into.ownerId!==book.id)throw notFound('Không tìm thấy người này trong sổ.');
+      if(from.id===into.id)throw badRequest('Chọn một người khác để gộp vào.');
+      return json(res,200,{data:{into:into.id,...store.mergeGiftPerson(from.id,into.id)}});
     }
     const personRoute=url.pathname.match(/^\/api\/gifts\/people\/(\d+)$/);
     if(personRoute&&['PUT','DELETE'].includes(req.method)){

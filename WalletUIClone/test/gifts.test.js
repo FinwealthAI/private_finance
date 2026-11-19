@@ -117,6 +117,21 @@ test('lưu trữ: nhập lại cùng người/dịp không sinh bản trùng; x�
     assert.equal(store.giftPeople('family').length,2);assert.equal(store.giftEvents('family').length,1);
     assert.deepEqual(store.giftReceived('family').map(item=>item.cash),[600_000]);assert.equal(store.giftLinks('family').length,1);
     assert.equal(store.giftPeople('other').length,0,'sổ theo nhóm');
+    // Gộp người trùng: tiền mừng cùng dịp cộng dồn, liên kết chuyển sang, tên người trùng thành tên gọi khác.
+    {
+      const event=store.saveGiftEvent('family',{kind:'cuoi',title:'Đám cưới',date:'2019-12'});
+      const right=store.upsertGiftPerson('family',{name:'Phi Bình',groupLabel:'Cựu XYZ'}),dup=store.upsertGiftPerson('family',{name:'Bình XYZ',groupLabel:'XYZ'});
+      store.updateGiftPerson(dup,{...store.giftPerson(dup),aliases:['Bình đầu to']});
+      store.upsertGiftReceived(right,event,{cash:300_000});store.upsertGiftReceived(dup,event,{cash:200_000});
+      store.linkGift({personId:dup,profileId:'boss',journalId:'99'});store.linkGift({personId:right,profileId:'boss',journalId:'98'});
+      assert.deepEqual(store.mergeGiftPerson(dup,right),{received:1,links:1});
+      assert.equal(store.giftPerson(dup),null);
+      assert.deepEqual(store.giftPerson(right).aliases,['Bình XYZ','Bình đầu to']);
+      assert.deepEqual(store.giftReceived('family').filter(item=>item.personId===right).map(item=>item.cash),[500_000]);
+      assert.deepEqual(store.giftLinks('family').filter(item=>item.personId===right).map(item=>item.journalId).sort(),['98','99']);
+      assert.throws(()=>store.mergeGiftPerson(right,right));
+      store.deleteGiftPerson(right);
+    }
     store.deleteGiftPerson(store.giftPeople('family').find(person=>person.groupLabel==='Bạn ĐH').id);
     assert.equal(store.giftReceived('family').length,0);assert.equal(store.giftLinks('family').length,0);
     store.close();

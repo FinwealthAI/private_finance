@@ -110,13 +110,22 @@
       const value=name=>form.querySelector(`[data-field="${name}"]`)?.value||'',id=form.dataset.giftForm==='new'?null:Number(form.dataset.giftForm);
       box.innerHTML=sameNamesHtml(value('name'),value('group'),id);box.hidden=!box.innerHTML;
     }
+    // Người lỡ tạo trùng: gộp vào người đúng (giữ tiền mừng, liên kết, tên gọi khác) hoặc xóa hẳn. Ô chọn có ô tìm (sổ có hàng trăm người).
+    function mergeOptions(row,query,selected=''){
+      const words=plain(query).split(' ').filter(Boolean),near=new Set(sameNames(row.name,'',row.id).map(item=>item.row.id));
+      const hit=person=>personHit(person,words);
+      const list=st.data.people.filter(person=>person.id!==row.id&&hit(person)).sort((a,b)=>near.has(b.id)-near.has(a.id)||a.name.localeCompare(b.name,'vi'));
+      if(words.length&&!list.length)return `<option value="">Không ai khớp “${esc(query)}”</option>`;
+      return `<option value="">${words.length?`— ${list.length} người khớp —`:'— chọn người đúng —'}</option>`+list.map(person=>`<option value="${person.id}" ${String(person.id)===String(selected)?'selected':''}>${esc(personLabel(person))}</option>`).join('');
+    }
+    const personActions=row=>`<div class="gift-person-actions" data-merge-for="${row.id}"><span class="muted">Lỡ tạo trùng người?</span><input type="search" class="form-input compact" data-merge-search placeholder="Gõ tên người đúng..." autocomplete="off" aria-label="Tìm người để gộp vào"><select class="form-select compact" data-merge-target>${mergeOptions(row,'')}</select><button type="button" class="btn-cancel compact-btn" data-gift-action="merge-person" data-id="${row.id}">Gộp vào người này</button><button type="button" class="btn-cancel compact-btn danger" data-gift-action="delete-person" data-id="${row.id}">Xóa khỏi sổ</button></div>`;
     function personForm(row){
       const id=row?row.id:'new';
       return `<div class="gift-form" data-gift-form="${id}"><label>Tên<input type="text" class="form-input" data-field="name" maxlength="120" value="${esc(row?.name||'')}"></label><label>Nhóm<input type="text" class="form-input" data-field="group" maxlength="80" value="${esc(row?.group||'')}" placeholder="vd. Bạn ĐH"></label>`
         +`<label>Nơi quen<input type="text" class="form-input" data-field="org" maxlength="80" value="${esc(row?.org||'')}"></label><label>Tên gọi khác <small class="muted">(cách nhau dấu ;)</small><input type="text" class="form-input" data-field="aliases" value="${esc((row?.aliases||[]).join('; '))}"></label>`
         +`<label class="gift-wide">Ghi chú<input type="text" class="form-input" data-field="note" maxlength="300" value="${esc(row?.note||'')}"></label>`
         +`<div class="gift-wide gift-same-names" data-same-names aria-live="polite" ${row?'':'hidden'}>${row?sameNamesHtml(row.name,row.group,row.id):''}</div>`
-        +`<div class="gift-form-actions"><button type="button" class="btn-save compact-btn" data-gift-action="save-person" data-id="${id}">Lưu</button><button type="button" class="btn-cancel compact-btn" data-gift-action="cancel-person">Hủy</button>${row?`<button type="button" class="btn-cancel compact-btn danger" data-gift-action="delete-person" data-id="${id}">Xóa khỏi sổ</button>`:''}</div></div>`;
+        +`<div class="gift-form-actions"><button type="button" class="btn-save compact-btn" data-gift-action="save-person" data-id="${id}">Lưu</button><button type="button" class="btn-cancel compact-btn" data-gift-action="cancel-person">Hủy</button></div></div>`;
     }
     function detailHtml(row){
       const events=st.data.events,received=events.map(event=>{
@@ -130,7 +139,7 @@
         ||'<p class="muted">Chưa liên kết khoản nào. Dùng “Ghép khoản đã đi”, hoặc tick “Liên kết” khi ghi khoản đi đám mới.</p>';
       const s=row.suggestion;
       const suggest=s?`<p class="gift-suggest-note">Gợi ý lần tới (chỉ để tham khảo): <b>${esc(suggestText(row))}</b>${s.to>s.from&&s.factor>1?` · số họ đi ${monthText(s.since)} tính trượt giá ×${String(s.factor).replace('.',',')} theo mốc lạm phát ở Cài đặt`:''}${s.companions?` · họ đi kèm ${s.companions} người, tự cân nhắc thêm`:''}.</p>`:'';
-      return `<div class="gift-detail"><h4>Họ đi nhà mình</h4>${received}<h4>Mình đã đi lại</h4>${given}${suggest}<details class="gift-edit"${st.editPerson===row.id?' open':''}><summary>Sửa tên, nhóm, tên gọi khác</summary>${personForm(row)}</details></div>`;
+      return `<div class="gift-detail"><h4>Họ đi nhà mình</h4>${received}<h4>Mình đã đi lại</h4>${given}${suggest}<details class="gift-edit"${st.editPerson===row.id?' open':''}><summary>Sửa tên, nhóm, tên gọi khác</summary>${personForm(row)}</details>${personActions(row)}</div>`;
     }
 
     // ----- Nhập danh sách theo mẫu -----
@@ -162,12 +171,14 @@
     }
 
     // ----- Ghép khoản mình đã đi -----
+    // Tìm người: mỗi từ gõ (bỏ dấu) phải là phần đầu của một từ trong tên / tên gọi khác / nhóm / nơi quen ("ho hang d" → Dũng nhóm Họ hàng).
+    const personHit=(person,words)=>{if(!words.length)return true;const tokens=plain([person.name,...(person.aliases||[]),person.group,person.org].filter(Boolean).join(' ')).split(' ');return words.every(word=>tokens.some(token=>token.startsWith(word)))};
     const personLabel=person=>`${person.name}${person.group||person.org?` (${[person.group,person.org].filter(Boolean).join(' · ')})`:''}`;
     // Danh sách người trong ô chọn của một dòng ghép. query: chữ gõ ở ô tìm (bỏ dấu, mọi từ phải có trong tên / tên gọi khác / nhóm / nơi quen).
     function matchOptions(row,query,selected){
       const people=st.match.people,byId=new Map(people.map(person=>[person.id,person]));
       const words=plain(query).split(' ').filter(Boolean);
-      const hit=person=>!words.length||(()=>{const text=plain([person.name,...(person.aliases||[]),person.group,person.org].filter(Boolean).join(' '));return words.every(word=>text.includes(word))})();
+      const hit=person=>personHit(person,words);
       const suggested=[...new Set(row.parts.flatMap(part=>part.people))].filter(id=>byId.has(id)&&hit(byId.get(id)));
       const others=people.filter(person=>!suggested.includes(person.id)&&hit(person)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
       const option=person=>`<option value="${person.id}" ${String(person.id)===String(selected)?'selected':''}>${esc(personLabel(person))}</option>`;
@@ -207,6 +218,11 @@
           // Ô chọn bị xóa vì không còn khớp: bỏ đánh dấu dòng để khỏi liên kết nhầm.
           if(select.value!==before){if(!select.value){const check=line.querySelector('[data-match-check]');if(check)check.checked=false}select.dispatchEvent(new Event('change',{bubbles:true}))}
         }
+        else if(event.target.matches('[data-merge-search]')){
+          const bar=event.target.closest('[data-merge-for]'),select=bar?.querySelector('[data-merge-target]'),row=st.data.people.find(person=>person.id===Number(bar?.dataset.mergeFor));if(!select||!row)return;
+          select.innerHTML=mergeOptions(row,event.target.value,select.value);const values=[...select.options].map(option=>option.value).filter(Boolean);
+          if(values.length===1&&plain(event.target.value))select.value=values[0];else if(!values.includes(select.value))select.value='';
+        }
         // Chỉ vẽ lại ô gợi ý, không đụng ô đang gõ (bộ gõ tiếng Việt).
         else if(event.target.matches('[data-gift-form] [data-field="name"],[data-gift-form] [data-field="group"]'))refreshSameNames(event.target.closest('[data-gift-form]'));
       });
@@ -244,7 +260,17 @@
             if(id==='new'){await api('/gifts/people',{method:'POST',body});st.adding=false}else await api(`/gifts/people/${id}`,{method:'PUT',body});
             toast('Đã lưu.');await load();
           }
-          else if(action==='delete-person'){if(!confirm('Xóa người này khỏi sổ? Khoản họ mừng và các liên kết sẽ mất (giao dịch trong sổ thu chi giữ nguyên).'))return;await api(`/gifts/people/${button.dataset.id}`,{method:'DELETE'});st.open=null;toast('Đã xóa khỏi sổ.');await load()}
+          else if(action==='merge-person'){
+            const from=st.data.people.find(person=>person.id===Number(button.dataset.id)),into=st.data.people.find(person=>person.id===Number(button.closest('[data-merge-for]')?.querySelector('[data-merge-target]')?.value));
+            if(!from)return;if(!into){toast('Chọn (hoặc gõ tìm) người đúng để gộp vào.',true);return}
+            const what=[from.received.length?`${from.received.length} khoản họ mừng`:'',from.givenCount?`${from.givenCount} khoản mình đi đã liên kết`:''].filter(Boolean).join(', ');
+            if(!confirm(`Gộp “${personLabel(from)}” vào “${personLabel(into)}”?\n\n${what?`Chuyển ${what} sang ${into.name}; `:''}tên “${from.name}” thành tên gọi khác của ${into.name}; rồi xóa “${from.name}” khỏi sổ.`))return;
+            await api(`/gifts/people/${from.id}/merge`,{method:'POST',body:JSON.stringify({into:into.id})});
+            st.open=into.id;st.editPerson=null;toast(`Đã gộp vào ${into.name}.`);await load();
+          }
+          else if(action==='delete-person'){
+            const row=st.data.people.find(person=>person.id===Number(button.dataset.id)),what=row?[row.received.length?`${row.received.length} khoản họ mừng`:'',row.givenCount?`${row.givenCount} khoản mình đi đã liên kết`:''].filter(Boolean).join(', '):'';
+            if(!confirm(`Xóa “${row?row.name:'người này'}” khỏi sổ?${what?`\n\nNgười này đang có ${what}: xóa là mất (giao dịch trong sổ thu chi giữ nguyên). Nếu đây là người trùng, dùng “Gộp vào người này” để giữ lại.`:''}`))return;await api(`/gifts/people/${button.dataset.id}`,{method:'DELETE'});st.open=null;toast('Đã xóa khỏi sổ.');await load()}
           else if(action==='save-received'){
             const line=button.closest('[data-gift-received]'),value=name=>line.querySelector(`[data-field="${name}"]`).value.trim();
             const number=text=>text===''?0:Number(text.replace(/[.\s]/g,'').replace(',','.'));

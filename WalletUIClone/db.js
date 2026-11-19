@@ -392,6 +392,34 @@ function openDatabase(file){
         .run(person.name,person.groupLabel||'',person.org||null,person.side||null,Number(person.plusOne)||0,person.household?1:0,JSON.stringify(person.aliases||[]),person.note||null,new Date().toISOString(),id).changes);
     },
     deleteGiftPerson(id){let removed=0;transaction(()=>{db.prepare('DELETE FROM gift_received WHERE person_id=?').run(id);db.prepare('DELETE FROM gift_given_links WHERE person_id=?').run(id);removed=Number(db.prepare('DELETE FROM gift_people WHERE id=?').run(id).changes)});return removed},
+    // Gộp người trùng (fromId) vào người đúng (intoId) cùng sổ: chuyển khoản họ mừng (cùng dịp thì cộng dồn), liên kết khoản mình đi,
+    // tên + tên gọi khác của người trùng thành tên gọi khác của người đúng, rồi xóa người trùng. Trả số mục đã chuyển.
+    mergeGiftPerson(fromId,intoId){
+      const from=db.prepare('SELECT * FROM gift_people WHERE id=?').get(fromId),into=db.prepare('SELECT * FROM gift_people WHERE id=?').get(intoId);
+      if(!from||!into||from.owner_id!==into.owner_id||from.id===into.id)throw new Error('Không gộp được hai người này.');
+      const result={received:0,links:0};
+      transaction(()=>{
+        for(const row of db.prepare('SELECT * FROM gift_received WHERE person_id=?').all(fromId)){
+          const target=db.prepare('SELECT * FROM gift_received WHERE person_id=? AND event_id=?').get(intoId,row.event_id);
+          if(target)db.prepare('UPDATE gift_received SET cash=?,gold_chi=?,attendees=?,note=?,updated_at=? WHERE id=?').run(Number(target.cash)+Number(row.cash),Number(target.gold_chi)+Number(row.gold_chi),
+            target.attendees===null&&row.attendees===null?null:Math.max(Number(target.attendees)||0,Number(row.attendees)||0),[target.note,row.note].filter(Boolean).join('; ')||null,new Date().toISOString(),target.id);
+          else db.prepare('UPDATE gift_received SET person_id=? WHERE id=?').run(intoId,row.id);
+          result.received++;
+        }
+        for(const row of db.prepare('SELECT * FROM gift_given_links WHERE person_id=?').all(fromId)){
+          db.prepare('INSERT OR IGNORE INTO gift_given_links(person_id,profile_id,journal_id,transaction_id,kind,linked_at) VALUES(?,?,?,?,?,?)').run(intoId,row.profile_id,row.journal_id,row.transaction_id,row.kind,row.linked_at);
+          result.links++;
+        }
+        const parse=text=>{try{return JSON.parse(text||'[]')}catch{return []}};
+        const key=value=>String(value).normalize('NFC').toLowerCase().trim();
+        const seen=new Set([key(into.name)]),aliases=[];
+        for(const alias of [...parse(into.aliases),from.name,...parse(from.aliases)]){const k=key(alias);if(k&&!seen.has(k)){seen.add(k);aliases.push(alias)}}
+        const note=[into.note,from.note].filter(Boolean).join('; ')||null;
+        db.prepare('UPDATE gift_people SET aliases=?,note=?,org=COALESCE(org,?),updated_at=? WHERE id=?').run(JSON.stringify(aliases.slice(0,20)),note,from.org,new Date().toISOString(),intoId);
+        db.prepare('DELETE FROM gift_received WHERE person_id=?').run(fromId);db.prepare('DELETE FROM gift_given_links WHERE person_id=?').run(fromId);db.prepare('DELETE FROM gift_people WHERE id=?').run(fromId);
+      });
+      return result;
+    },
     giftEvents(ownerId){return db.prepare('SELECT * FROM gift_events WHERE owner_id=? ORDER BY date,id').all(ownerId).map(row=>({id:row.id,ownerId:row.owner_id,kind:row.kind,title:row.title,date:row.date||null}))},
     // Dịp của nhà mình theo (loại, tiêu đề); có rồi thì cập nhật ngày. Trả id.
     saveGiftEvent(ownerId,{kind,title,date}){

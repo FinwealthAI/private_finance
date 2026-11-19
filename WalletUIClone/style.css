@@ -3392,3 +3392,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @media (max-width:860px){ .gift-same-list li { grid-template-columns:minmax(0,1fr) auto; } .gift-same-list li > span.muted { grid-column:1 / -1; order:3; } }
 .gift-match-search { flex:0 1 190px; min-width:0; }
 @media (max-width:860px){ .gift-match-search { flex:1 1 100%; } }
+.gift-person-actions { display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; margin-top:10px; padding-top:10px; border-top:1px dashed var(--border,#e2e8f0); font-size:13px; }
+.gift-person-actions input[type=search] { flex:0 1 180px; min-width:0; }
+.gift-person-actions select { flex:0 1 240px; min-width:0; max-width:100%; }
+@media (max-width:860px){ .gift-person-actions input[type=search],.gift-person-actions select { flex:1 1 100%; } }
