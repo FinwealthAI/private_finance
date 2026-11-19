@@ -1130,11 +1130,28 @@ function savingsAdvice({goal,view,links,today}){
   return out;
 }
 
+// Số tiền gõ tay trong ô chữ: "120.000.000", "120,000,000", "120 000 000đ", "120tr", "1,5 tỷ", "500k" → số đồng; không đọc được → 0.
+// Ô kiểu number của trình duyệt bỏ mất cách gõ có dấu chấm (Chrome hiểu "120.000.000" thành 120, Safari iPhone thành rỗng).
+const MONEY_UNITS={k:1e3,'nghìn':1e3,'ngàn':1e3,tr:1e6,'triệu':1e6,trieu:1e6,m:1e6,'tỷ':1e9,'tỉ':1e9,ty:1e9,b:1e9};
+function parseMoneyText(text){
+  const raw=String(text??'').normalize('NFC').toLowerCase().replace(/\s+/g,'').replace(/(vnđ|vnd|đồng|đ)$/,'');
+  const match=raw.match(/^(\d[\d.,]*)([a-zàáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]*)$/);
+  if(!match)return 0;
+  const unit=match[2]?MONEY_UNITS[match[2]]:1;if(!unit)return 0;
+  let digits=match[1];
+  // Có đơn vị: một dấu phân cách mà sau nó không đúng 3 chữ số là phần thập phân (1,5 tỷ; 2.5tr); còn lại là phân cách hàng nghìn
+  // (1.200tr = 1.200 triệu). Không đơn vị: mọi dấu là phân cách hàng nghìn.
+  const decimal=unit>1&&/^\d+[.,](\d{1,2}|\d{4,})$/.test(digits);
+  digits=decimal?digits.replace(',','.'):digits.replace(/[.,]/g,'');
+  const value=Number(digits)*unit;
+  return Number.isFinite(value)&&value>0?Math.round(value):0;
+}
+
 // Thứ tự hiển thị: đang theo đuổi trước, rồi ưu tiên cao, hạn gần, tên.
 function sortRows(rows){
   const rank={active:0,paused:1,done:2,archived:3};
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,parseMoneyText,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

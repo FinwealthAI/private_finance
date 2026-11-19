@@ -933,3 +933,12 @@ test('matchGoalByName: khớp đúng một mục tiêu theo tên (không phân b
   assert.equal(goals.matchGoalByName([...list, { id: 30, name: 'Học phí cho con' }], 'Học phí cho con'), null, 'trùng tên hai mục tiêu thì không đoán');
   assert.equal(goals.matchGoalByName(null, 'Mua nhà'), null);
 });
+
+test('parseMoneyText: số tiền gõ tay có dấu chấm, phẩy, đơn vị tr/tỷ/k', () => {
+  const cases = [
+    ['120000000', 120e6], ['120.000.000', 120e6], ['120,000,000', 120e6], ['120 000 000đ', 120e6], ['5.000.000 VND', 5e6],
+    ['120tr', 120e6], ['120 triệu', 120e6], ['1,5 tỷ', 1.5e9], ['2.5tr', 2.5e6], ['1.200tr', 1.2e9], ['1.25 tỷ', 1.25e9], ['500k', 5e5], ['3 Tr', 3e6],
+    ['', 0], ['  ', 0], ['abc', 0], ['-5000', 0], ['12xyz', 0], [null, 0], [undefined, 0], ['0', 0]
+  ];
+  for (const [text, expected] of cases) assert.equal(goals.parseMoneyText(text), expected, JSON.stringify(text));
+});

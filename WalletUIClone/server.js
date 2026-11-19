@@ -760,9 +760,16 @@ const pensionPerson=person=>({
   netSalaries:(person.salaries||[]).map(row=>({fromMonth:row.fromMonth,net:Math.max(row.salary-row.employee,0)}))});
 // Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Boss và Madam, mỗi người nhập ở hồ sơ của mình), cùng giả định,
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
+// Kế hoạch Tự do tài chính (mức, khoản mơ ước, kịch bản về hưu, mốc dài hạn) là kế hoạch chung của gia đình: ai xem được nhóm thì lưu được kế hoạch
+// của nhóm đó (user chọn 2026-11-18, vd. Madam lưu cho Cả nhà). Chỉ nới cho báo cáo này; ngân sách, mục tiêu nhóm vẫn theo scopeEditable (chủ tài khoản).
+// Hồ sơ: chỉ hồ sơ của chính mình (hồ sơ thành viên chỉ được xem qua nhóm thì không).
+function runwayPlanEditable(session,scopeId){
+  if(groups.some(group=>group.id===scopeId))return visibleGroups(session).some(group=>group.id===scopeId);
+  return scopeEditable(session,scopeId);
+}
 function runwayPlan(session){
   const scopeId=profileKey(),people=(getSocialInsurance().people||[]).filter(person=>person.configured&&person.pension).map(pensionPerson);
-  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:scopeEditable(session,scopeId),pension:{people},inflation:inflationSteps(),lifestyleDefaults:{wants:healthConfig.livingWantDefaults||[]}};
+  return {...goalsLib.normalizeRunwayPlan(runwayTargets()[scopeId]),canEdit:runwayPlanEditable(session,scopeId),pension:{people},inflation:inflationSteps(),lifestyleDefaults:{wants:healthConfig.livingWantDefaults||[]}};
 }
 // Một lần lúc khởi động (lặp lại vô hại): mục tiêu "Số tháng sống được" còn theo dõi → mốc của nó thành mốc dài hạn của hồ sơ/nhóm (nếu chưa đặt), mục tiêu chuyển lưu trữ.
 function retireRunwayGoals(){
@@ -2191,7 +2198,7 @@ async function handleApi(req, res, url) {
   // Kế hoạch số tháng sống được của phạm vi đang xem: cập nhật từng phần (months/tier/level = mốc dài hạn, costChanges, children, retire, lifestyle = các mức tự do tài chính).
   if(req.method==='PUT'&&url.pathname==='/api/health/runway-plan'){
     const scopeId=profileKey();
-    if(!scopeEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới lưu được kế hoạch.'),{status:403});
+    if(!runwayPlanEditable(session,scopeId))throw Object.assign(new Error('Chỉ người quản lý hồ sơ/nhóm này mới lưu được kế hoạch.'),{status:403});
     const all=runwayTargets(),plan=goalsLib.cleanRunwayPlan(await readJsonBody(req),all[scopeId]);
     if(plan.target||plan.costChanges?.length||plan.children?.length||plan.retire||plan.lifestyle)all[scopeId]=plan;else delete all[scopeId];
     store.saveSetting('runway_targets',all);

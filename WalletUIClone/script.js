@@ -2021,6 +2021,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const RUNWAY_TIER_LABELS={tier1:'Nhóm 1 · Thanh khoản + tiết kiệm',tier2:'Nhóm 2 · Thêm tài khoản đầu tư',tier3:'Nhóm 3 · Toàn bộ tài sản ròng'};
   const RUNWAY_RATES=[[0,'0%'],[0.02,'2%/năm'],[0.04,'4%/năm']];
   const RUNWAY_LEVEL=Object.fromEntries(GOALS.LIFESTYLE_LEVELS.map(level=>[level.key,level]));
+  // Giá trị ô số tiền dạng chữ (đọc lại bằng GOALS.parseMoneyText): 120000000 → "120.000.000", 0 → rỗng.
+  const moneyField=value=>Number(value)>0?Math.round(Number(value)).toLocaleString('vi-VN'):'';
   // Tên chi phí trong câu chữ: mức Độc lập giữ cách gọi cũ "chi phí sinh hoạt"; mức khác ghi rõ tên mức.
   const runwayCostName=ctx=>ctx.level===GOALS.LIFESTYLE_DEFAULT?'chi phí sinh hoạt':`chi phí mức ${ctx.levelInfo.short}`;
   // Lãi thực = lãi đầu tư trừ lạm phát: mọi số trong báo cáo theo giá hôm nay nên chỉ cần giả định tài sản lớn nhanh hơn giá cả bao nhiêu.
@@ -2148,7 +2150,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return `<div class="fl-class-row ${cls}"><span class="fl-class-name"><b>${esc(item.name)}</b><small class="goal-muted">${perMonth(item.amount)}${changed?' · đã đổi':''}</small></span><div class="goal-seg">${[['need','Thiết yếu'],['want','Hưởng thụ']].map(([value,label])=>`<button type="button" class="goal-seg-btn ${cls===value?'active':''}" data-fl-class="${index}" data-value="${value}">${label}</button>`).join('')}</div></div>`}).join('')}</div>`
         +`<p class="goal-note">Thiết yếu <b>${perMonth(costs.need)}</b> · hưởng thụ <b>${perMonth(costs.want)}</b>.</p></div>`;
     // --- Khoản mơ ước (mức Tự do, Tuyệt đối) ---
-    const extraRows=(key,placeholder)=>{const list=lifestyle[key]||[];return `<div class="runway-rise-list">${list.map((item,index)=>`<div class="runway-rise-row fl-extra-row"><input type="text" maxlength="80" data-fl-extra="${key}" data-fl-extra-name="${index}" value="${esc(item.name||'')}" placeholder="${esc(placeholder)}"><input type="number" min="0" step="100000" data-fl-extra="${key}" data-fl-extra-amount="${index}" value="${Number(item.amount)||''}" placeholder="số tiền"><select data-fl-extra="${key}" data-fl-extra-per="${index}" aria-label="Mỗi tháng hay mỗi năm"><option value="month" ${item.per!=='year'?'selected':''}>đ/tháng</option><option value="year" ${item.per==='year'?'selected':''}>đ/năm</option></select><button type="button" class="chart-btn" data-runway-action="fl-${key}-remove:${index}" title="Bỏ khoản này"><i data-lucide="x"></i></button></div>`).join('')}${list.length<15?`<button type="button" class="chart-btn" data-runway-action="fl-${key}-add"><i data-lucide="plus"></i> Thêm khoản</button>`:''}</div>`};
+    const extraRows=(key,placeholder)=>{const list=lifestyle[key]||[];return `<div class="runway-rise-list">${list.map((item,index)=>`<div class="runway-rise-row fl-extra-row"><input type="text" maxlength="80" data-fl-extra="${key}" data-fl-extra-name="${index}" value="${esc(item.name||'')}" placeholder="${esc(placeholder)}"><input type="text" inputmode="numeric" autocomplete="off" data-fl-extra="${key}" data-fl-extra-amount="${index}" value="${moneyField(item.amount)}" placeholder="số tiền, vd. 5.000.000"><select data-fl-extra="${key}" data-fl-extra-per="${index}" aria-label="Mỗi tháng hay mỗi năm"><option value="month" ${item.per!=='year'?'selected':''}>đ/tháng</option><option value="year" ${item.per==='year'?'selected':''}>đ/năm</option></select><button type="button" class="chart-btn" data-runway-action="fl-${key}-remove:${index}" title="Bỏ khoản này"><i data-lucide="x"></i></button></div>`).join('')}${list.length<15?`<button type="button" class="chart-btn" data-runway-action="fl-${key}-add"><i data-lucide="plus"></i> Thêm khoản</button>`:''}</div>`};
     const level=key=>costs.levels.find(item=>item.key===key);
     const freedomPanel=`<div class="runway-field"><label>Khoản mơ ước của mức Tự do <small class="goal-muted">(giá hôm nay)</small></label><small class="goal-muted">Những thứ muốn có thêm ngoài mức sống hiện nay, vd. du lịch nước ngoài mỗi năm, ăn ngoài nhiều hơn, đổi xe định kỳ. Khoản theo năm được chia 12.</small>${extraRows('freedom','vd. Du lịch nước ngoài mỗi năm')}${base>0?`<p class="goal-note">Mức Tự do = Độc lập ${perMonth(level('independence').cost)} + mơ ước ${perMonth(costs.extras.freedom)} = <b>${perMonth(level('freedom').cost)}</b>.</p>`:''}</div>`;
     const absolutePanel=`<div class="runway-field"><label>Khoản mơ ước lớn của mức Tuyệt đối <small class="goal-muted">(giá hôm nay)</small></label><small class="goal-muted">Thêm nữa trên mức Tự do: sống như mong muốn, vd. nhà nghỉ dưỡng, xe sang, du lịch hạng thương gia, làm từ thiện đều đặn. Khoản theo năm được chia 12.</small>${extraRows('absolute','vd. Nhà nghỉ dưỡng, xe sang')}${base>0?`<p class="goal-note">Mức Tuyệt đối = Tự do ${perMonth(level('freedom').cost)} + mơ ước lớn ${perMonth(costs.extras.absolute)} = <b>${perMonth(level('absolute').cost)}</b>.</p>`:''}</div>`;
@@ -2208,7 +2210,7 @@ document.addEventListener('DOMContentLoaded', () => {
       :`<div class="runway-field"><label>Tiền các mục tiêu khi nghỉ</label><small class="goal-muted">Mỗi mục tiêu: tiền của nó <b>dùng để sống</b> khi nghỉ (giữ số đang có + phần sẽ góp tới lúc nghỉ theo kế hoạch của mục tiêu), hay sẽ <b>chi cho mục tiêu</b> (mua nhà…: trừ số đang có). Bấm lại nút đang chọn để bỏ chọn.</small>
         <div class="runway-goal-list">${rows.map(row=>`<div class="runway-goal-row ${row.role||'unset'}"><div class="runway-goal-head"><span><b>${esc(row.name)}</b>${row.owner?` <small class="goal-muted">· ${esc(row.owner)}</small>`:''}${row.deadline?` <small class="goal-muted">· hạn ${monthText(row.deadline)}</small>`:''}</span><div class="goal-seg runway-role">${[['live','Dùng để sống'],['spend','Chi cho mục tiêu']].map(([role,label])=>`<button type="button" class="goal-seg-btn ${row.role===role?'active':''}" data-goal-role="${row.id}" data-role="${role}">${label}</button>`).join('')}</div></div><p class="runway-goal-effect">${goalEffect(row)}</p>${basisChoice(row)}</div>`).join('')}</div></div>`;
     // --- Chi phí phát sinh / thu nhập thụ động khi nghỉ ---
-    const amountRows=(list,kind,placeholder)=>`<div class="runway-rise-list">${list.map((item,index)=>`<div class="runway-rise-row"><input type="text" maxlength="80" data-runway-item="${kind}" data-runway-item-name="${index}" value="${esc(item.name||'')}" placeholder="${esc(placeholder)}"><input type="number" min="0" step="100000" data-runway-item="${kind}" data-runway-item-monthly="${index}" value="${Number(item.monthly)||''}" placeholder="đ/tháng"><button type="button" class="chart-btn" data-runway-action="${kind}-remove:${index}" title="Bỏ khoản này"><i data-lucide="x"></i></button></div>`).join('')}${list.length<10?`<button type="button" class="chart-btn" data-runway-action="${kind}-add"><i data-lucide="plus"></i> Thêm khoản</button>`:''}</div>`;
+    const amountRows=(list,kind,placeholder)=>`<div class="runway-rise-list">${list.map((item,index)=>`<div class="runway-rise-row"><input type="text" maxlength="80" data-runway-item="${kind}" data-runway-item-name="${index}" value="${esc(item.name||'')}" placeholder="${esc(placeholder)}"><input type="text" inputmode="numeric" autocomplete="off" data-runway-item="${kind}" data-runway-item-monthly="${index}" value="${moneyField(item.monthly)}" placeholder="đ/tháng"><button type="button" class="chart-btn" data-runway-action="${kind}-remove:${index}" title="Bỏ khoản này"><i data-lucide="x"></i></button></div>`).join('')}${list.length<10?`<button type="button" class="chart-btn" data-runway-action="${kind}-add"><i data-lucide="plus"></i> Thêm khoản</button>`:''}</div>`;
     const rises=retire.costRise||[],riseTotal=rises.reduce((total,item)=>total+(Number(item.monthly)||0),0);
     const incomes=retire.passiveIncome||[],incomeTotal=incomes.reduce((total,item)=>total+(Number(item.monthly)||0),0);
     const risePanel=`<div class="runway-field"><label>Chi phí phát sinh khi nghỉ làm <small class="goal-muted">(từ tháng nghỉ, giá hôm nay)</small></label><small class="goal-muted">Khoản mới phải tự trả khi không còn đi làm, vd. bảo hiểm sức khỏe công ty đang cấp.</small>${amountRows(rises,'rise','vd. Bảo hiểm sức khỏe tự mua')}${riseTotal>0?`<p class="goal-note">Từ ${retireText} chi phí tăng thêm <b>${moneyC(Math.round(riseTotal))}/tháng</b>.</p>`:''}</div>`;
@@ -2525,17 +2527,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     try{
       if(action==='save-plan'){
+        // iPhone/Safari: bấm nút Lưu không làm ô đang gõ mất con trỏ nên chưa có sự kiện change, bản nháp thiếu giá trị vừa gõ
+        // (khoản mơ ước có tên mà số tiền 0 → bị chặn lưu). Chốt ô đang gõ như khi rời ô rồi mới đọc bản nháp.
+        const active=document.activeElement;
+        if(active?.matches?.('input,select,textarea')&&active.closest('#healthRunwayFuture,#healthRunwayLevels'))active.dispatchEvent(new Event('change',{bubbles:true}));
         // Dòng có tên mà chưa có số tiền: báo và mở đúng khung, không âm thầm bỏ khi lưu (trước đây thu nhập thụ động mất như vậy).
         // Khoản mơ ước có tên mà chưa có số tiền: cũng báo và mở đúng khung của thẻ Các mức.
         const dreams=[['freedom','Khoản mơ ước mức Tự do'],['absolute','Khoản mơ ước mức Tuyệt đối']].flatMap(([key,label])=>(draft?.lifestyle?.[key]||[]).map((item,index)=>({key,label,index,item})).filter(row=>row.item.name&&!(Number(row.item.amount)>0)));
         if(dreams.length){
           const first=dreams[0];state.runwayLevelPanel=first.key;renderHealthRunway(state.health);$(`[data-fl-extra="${first.key}"][data-fl-extra-amount="${first.index}"]`)?.focus();
-          return toast(`Chưa nhập số tiền: ${dreams.map(row=>`${row.label} “${row.item.name}”`).join(', ')}. Nhập số tiền (chỉ gõ số) hoặc bỏ dòng đó rồi lưu lại.`,true);
+          return toast(`Chưa nhập số tiền: ${dreams.map(row=>`${row.label} “${row.item.name}”`).join(', ')}. Nhập số tiền (vd. 5.000.000 hoặc 5tr) hoặc bỏ dòng đó rồi lưu lại.`,true);
         }
         const unpaid=draft?.retire?.month?[['rise','costRise','Chi phí phát sinh'],['income','passiveIncome','Thu nhập thụ động']].flatMap(([kind,field,label])=>(draft.retire[field]||[]).map((item,index)=>({kind,label,index,item})).filter(row=>row.item.name&&!(Number(row.item.monthly)>0))):[];
         if(unpaid.length){
           const first=unpaid[0];state.runwayPanel=first.kind;renderHealthRunway(state.health);$(`[data-runway-item="${first.kind}"][data-runway-item-monthly="${first.index}"]`)?.focus();
-          return toast(`Chưa nhập số tiền mỗi tháng: ${unpaid.map(row=>`${row.label} “${row.item.name}”`).join(', ')}. Nhập số tiền (chỉ gõ số, vd. 8000000) hoặc bỏ dòng đó rồi lưu lại.`,true);
+          return toast(`Chưa nhập số tiền mỗi tháng: ${unpaid.map(row=>`${row.label} “${row.item.name}”`).join(', ')}. Nhập số tiền (vd. 8.000.000 hoặc 8tr) hoặc bỏ dòng đó rồi lưu lại.`,true);
         }
         const retire=draft?.retire?.month?{month:draft.retire.month,realRate:Number(draft.retire.realRate)||0,goalRoles:draft.retire.goalRoles||[],costRise:(draft.retire.costRise||[]).filter(item=>Number(item.monthly)>0),passiveIncome:(draft.retire.passiveIncome||[]).filter(item=>Number(item.monthly)>0),people:draft.retire.people||[]}:null;
         const children=(draft?.children||[]).filter(child=>child.name&&child.birth),costChanges=(draft?.costChanges||[]).filter(item=>item.category&&(item.at?.child!==undefined||item.at?.month));
@@ -2574,7 +2580,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     else if(target.dataset.runwayItem){
       const field=target.dataset.runwayItem==='income'?'passiveIncome':'costRise',list=retire()[field]=[...(draft.retire[field]||[])],index=Number(target.dataset.runwayItemName??target.dataset.runwayItemMonthly);if(!list[index])return false;
-      list[index]={...list[index],...(target.dataset.runwayItemName!==undefined?{name:target.value.trim()}:{monthly:Math.max(Math.round(Number(target.value)||0),0)})};
+      list[index]={...list[index],...(target.dataset.runwayItemName!==undefined?{name:target.value.trim()}:{monthly:GOALS.parseMoneyText(target.value)})};
     }
     else if(target.dataset.childField){
       const list=draft.children=[...(draft.children||[])],index=Number(target.dataset.child),old=list[index];if(!old)return false;
@@ -2701,7 +2707,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const target=event.target,key=target.dataset.flExtra,list=state.runwayDraft.lifestyle?.[key];if(!list)return;
       const index=Number(target.dataset.flExtraName??target.dataset.flExtraAmount??target.dataset.flExtraPer),item=list[index];if(!item)return;
       if(target.dataset.flExtraName!==undefined)item.name=target.value.trim().slice(0,80);
-      else if(target.dataset.flExtraAmount!==undefined)item.amount=Math.max(0,Math.round(Number(target.value)||0));
+      else if(target.dataset.flExtraAmount!==undefined)item.amount=GOALS.parseMoneyText(target.value);
       else item.per=target.value==='year'?'year':'month';
       state.runwayDraft.dirty=true;renderRunwaySoon();
     }
