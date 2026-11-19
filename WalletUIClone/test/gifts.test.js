@@ -34,6 +34,8 @@ const match=description=>gifts.matchCandidates([txn(description)],PEOPLE)[0];
 test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi gõ, phân biệt dấu, chi phí đi, không khớp',()=>{
   assert.deepEqual([match('Đám cưới Tiến').class,match('Đám cưới Tiến').parts[0].people],['ambiguous',[2,3]]);
   assert.deepEqual([match('Đám cưới Tiên').class,match('Đám cưới Tiên').personIds],['sure',[1]],'Tiên không lẫn với Tiến');
+  assert.deepEqual(gifts.matchCandidates([txn('Tân gia c Phương')],[{id:1,name:'Chị Phương',aliases:['Phương']},{id:2,name:'Phượng',aliases:[]}])[0].personIds,[1],'khác dấu không ghép');
+  assert.deepEqual(gifts.matchCandidates([txn('Tan gia sy')],[{id:3,name:'Sỹ',aliases:[]}])[0].personIds,[3],'gõ không dấu vẫn ghép');
   const couple=match('Đám cưới Phú và Phi');assert.equal(couple.class,'sure');assert.deepEqual(couple.personIds,[4]);assert.deepEqual(couple.parts.map(part=>part.name),['Phú','Phi']);
   assert.deepEqual(match('Đán cưới Đậu').personIds,[5],'lỗi gõ "Đán cưới"');
   assert.deepEqual(match('Đám cưới bạn Nhật').personIds,[6],'tên gọi khác của hộ');

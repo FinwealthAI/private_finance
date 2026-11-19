@@ -119,7 +119,11 @@ function nameScore(part,person,exact=''){
   let best=0;
   for(const candidate of [person.name,...(person.aliases||[])]){
     const name=plain(candidate);if(!name)continue;
-    if(exact&&lowerWords(candidate).join(' ')===exact)return 4;
+    const accented=lowerWords(candidate).join(' ');
+    if(exact&&accented===exact)return 4;
+    // Cả diễn giải lẫn tên trong sổ đều gõ có dấu mà dấu khác nhau ("Phượng" ≠ "Phương", "Hải" ≠ "Hai" có dấu) thì không phải cùng người.
+    // Diễn giải gõ không dấu ("tan gia sy") thì vẫn so bỏ dấu.
+    if(exact&&exact!==part&&accented!==name&&part===name)continue;
     if(part===name)best=Math.max(best,3);
     else if(part.startsWith(`${name} `)||name.startsWith(`${part} `))best=Math.max(best,2);
   }
