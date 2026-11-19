@@ -52,6 +52,14 @@ function openDatabase(file){
       id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, entry_date TEXT NOT NULL, amount REAL NOT NULL, note TEXT, created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS goal_entries_goal ON goal_entries(goal_id);
+    -- Lịch sử góp qua nút Góp tiền (ngoài khoản ghi tay): kind 'link' gắn tài khoản (cả số dư hoặc một phần), 'move' chuyển khoản thật vào tài khoản đã gắn,
+    -- 'fund' tách quỹ riêng từ ví (tạo tài khoản quỹ + chuyển khoản). Link của mục tiêu chỉ là mảng không có ngày, bảng này ghi lại ai/ngày nào/bao nhiêu.
+    -- tx_id: id giao dịch Firefly (chuyển khoản); account_*: tài khoản giữ tiền; from_*: ví nguồn (move/fund). amount: số đã dành/đã chuyển (link cả sổ = số dư lúc gắn).
+    CREATE TABLE IF NOT EXISTS goal_events(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id INTEGER NOT NULL, event_date TEXT NOT NULL, kind TEXT NOT NULL, mode TEXT, amount REAL NOT NULL DEFAULT 0,
+      profile_id TEXT, account_id TEXT, account_name TEXT, from_profile_id TEXT, from_account_id TEXT, from_name TEXT, tx_id TEXT, note TEXT, created_by TEXT, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS goal_events_goal ON goal_events(goal_id);
     -- Tiến độ chụp mỗi ngày có mở xem, để vẽ lịch sử và tính đà cho mục tiêu lấy số từ tài khoản.
     CREATE TABLE IF NOT EXISTS goal_snapshots(
       goal_id INTEGER NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, PRIMARY KEY(goal_id,day)
@@ -234,6 +242,10 @@ function openDatabase(file){
     exists:db.prepare('SELECT 1 FROM goals WHERE id=? AND scope_id=?'),
     deleteEntries:db.prepare('DELETE FROM goal_entries WHERE goal_id=?'),
     deleteSnapshots:db.prepare('DELETE FROM goal_snapshots WHERE goal_id=?'),
+    deleteEvents:db.prepare('DELETE FROM goal_events WHERE goal_id=?'),
+    events:db.prepare('SELECT v.* FROM goal_events v JOIN goals g ON g.id=v.goal_id WHERE g.scope_id=? ORDER BY v.event_date,v.id'),
+    addEvent:db.prepare('INSERT INTO goal_events(goal_id,event_date,kind,mode,amount,profile_id,account_id,account_name,from_profile_id,from_account_id,from_name,tx_id,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
+    allActive:db.prepare("SELECT * FROM goals WHERE status='active' ORDER BY id"),
     delete:db.prepare('DELETE FROM goals WHERE id=? AND scope_id=?'),
     entries:db.prepare('SELECT e.* FROM goal_entries e JOIN goals g ON g.id=e.goal_id WHERE g.scope_id=? ORDER BY e.entry_date,e.id'),
     addEntry:db.prepare('INSERT INTO goal_entries(goal_id,entry_date,amount,note,contributor,created_at) VALUES(?,?,?,?,?,?)'),
@@ -370,10 +382,14 @@ function openDatabase(file){
     },
     // Cách góp tự động hằng tháng của mục tiêu (JSON: hồ sơ, hóa đơn Firefly, tài khoản nguồn/đích, số tiền, ngày); null = góp tay.
     setGoalContribution(scopeId,id,contribution){return Number(goalSql.contribution.run(contribution?JSON.stringify(contribution):null,new Date().toISOString(),id,scopeId).changes)},
-    deleteGoal(scopeId,id){let removed=0;transaction(()=>{if(!goalSql.exists.get(id,scopeId))return;goalSql.deleteEntries.run(id);goalSql.deleteSnapshots.run(id);removed=Number(goalSql.delete.run(id,scopeId).changes)});return removed},
+    deleteGoal(scopeId,id){let removed=0;transaction(()=>{if(!goalSql.exists.get(id,scopeId))return;goalSql.deleteEntries.run(id);goalSql.deleteSnapshots.run(id);goalSql.deleteEvents.run(id);removed=Number(goalSql.delete.run(id,scopeId).changes)});return removed},
     goalEntries(scopeId){return goalSql.entries.all(scopeId).map(row=>({id:row.id,goalId:row.goal_id,date:row.entry_date,amount:Number(row.amount),note:row.note||'',contributor:row.contributor||''}))},
     addGoalEntry(goalId,{date,amount,note,contributor}){return Number(goalSql.addEntry.run(goalId,date,amount,note||'',contributor||null,new Date().toISOString()).lastInsertRowid)},
     deleteGoalEntry(goalId,entryId){return Number(goalSql.deleteEntry.run(goalId,entryId).changes)},
+    goalEvents(scopeId){return goalSql.events.all(scopeId).map(row=>({id:row.id,goalId:row.goal_id,date:row.event_date,kind:row.kind,mode:row.mode||null,amount:Number(row.amount),profileId:row.profile_id||'',accountId:row.account_id||'',accountName:row.account_name||'',fromProfileId:row.from_profile_id||'',fromAccountId:row.from_account_id||'',fromName:row.from_name||'',txId:row.tx_id||'',note:row.note||'',createdBy:row.created_by||''}))},
+    addGoalEvent(goalId,event){return Number(goalSql.addEvent.run(goalId,event.date,event.kind,event.mode||null,Math.round(Number(event.amount)||0),event.profileId||null,event.accountId?String(event.accountId):null,event.accountName||null,event.fromProfileId||null,event.fromAccountId?String(event.fromAccountId):null,event.fromName||null,event.txId?String(event.txId):null,event.note||null,event.createdBy||null,new Date().toISOString()).lastInsertRowid)},
+    // Mọi mục tiêu đang theo đuổi ở mọi hồ sơ/nhóm (chỉ đọc link để biết phần đang giữ chỗ trên từng tài khoản).
+    activeGoals(){return goalSql.allActive.all().map(goalRow)},
     goalSnapshots(scopeId){return goalSql.snapshots.all(scopeId).map(row=>({goalId:row.goal_id,day:row.day,amount:Number(row.amount)}))},
     recordGoalSnapshots(rows){transaction(()=>{for(const row of rows)goalSql.upsertSnapshot.run(row.goalId,row.day,row.amount)})},
     // ----- Sổ hiếu hỉ -----

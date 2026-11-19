@@ -96,7 +96,7 @@ function accountsDigest(list,kind){
   const live=list.filter(item=>item.active!==false||num(item.balance)!==0);
   const groups={};for(const item of live)if(item.includeNetWorth!==false){const key=item.group||item.typeLabel||item.type;groups[key]=(groups[key]||0)+num(item.balance)}
   const {rows,omitted}=topRows(live,70,(a,b)=>Math.abs(num(b.balance))-Math.abs(num(a.balance)));
-  return {kind,count:live.length,totalsByGroup:groups,accounts:rows.map(item=>({id:item.id,name:text(item.name,60),group:item.group||item.typeLabel,balance:num(item.balance),active:item.active!==false,countsInNetWorth:item.includeNetWorth!==false,...(item.interest?{interestPct:item.interest,interestPeriod:item.interestPeriod}:{}),...(item.savingMeta?{saving:scalars(item.savingMeta,['settledTo'])}:{}),...(item.subOf?{subOf:item.subOf}:{}),...(item.profileName?{profile:item.profileName}:{})})),omitted,
+  return {kind,count:live.length,totalsByGroup:groups,accounts:rows.map(item=>({id:item.id,name:text(item.name,60),group:item.group||item.typeLabel,balance:num(item.balance),active:item.active!==false,countsInNetWorth:item.includeNetWorth!==false,...(item.interest?{interestPct:item.interest,interestPeriod:item.interestPeriod}:{}),...(item.savingMeta?{saving:scalars(item.savingMeta,['settledTo'])}:{}),...(item.subOf?{subOf:item.subOf}:{}),...(item.funds?.length?{funds:item.funds.map(fund=>({id:fund.id,name:text(fund.name,60),balance:num(fund.balance)})),bankBalance:num(item.bankBalance)}:{}),...(item.fundOfName?{fundOf:text(item.fundOfName,60)}:{}),...(item.profileName?{profile:item.profileName}:{})})),omitted,
     note:'balance âm ở tài khoản tài sản = đang âm/thấu chi; ở tài khoản nợ = số dư nợ. Số tài khoản/thẻ được che, chỉ giữ 4 số cuối.'};
 }
 

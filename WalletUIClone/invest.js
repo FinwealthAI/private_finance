@@ -23,8 +23,11 @@ function suggestedKind(name,config){
   const key=norm(name),entry=Object.entries(config.investmentSuggestions||{}).find(([accountName])=>norm(accountName)===key);
   return entry?entry[1]:null;
 }
+// Quỹ tách từ ví cho một mục tiêu (dấu tiểu khoản có "fund":true, xem subaccount.js) luôn là quỹ có mục đích riêng.
+const FUND_PATTERN=/\[FINWEALTH_SUBACCOUNT\]\{[^\n]*"fund":true/;
 function accountGroup(name,role,notes,config){
   const meta=parseInvestMeta(notes);if(meta)return meta.kind;
+  if(FUND_PATTERN.test(String(notes||'')))return 'earmarked';
   const suggested=suggestedKind(name,config);if(suggested==='securities'||suggested==='gold')return suggested;
   const key=norm(name);
   for(const [group,names] of Object.entries(config.accountGroups||{}))if(names.some(item=>norm(item)===key))return group;

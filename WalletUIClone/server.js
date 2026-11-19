@@ -154,7 +154,7 @@ async function cached(key,ttl,loader,staleWindow=STALE_WINDOW){
   if(current&&staleWindow>0&&now-current.expires<staleWindow){refresh().catch(error=>console.error(`Làm mới ngầm thất bại (${scopedKey}): ${error.message}`));return current.data}
   return refresh();
 }
-const account = item => {const attributes=item.attributes,match=String(attributes.notes||'').match(/\[FINWEALTH_SAVING\](\{.*\})/s);let savingMeta=null;try{if(match)savingMeta=JSON.parse(match[1])}catch{}return {id:item.id,name:attributes.name,balance:Number(attributes.current_balance||0),active:attributes.active!==false,includeNetWorth:attributes.include_net_worth!==false,type:attributes.type,typeLabel:attributes.account_role||attributes.type,liabilityDirection:attributes.liability_direction,interest:attributes.interest,interestPeriod:attributes.interest_period,savingMeta,openingDate:String(attributes.opening_balance_date||'').slice(0,10)||null,notes:attributes.notes||'',sponsor:attributes.type==='asset'?topup.sponsorOf(attributes.name,healthConfig):null,invest:invest.parseInvestMeta(attributes.notes),card:attributes.account_role==='ccAsset'?cardLib.parseCardMeta(attributes.notes):null,subOf:subaccount.parse(attributes.notes)?.parent||null,group:attributes.type==='asset'?invest.accountGroup(attributes.name,attributes.account_role,attributes.notes,healthConfig):'liability'}};
+const account = item => {const attributes=item.attributes,match=String(attributes.notes||'').match(/\[FINWEALTH_SAVING\](\{.*\})/s);let savingMeta=null;try{if(match)savingMeta=JSON.parse(match[1])}catch{}return {id:item.id,name:attributes.name,balance:Number(attributes.current_balance||0),active:attributes.active!==false,includeNetWorth:attributes.include_net_worth!==false,type:attributes.type,typeLabel:attributes.account_role||attributes.type,liabilityDirection:attributes.liability_direction,interest:attributes.interest,interestPeriod:attributes.interest_period,savingMeta,openingDate:String(attributes.opening_balance_date||'').slice(0,10)||null,notes:attributes.notes||'',sponsor:attributes.type==='asset'?topup.sponsorOf(attributes.name,healthConfig):null,invest:invest.parseInvestMeta(attributes.notes),card:attributes.account_role==='ccAsset'?cardLib.parseCardMeta(attributes.notes):null,subOf:subaccount.parse(attributes.notes)?.parent||null,fund:subaccount.isFund(attributes.notes),group:attributes.type==='asset'?invest.accountGroup(attributes.name,attributes.account_role,attributes.notes,healthConfig):'liability'}};
 function cookieValue(req,name){const match=String(req.headers.cookie||'').split(';').map(item=>item.trim()).find(item=>item.startsWith(`${name}=`));return match?decodeURIComponent(match.slice(name.length+1)):null}
 // Phiên đăng nhập không phải chủ (owner) Firefly chỉ thấy các hồ sơ của chính user Firefly đó; chủ thấy tất cả.
 function visibleProfiles(session){return session&&session.profileIds?profiles.filter(item=>session.profileIds.has(item.id)):profiles}
@@ -237,7 +237,8 @@ function inRange(item,start,end){const date=String(item.date||'').slice(0,10);re
 async function getAccounts(requested){
   if(groupMembers())return subaccount.fold((await eachMember(async member=>(await getAccounts(requested)).map(item=>({...item,profileId:member.id,profileName:member.name,profileLabel:contributorOf(member)})))).flat());
   const type=requested==='liabilities'?'liabilities':'asset';
-  const data=await cached(`accounts:${type}`,30_000,async()=>(await allPages(`/accounts?type=${type}`)).map(account));
+  // Quỹ tách từ ví cho mục tiêu (cùng hồ sơ): ví cha mang danh sách quỹ con và số dư ngân hàng gộp, để đối chiếu sao kê (subaccount.attachFunds).
+  const data=await cached(`accounts:${type}`,30_000,async()=>subaccount.attachFunds((await allPages(`/accounts?type=${type}`)).map(account)));
   return requested==='savings'?data.filter(item=>item.typeLabel==='savingAsset'):data;
 }
 // Loại thu/chi của hạng mục buộc Firefly cộng dồn toàn bộ lịch sử (~5s), nên giữ lâu và làm mới ngầm.
@@ -981,13 +982,15 @@ async function contributionStatus(session,goal,links){
 }
 // Tiền thực tế vào các tài khoản gắn (toàn bộ số dư) của mục tiêu tiết kiệm/cho vay trong 3 tháng gần nhất (goals.monthlyInflows), để mục tiêu góp đều mà người dùng
 // tự chuyển (Góp vốn, chuyển khoản tay) thấy tháng nào đã góp. Mỗi tài khoản đọc trong hồ sơ sở hữu nó; hồ sơ phiên không được xem thì bỏ qua. Lỗi đọc thì null (mục này là phụ).
-async function goalInflows(session,goal,links,today,months=3){
+async function goalInflows(session,goal,links,today,months=3,events=[]){
   if(!goalsLib.isSaving(goal.kind)||!['active','paused'].includes(goal.status))return null;
-  const counted=links.filter(link=>link.mode==='all'&&!link.missing);if(!counted.length)return null;
+  // Khoản chuyển vào tài khoản gắn MỘT PHẦN qua nút Góp tiền (đã cộng vào phần chia): tính là tiền góp của tháng đó. Gắn thêm một sổ có sẵn thì không (không phải tiền mới).
+  const amountKeys=new Set(links.filter(link=>link.mode==='amount').map(link=>link.key)),extra=events.filter(event=>event.kind==='move'&&amountKeys.has(goalsLib.linkKey({profileId:event.profileId,accountId:event.accountId})));
+  const counted=links.filter(link=>link.mode==='all'&&!link.missing);if(!counted.length)return extra.length?goalsLib.monthlyInflows({links:[],transactionsByAccount:new Map(),today,months,extra}):null;
   const start=`${goalsLib.addMonths(`${today.slice(0,7)}-01`,-(months-1))}`;
   try{
     const entries=await Promise.all(counted.map(async link=>{const scope=goalScope(session,link.profileId);return [link.key,scope?await scope.run(()=>getTransactions(start,today,link.accountId)):[]]}));
-    return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today,months});
+    return goalsLib.monthlyInflows({links:counted,transactionsByAccount:new Map(entries),today,months,extra});
   }catch(error){console.error(`Không đọc được tiền vào tài khoản gắn của mục tiêu #${goal.id}: ${error.message}`);return null}
 }
 // ----- Chia sẻ mục tiêu -----
@@ -1072,6 +1075,12 @@ async function updateGoal({session,scopeId,existing,input,today,sharedEditor=fal
 }
 // Ghi lên mục tiêu được chia sẻ (đi trước mọi kiểm tra ghi theo hồ sơ đang xem): chỉ sửa; góp tay, tự động, xóa, chia sẻ là của người tạo.
 async function sharedGoalWrite(req,res,session,goal,partText){
+  // Góp tiền: người được chia sẻ chỉ GẮN tài khoản của chính họ (không chuyển tiền, không tách quỹ, không ghi tay).
+  if(partText==='/contribute'){
+    const scope=scopeById(goal.scopeId);if(!scope)throw notFound('Không tìm thấy mục tiêu.');
+    if(req.method==='GET')return json(res,200,{data:await scope.run(()=>goalContributeOptions(session,goal.id,{sharedEditor:true}))});
+    if(req.method==='POST'){const input=await readJsonBody(req);return json(res,200,{data:await scope.run(()=>goalContribute(session,goal.id,input,{sharedEditor:true}))})}
+  }
   if(req.method==='PUT'&&!partText){
     const scope=scopeById(goal.scopeId);if(!scope)throw notFound('Không tìm thấy mục tiêu.');
     const input=await readJsonBody(req,200_000);
@@ -1079,6 +1088,104 @@ async function sharedGoalWrite(req,res,session,goal,partText){
     return json(res,200,{data:{id:goal.id}});
   }
   throw Object.assign(new Error(partText==='/entries'||partText==='/contribution'?'Mục tiêu được chia sẻ: bạn góp bằng cách gắn tài khoản của bạn (Sửa › Tài khoản gắn với mục tiêu).':'Chỉ người tạo mục tiêu mới làm được việc này.'),{status:403});
+}
+// ===== Góp tiền (một form, câu hỏi chính "Tiền nằm ở đâu?") — xem goals.contributeSources =====
+// Chạy trong ngữ cảnh phạm vi chứa mục tiêu. way 'link': gắn tài khoản (không tạo giao dịch); 'move': chuyển khoản thật từ ví vào tài khoản đã gắn
+// (khác hồ sơ thì đi đúng cơ chế hai chân đang có: Chuyển nội bộ quỹ đen ↔ chủ quỹ, Góp vốn cá nhân → gia đình); target 'new-fund': tách quỹ riêng từ ví.
+// Ghi tay vẫn là POST /goals/:id/entries.
+const GOAL_FUND_TAG='finwealth-goal';
+// Đường chuyển tiền giữa hai hồ sơ cho nút Góp tiền: cùng hồ sơ, quỹ đen ↔ chủ quỹ, hoặc góp vốn vào hồ sơ chung. null = chưa có cơ chế (không chuyển chéo user Firefly).
+function goalMoveRoute(session,fromId,toId){
+  if(fromId===toId)return {route:'same'};
+  const from=profiles.find(item=>item.id===fromId),to=profiles.find(item=>item.id===toId);
+  if(!from||!to)return {route:null,reason:'Không tìm thấy hồ sơ.'};
+  if(fundPartners(from,session).some(item=>item.id===to.id))return {route:'fund',label:'Chuyển nội bộ'};
+  if(!from.common&&!from.fund&&to.common&&visibleProfiles(session).some(item=>item.id===to.id))return {route:'capital',label:'Góp vốn'};
+  return {route:null,reason:`Chưa chuyển thẳng được từ ${from.name} sang ${to.name}`};
+}
+async function goalContributeContext(session,goalId,sharedEditor){
+  const scopeId=profileKey(),goal=store.goal(scopeId,goalId);if(!goal)throw notFound('Không tìm thấy mục tiêu.');
+  if(!goalsLib.isSaving(goal.kind))throw badRequest('Chỉ mục tiêu tiết kiệm và cho vay mới góp tiền.');
+  if(['done','archived'].includes(goal.status))throw badRequest('Mở lại mục tiêu trước khi góp thêm.');
+  let accounts=await goalAccounts();
+  const covered=scopeProfileIds(),mine=sharedEditor?visibleProfiles(session).map(profile=>profile.id):null;
+  const foreign=[...new Set([...(mine||[]),...goal.links.map(link=>link.profileId)].filter(id=>!covered.has(id)))];
+  if(foreign.length){const extra=await foreignLinkAccounts(foreign);accounts=new Map([...accounts,...extra])}
+  const overview=await goalsOverview();
+  const allocations=goalsLib.allocationsByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),goal.id);
+  const list=[...accounts.entries()].map(([key,item])=>({...item,key,accountId:item.id}));
+  const sources=goalsLib.contributeSources({goal,accounts:list,allocations,editorProfileIds:mine});
+  const resolved=goalsLib.resolveLinks(goal.links,accounts,goal.kind);
+  return {scopeId,goal,accounts,sources,resolved};
+}
+async function goalContributeOptions(session,goalId,{sharedEditor=false}={}){
+  const {goal,sources,resolved,accounts}=await goalContributeContext(session,goalId,sharedEditor);
+  const entries=store.goalEntries(profileKey()).filter(entry=>entry.goalId===goal.id),manual=entries.reduce((total,entry)=>total+entry.amount,0);
+  const view=goalsLib.evaluate(goal,{inflationSteps:inflationSteps(),priceIndices:priceIndices(),entries,linked:resolved.total},todayLocal());
+  const receivers=goalsLib.contributeReceivers(resolved.rows);
+  // Ví (way 'move'): các tài khoản nhận được tiền, mỗi cái kèm đường chuyển; tách quỹ riêng luôn cùng hồ sơ với ví.
+  const out=sources.map(row=>row.way!=='move'||sharedEditor?row:{...row,targets:receivers.filter(target=>target.key!==row.key).map(target=>({key:target.key,name:target.name,profileLabel:target.profileLabel,group:target.group,mode:target.mode,amount:target.amount,...goalMoveRoute(session,row.profileId,target.profileId)}))});
+  return {goal:{id:goal.id,name:goal.name,kind:goal.kind,links:goal.links},current:view.current,target:view.presentTarget,goalAmount:view.goalAmount,split:view.split,manual,
+    accounts:[...accounts.entries()].map(([key,item])=>({key,balance:item.balance,group:item.group})),
+    sources:out,sharedEditor,canMove:!sharedEditor,members:sharedEditor?[]:goalContributors().map(member=>({id:member.id,label:contributorOf(member)})),today:todayLocal()};
+}
+async function goalContribute(session,goalId,input,{sharedEditor=false}={}){
+  const way=String(input.way||'');
+  if(!['link','move'].includes(way))throw badRequest('Cách góp không hợp lệ.');
+  if(sharedEditor&&way!=='link')throw Object.assign(new Error('Mục tiêu được chia sẻ: bạn góp bằng cách gắn tài khoản của bạn.'),{status:403});
+  const {scopeId,goal,sources,resolved}=await goalContributeContext(session,goalId,sharedEditor);
+  const source=sources.find(row=>row.key===String(input.source||''));
+  if(!source)throw badRequest('Tài khoản giữ tiền không hợp lệ hoặc không thuộc phạm vi mục tiêu.');
+  const today=todayLocal(),who=session?.email||'',save=links=>store.saveGoal(scopeId,goal.id,{...goal,links});
+  const done=result=>{dropDataCacheEverywhere('upcoming:');return result};
+  if(way==='link'){
+    if(source.way!=='link')throw badRequest(`“${source.name}” là ví / tài khoản dùng hằng ngày: chuyển tiền vào tài khoản của mục tiêu hoặc tách quỹ riêng.`);
+    const mode=input.mode==='amount'?'amount':'all',links=goalsLib.planLink({links:goal.links,source,mode,amount:input.amount});
+    save(links);
+    const amount=mode==='all'?source.held:Math.round(Number(input.amount));
+    store.addGoalEvent(goal.id,{date:today,kind:'link',mode,amount,profileId:source.profileId,accountId:source.accountId,accountName:source.name,note:String(input.note||'').slice(0,200),createdBy:who});
+    return done({way,mode,amount,account:source.name});
+  }
+  // Chuyển tiền thật từ ví.
+  if(source.way!=='move')throw badRequest(`“${source.name}” không phải ví / tài khoản dùng hằng ngày.`);
+  const amount=Math.round(Number(input.amount));if(!Number.isFinite(amount)||amount<=0||amount>1e13)throw badRequest('Nhập số tiền chuyển (lớn hơn 0).');
+  const date=validDate(input.date)?input.date:today;if(date>today)throw badRequest('Ngày chuyển không được ở tương lai.');
+  const note=String(input.note||'').trim().slice(0,200),scope=goalScope(session,source.profileId);
+  if(!scope)throw Object.assign(new Error('Bạn không ghi được vào hồ sơ của ví này.'),{status:403});
+  const transferIn=(destinationId,description)=>scope.run(async()=>{
+    const result=await firefly('/transactions',{method:'POST',body:JSON.stringify({apply_rules:false,fire_webhooks:true,error_if_duplicate_hash:false,transactions:[{type:'transfer',date,amount:String(amount),description:description.slice(0,255),source_id:source.accountId,destination_id:String(destinationId),tags:[`${SOURCE_TAG_PREFIX}manual`,GOAL_FUND_TAG],notes:`Góp vào mục tiêu “${goal.name}” (#${goal.id}) bằng nút Góp tiền.${note?`\n${note}`:''}`}]})});
+    clearProfileCaches();return String(result.data?.id||'');
+  });
+  if(String(input.target||'')==='new-fund'){
+    // Tách quỹ riêng: tài khoản mới cùng hồ sơ với ví, dấu quỹ con của ví (đối chiếu sao kê cộng gộp), chuyển tiền vào, gắn cả số dư với mục tiêu.
+    const name=String(input.fundName||'').replace(/\s+/g,' ').trim().slice(0,120)||`${source.name} · ${goal.name}`.slice(0,120);
+    if(goal.links.length>=20)throw badRequest('Gắn tối đa 20 tài khoản cho một mục tiêu.');
+    const created=await scope.run(async()=>{const result=await firefly('/accounts',{method:'POST',body:JSON.stringify({name,type:'asset',account_role:'defaultAsset',currency_code:'VND',active:true,include_net_worth:true,notes:subaccount.withParent(`Quỹ riêng cho mục tiêu “${goal.name}”, tách từ ${source.name}.`,source.accountId,{fund:true,goal:goal.id})})});clearProfileCaches();return String(result.data?.id||'')});
+    if(!created)throw new Error('Firefly không trả id tài khoản quỹ mới.');
+    let txId;
+    try{txId=await transferIn(created,`Tách quỹ ${name}`)}
+    catch(error){await scope.run(()=>firefly(`/accounts/${created}`,{method:'DELETE'})).catch(()=>{});scope.run(()=>clearProfileCaches());throw error}
+    save([...goal.links,{profileId:source.profileId,accountId:created,mode:'all',amount:0}]);
+    store.addGoalEvent(goal.id,{date,kind:'fund',mode:'all',amount,profileId:source.profileId,accountId:created,accountName:name,fromProfileId:source.profileId,fromAccountId:source.accountId,fromName:source.name,txId,note,createdBy:who});
+    return done({way,target:'new-fund',amount,fund:{id:created,name},txId});
+  }
+  const target=goalsLib.contributeReceivers(resolved.rows).find(row=>row.key===String(input.target||''));
+  if(!target||target.key===source.key)throw badRequest('Chọn tài khoản nhận (một tài khoản đã gắn với mục tiêu, nhận được tiền).');
+  const route=goalMoveRoute(session,source.profileId,target.profileId),description=`Góp mục tiêu: ${goal.name}`;
+  let txId;
+  if(route.route==='same')txId=await transferIn(target.accountId,description);
+  else if(route.route==='fund')txId=String((await scope.run(()=>postFundTransfer(session,{fromAccountId:source.accountId,toProfileId:target.profileId,toAccountId:target.accountId,amount,date,description}))).from.id);
+  else if(route.route==='capital')txId=String((await scope.run(()=>postCapital(session,{fromAccountId:source.accountId,toProfileId:target.profileId,toAccountId:target.accountId,amount,date,description}))).from.id);
+  else throw badRequest(`${route.reason}. Chọn tài khoản nhận cùng hồ sơ với ví, hoặc tách quỹ riêng.`);
+  if(target.mode==='amount')save(goalsLib.linksAfterMove(goal.links,target.key,amount,target.held));
+  store.addGoalEvent(goal.id,{date,kind:'move',mode:target.mode,amount,profileId:target.profileId,accountId:target.accountId,accountName:target.name,fromProfileId:source.profileId,fromAccountId:source.accountId,fromName:source.name,txId,note,createdBy:who});
+  return done({way,amount,target:target.name,route:route.route,txId});
+}
+// Phần đang giữ chỗ (link một phần) cho các mục tiêu trên tài khoản của hồ sơ `profileId`, ở mọi phạm vi. Tên mục tiêu chỉ hiện khi phiên thấy được mục tiêu đó.
+function goalReservations(session,profileId){
+  const canSee=goal=>Boolean(goalAccess(session,goal))||visibleGroups(session).some(group=>group.id===goal.scopeId)||visibleProfiles(session).some(profile=>profile.id===goal.scopeId);
+  const items=store.activeGoals().map(goal=>({goal:{...goal,name:canSee(goal)?goal.name:'một mục tiêu khác'},links:goal.links.filter(link=>link.profileId===profileId)}));
+  return [...goalsLib.reservedByAccount(items).values()].map(entry=>({accountId:entry.accountId,amount:entry.amount,goals:entry.goals.map(item=>({name:item.name,amount:item.amount}))}));
 }
 // Phạm vi (hồ sơ hoặc nhóm) mà phiên được thấy, để thao tác một mục tiêu nằm ngoài hồ sơ đang xem (popup nhắc hạn): run() chạy việc trong ngữ cảnh phạm vi đó và giữ nguyên phiên.
 function goalScope(session,id){
@@ -1109,8 +1216,9 @@ async function goalsDue(session,days){
 const goalsCanEdit=session=>groupMembers()?Boolean(session?.owner):!(!session?.owner&&sharedProfiles(session).some(item=>item.id===profileKey()));
 // Đọc mục tiêu của hồ sơ/nhóm đang xem và đánh giá từng mục tiêu. Mỗi lần xem ghi một ảnh chụp tiến độ trong ngày (để vẽ lịch sử và tính đà).
 async function goalsOverviewOwn(){
-  const scopeId=profileKey(),today=todayLocal(),goals=store.goals(scopeId),entries=new Map(),snapshots=new Map();
+  const scopeId=profileKey(),today=todayLocal(),goals=store.goals(scopeId),entries=new Map(),snapshots=new Map(),events=new Map();
   for(const entry of store.goalEntries(scopeId)){if(!entries.has(entry.goalId))entries.set(entry.goalId,[]);entries.get(entry.goalId).push(entry)}
+  for(const event of store.goalEvents(scopeId)){if(!events.has(event.goalId))events.set(event.goalId,[]);events.get(event.goalId).push(event)}
   for(const row of store.goalSnapshots(scopeId)){if(!snapshots.has(row.goalId))snapshots.set(row.goalId,[]);snapshots.get(row.goalId).push({day:row.day,amount:row.amount})}
   const live=goals.filter(goal=>goal.status!=='archived');
   let accounts=live.some(goal=>goal.kind!=='networth'&&goal.links.length)?await goalAccounts():new Map();
@@ -1128,7 +1236,7 @@ async function goalsOverviewOwn(){
     // Số tháng sống được theo nhóm tài sản của mục tiêu (tier1/2/3 của trang Sức khỏe); không tính được (chưa có chi phí sinh hoạt, hoặc lỗi đọc) thì giữ số chụp gần nhất.
     const months=goal.kind==='runway'?health?.runway?.now?.[`${goal.tier||'tier1'}Months`]:null,runwayMonths=Number.isFinite(months)?Math.round(months*100)/100:fallback;
     const view=goalsLib.evaluate(goal,{inflationSteps:steps,priceIndices:indices,entries:own,linked:goalsLib.isSaving(goal.kind)?resolved.total:0,debt:goal.kind==='debt'?resolved.total:0,netWorth:Number.isFinite(netWorth)?Math.round(netWorth):fallback,runwayMonths,livingCost:health?.runway?.livingCost,snapshots:shots},today);
-    return {goal,view,living:goal.kind==='runway'?livingInfo:null,links:resolved.rows,entries:own,advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
+    return {goal,view,living:goal.kind==='runway'?livingInfo:null,links:resolved.rows,entries:own,events:events.get(goal.id)||[],advice:goalsLib.savingsAdvice({goal,view,links:resolved.rows,today}),contributions:!goalsLib.isSaving(goal.kind)?null:members?goalContributions(resolved.rows,own,composition,members):linkOwnersBreakdown(resolved.rows,own)};
   });
   // Không ghi ảnh chụp khi nguồn số liệu của mục tiêu lỗi lần này (giá vàng/ngoại tệ, trang Sức khỏe): số tạm thay thế (giá sổ sách, số chụp cũ) sẽ nằm lại trong lịch sử và làm sai đà, ngày dự kiến đạt, tình trạng.
   const unreliable=row=>(['networth','runway'].includes(row.goal.kind)&&!health)||(accounts.marketFailed&&row.links.some(link=>!link.missing&&['gold','forex'].includes(link.group)));
@@ -1182,7 +1290,7 @@ function goalPayload(row,detail=false){
   // Danh sách chỉ cần vài con số của bảng bóc tách; trang chi tiết nhận cả bảng (goal.breakdown) và lịch chi đã tính (view.breakdown).
   const bd=rest.breakdown,light=bd?{...rest,breakdown:{totals:bd.totals,required:bd.required,firstMonth:bd.firstMonth,lastMonth:bd.lastMonth,stageCount:bd.stages.length,future:bd.future,idle:bd.idle,plan:bd.plan}}:rest;
   return {access,living:row.living||null,sharedWith:access==='owner'?(goal.sharedWith||[]).map(email=>({email,label:shareLabelOf(email)})):[],id:goal.id,kind:goal.kind,name:goal.name,target:goal.target,startValue:goal.startValue,startDate:goal.startDate,targetDate:goal.targetDate,monthlyPlan:goal.monthlyPlan,contribution:goal.contribution?.mode==='auto'?goal.contribution:null,annualRate:goal.annualRate,inflation:goal.inflation,priceDate:goal.priceDate,tier:goal.tier,priority:goal.priority,icon:goal.icon,color:goal.color,note:goal.note,status:goal.status,completedAt:goal.completedAt,links:row.links,owner:row.owner||null,advice:row.advice||{notes:[],suggestion:null},contributions:row.contributions||null,
-    hasBreakdown:Boolean(goal.breakdown),view:detail?view:light,...(detail?{entries:[...row.entries].reverse(),breakdown:goal.breakdown||null}:{})};
+    hasBreakdown:Boolean(goal.breakdown),view:detail?view:light,...(detail?{entries:[...row.entries].reverse(),events:[...(row.events||[])].reverse().map(({createdBy,...event})=>event),breakdown:goal.breakdown||null}:{})};
 }
 // Khả năng tiết kiệm trung bình, chi phí sinh hoạt tháng và tài sản ròng từ trang Sức khỏe (gọi riêng vì trang này có thể tải chậm khi đệm nguội).
 async function goalsCapacity(){
@@ -1639,7 +1747,7 @@ async function fundBalancePlan(session){
   if(!owner)return {enabled:false,items:[]};
   const [mine,theirs]=await Promise.all([getAccounts('asset'),inProfile(owner.id,()=>getAccounts('asset'))]);
   const byId=new Map(theirs.map(item=>[String(item.id),item])),cardIds=new Set(theirs.filter(item=>item.group==='card').map(item=>String(item.id))),items=[];
-  for(const sub of mine.filter(item=>item.subOf&&item.active)){
+  for(const sub of mine.filter(item=>item.subOf&&!item.fund&&item.active)){
     const parent=byId.get(String(sub.subOf));if(!parent||!parent.active)continue;
     const average=await inProfile(owner.id,()=>monthlyOutflow(parent.id,cardIds));
     items.push({subId:sub.id,subName:sub.name,subBalance:sub.balance,parentId:parent.id,parentName:parent.name,parentBalance:parent.balance,direction:balanceDirection(parent.balance,sub.balance),suggestedSubTarget:0,monthlyOutflow:Math.round(average),suggestedTarget:Math.max(BALANCE_BUFFER_STEP,Math.ceil(average*BALANCE_BUFFER_SHARE/BALANCE_BUFFER_STEP)*BALANCE_BUFFER_STEP)});
@@ -1860,7 +1968,7 @@ async function handleApi(req, res, url) {
   // Mục tiêu của hồ sơ/nhóm khác (?scope=<id>: popup nhắc hạn hiện ở mọi hồ sơ): chạy lại cả yêu cầu trong ngữ cảnh phạm vi đích TRƯỚC mọi kiểm tra quyền ghi bên dưới,
   // để các kiểm tra đó xét phạm vi đích chứ không phải hồ sơ đang xem (vd. đang xem hồ sơ chỉ-xem của thành viên khác mà bấm Hoàn thành mục tiêu của chính mình).
   // Ghi lên mục tiêu người khác chia sẻ với mình (nằm ở phạm vi người tạo): đi đường riêng với quyền hẹp hơn, không phụ thuộc hồ sơ đang xem.
-  const sharedGoalMatch=req.method!=='GET'?url.pathname.match(/^\/api\/goals\/(\d+)(\/entries|\/contribution|\/share)?(?:\/\d+)?$/):null,sharedGoal=sharedGoalMatch?store.goalById(Number(sharedGoalMatch[1])):null;
+  const sharedGoalMatch=req.method!=='GET'||/^\/api\/goals\/\d+\/contribute$/.test(url.pathname)?url.pathname.match(/^\/api\/goals\/(\d+)(\/entries|\/contribution|\/contribute|\/share)?(?:\/\d+)?$/):null,sharedGoal=sharedGoalMatch?store.goalById(Number(sharedGoalMatch[1])):null;
   if(sharedGoal&&goalAccess(session,sharedGoal)==='shared')return sharedGoalWrite(req,res,session,sharedGoal,sharedGoalMatch[2]||'');
   const goalScopeId=/^\/api\/goals(\/|$)/.test(url.pathname)?url.searchParams.get('scope'):null;
   if(goalScopeId&&goalScopeId!==profileKey()){
@@ -1878,7 +1986,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+(\/merge)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/contribute|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+(\/merge)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   // Luật chọn hạng mục dùng chung (gợi ý khi nhập, cố vấn/MCP biết chọn đúng hạng mục) và gợi ý cho một diễn giải.
   if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),aliases:categoryTaxonomy.aliases||{}}})}
@@ -2064,11 +2172,13 @@ async function handleApi(req, res, url) {
     return json(res,200,{data:{steps,indices:withUsage(indices)}});
   }
   // Mục tiêu tài chính: mỗi hồ sơ/nhóm có danh sách riêng. Ở hồ sơ tổng hợp chỉ chủ được ghi (giống ngân sách chung), thành viên chỉ xem.
-  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates|import)|\/(\d+)(\/entries|\/contribution|\/share)?(?:\/(\d+))?)?$/);
+  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates|import|reservations)|\/(\d+)(\/entries|\/contribution|\/contribute|\/share)?(?:\/(\d+))?)?$/);
   if(goalRoute){
     // (?scope=<id> đã được chuyển sang phạm vi đích ở đầu handleApi.)
-    const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',sharePart=partText==='/share',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
+    const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',contributePart=partText==='/contribute',sharePart=partText==='/share',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
     if(req.method==='GET'&&special==='share-candidates'){if(!canEdit)throw Object.assign(new Error('Hồ sơ này chỉ để xem.'),{status:403});return json(res,200,{data:await shareCandidates(session)})}
+    // Phần đang giữ chỗ cho mục tiêu trên các tài khoản của hồ sơ đang ghi (cảnh báo ở form giao dịch). Chỉ đọc SQLite.
+    if(req.method==='GET'&&special==='reservations')return json(res,200,{data:goalReservations(session,scopeId)});
     if(req.method!=='GET'&&!canEdit)throw Object.assign(new Error(groupMembers()?OWNER_ONLY:'Hồ sơ này chỉ để xem.'),{status:403});
     if(entryIdText&&!entriesPart)throw notFound('Không tìm thấy.');
     if(contributionPart&&req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
@@ -2080,6 +2190,11 @@ async function handleApi(req, res, url) {
       }
       return goal;
     };
+    if(contributePart){
+      if(req.method==='GET'){if(!canEdit)throw Object.assign(new Error(groupMembers()?OWNER_ONLY:'Hồ sơ này chỉ để xem.'),{status:403});findGoal();return json(res,200,{data:await goalContributeOptions(session,goalId)})}
+      if(req.method!=='POST')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
+      findGoal();return json(res,200,{data:await goalContribute(session,goalId,await readJsonBody(req))});
+    }
     if(sharePart){
       if(req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
       const goal=findGoal(),allowed=new Set((await shareCandidates(session)).map(item=>item.email)),raw=(await readJsonBody(req)).emails;
@@ -2132,7 +2247,7 @@ async function handleApi(req, res, url) {
     }
     if(req.method==='GET'&&goalId&&!entriesPart){
       const row=await goalRowById(goalId);if(!row)throw notFound('Không tìm thấy mục tiêu.');
-      const [contribution,inflows]=await Promise.all([row.owner?null:contributionStatus(session,row.goal,row.links),goalInflows(session,row.goal,row.links,today)]);
+      const [contribution,inflows]=await Promise.all([row.owner?null:contributionStatus(session,row.goal,row.links),goalInflows(session,row.goal,row.links,today,3,row.events||[])]);
       return json(res,200,{data:{...goalPayload(row,true),contribution:contribution||(row.goal.contribution?.mode==='auto'?{...row.goal.contribution,problems:[]}:null),inflows,canEdit,today,meta:goalMeta()}});
     }
     if(req.method==='POST'&&!goalId){
@@ -2211,7 +2326,8 @@ async function handleApi(req, res, url) {
     if(attributes.currency_code)payload.currency_code=attributes.currency_code;
     if(typeof input.includeNetWorth==='boolean')payload.include_net_worth=input.includeNetWorth;else if(typeof attributes.include_net_worth==='boolean')payload.include_net_worth=attributes.include_net_worth;
     if(input.saving===true){const interest=Number(input.interest),termMonths=Number(input.termMonths);if(!Number.isFinite(interest)||interest<0||![1,3,6,9,12,24].includes(termMonths)||!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(input.maturityDate||'')||!String(input.bank||'').trim())throw Object.assign(new Error('Thông tin sổ tiết kiệm không hợp lệ.'),{status:400});payload.interest=String(interest);payload.interest_period='yearly';payload.notes=`[FINWEALTH_SAVING]${JSON.stringify({bank:String(input.bank),termMonths,startDate:input.startDate,maturityDate:input.maturityDate})}`;}
-    if('parentId' in input){
+    // Quỹ tách cho mục tiêu giữ nguyên dấu quỹ (ô tiểu khoản chỉ dành cho quỹ đen ↔ chủ quỹ).
+    if('parentId' in input&&!subaccount.isFund(attributes.notes)){
       const parentId=input.parentId?String(input.parentId):'',child=account(current.data);
       if(parentId){
         await subaccountParent(session,parentId);

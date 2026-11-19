@@ -2862,6 +2862,15 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-bar { position:relative; height:10px; border-radius:99px; background:#e8ecf2; overflow:visible; }
 .goal-bar i { position:absolute; left:0; top:0; bottom:0; max-width:100%; border-radius:99px; transition:width .4s ease; }
 .goal-bar s { position:absolute; top:2px; bottom:2px; width:1px; background:rgba(255,255,255,.9); z-index:1; }
+.goal-bar i.goal-bar-manual { border-radius:0 99px 99px 0; background:repeating-linear-gradient(135deg,var(--goal-color) 0 4px,color-mix(in srgb,var(--goal-color) 35%,transparent) 4px 8px); }
+.goal-split { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:6px; font-size:12.5px; color:var(--text-muted); }
+.goal-split span { display:inline-flex; align-items:center; gap:6px; }
+.goal-dot { width:10px; height:10px; border-radius:3px; display:inline-block; flex:none; }
+.goal-dot-manual { background:repeating-linear-gradient(135deg,var(--goal-color) 0 3px,color-mix(in srgb,var(--goal-color) 35%,transparent) 3px 6px); }
+.goal-after { margin-top:10px; padding:10px 12px; border-radius:10px; background:color-mix(in srgb,#059669 9%,transparent); font-size:13.5px; }
+.goal-after.warn { background:color-mix(in srgb,#d97706 12%,transparent); }
+.goal-source-hint { display:block; margin-top:4px; }
+.goal-short { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:4px; font-size:12.5px; color:#b45309; }
 .goal-bar-plan { position:absolute; top:-4px; bottom:-4px; width:3px; margin-left:-1.5px; border-radius:2px; background:var(--text-h); opacity:.55; z-index:2; }
 .goal-amounts { display:flex; align-items:baseline; justify-content:space-between; gap:10px; font-size:13px; color:var(--text-muted); }
 .goal-amounts b { color:var(--text-h); font-size:16px; }
@@ -2942,6 +2951,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .goal-seg { display:flex; gap:4px; padding:4px; margin-bottom:14px; border:1px solid var(--border); border-radius:10px; background:var(--surface-hover); }
 .goal-seg-btn { flex:1; padding:9px 10px; border:0; border-radius:7px; background:transparent; color:var(--text-muted); font:600 13px Inter,sans-serif; cursor:pointer; }
 .goal-seg-btn.active { background:#fff; color:var(--primary); box-shadow:var(--shadow-xs); }
+.goal-seg-btn:disabled { opacity:.45; cursor:not-allowed; }
 .goal-entry-note { margin-top:4px; }
 .goal-entry-note.warn { color:var(--text-p); border-left:3px solid var(--warning); padding:6px 10px; background:color-mix(in srgb, var(--warning) 10%, transparent); border-radius:6px; }
 /* Thẻ ở Trang chủ */

@@ -1059,6 +1059,7 @@
                         <button class="m-tab" data-mtype="repay">Trả nợ</button>
                     </div>
                     <div class="budget-warn" id="txnBudgetWarn" role="status" aria-live="polite" hidden></div>
+                    <div class="budget-warn warn" id="txnGoalWarn" role="status" aria-live="polite" hidden></div>
                     <div class="modal-body">
                         <div class="form-row" id="txnAmountRow">
                             <label>Số tiền</label>
@@ -1398,16 +1399,32 @@
                 <div class="modal-box">
                     <div class="modal-header"><h3 id="goalEntryTitle">Góp vào mục tiêu</h3><button class="modal-close" id="closeGoalEntry" aria-label="Đóng"><i data-lucide="x"></i></button></div>
                     <div class="modal-body">
-                        <div id="goalManualBox">
+                        <div class="api-empty" id="goalContributeLoading">Đang tải các tài khoản…</div>
+                        <div id="goalContributeForm" hidden>
+                        <div class="form-row"><label for="goalSource">Tiền nằm ở đâu?</label><select class="form-select" id="goalSource"></select><span class="form-hint goal-source-hint" id="goalSourceHint"></span></div>
+                        <div id="goalLinkBox" hidden>
+                            <div class="form-row"><label>Góp bao nhiêu?</label><div class="goal-seg" role="radiogroup" aria-label="Góp bao nhiêu"><button type="button" class="goal-seg-btn" data-goal-link-mode="all" role="radio">Cả sổ <span id="goalLinkAllText"></span></button><button type="button" class="goal-seg-btn" data-goal-link-mode="amount" role="radio">Một phần</button></div></div>
+                            <div class="form-row" id="goalLinkAmountRow" hidden><label for="goalLinkAmount">Dành cho mục tiêu (đ)</label><input type="text" class="form-input" id="goalLinkAmount" inputmode="decimal" autocomplete="off" placeholder="vd. 20tr"><span class="form-hint" id="goalLinkAmountHint"></span></div>
+                            <p class="form-hint">Gắn tài khoản vào mục tiêu: không tạo giao dịch, tiền vẫn nằm nguyên trong tài khoản.</p>
+                        </div>
+                        <div id="goalMoveBox" hidden>
+                            <div class="form-row"><label for="goalMoveTarget">Chuyển vào</label><select class="form-select" id="goalMoveTarget"></select><span class="form-hint" id="goalMoveTargetHint"></span></div>
+                            <div class="form-row" id="goalFundNameRow" hidden><label for="goalFundName">Tên quỹ riêng</label><input type="text" class="form-input" id="goalFundName" maxlength="120" autocomplete="off"></div>
+                            <div class="form-row"><label for="goalMoveAmount">Số tiền (đ)</label><input type="text" class="form-input" id="goalMoveAmount" inputmode="decimal" autocomplete="off" placeholder="vd. 10tr"><span class="form-hint" id="goalMoveAmountHint"></span></div>
+                            <div class="form-row"><label for="goalMoveDate">Ngày chuyển</label><input type="date" class="form-input" id="goalMoveDate"></div>
+                        </div>
+                        <div id="goalManualBox" hidden>
                         <div class="goal-seg" role="tablist" aria-label="Loại khoản"><button type="button" class="goal-seg-btn active" data-goal-entry-sign="1">Góp thêm</button><button type="button" class="goal-seg-btn" data-goal-entry-sign="-1">Rút bớt</button></div>
-                        <div class="form-row"><label for="goalEntryAmount">Số tiền (đ)</label><input type="number" class="form-input" id="goalEntryAmount" min="0" step="1" inputmode="numeric" placeholder="0"><span class="form-hint" id="goalEntryHint"></span></div>
+                        <div class="form-row"><label for="goalEntryAmount">Số tiền (đ)</label><input type="text" class="form-input" id="goalEntryAmount" inputmode="decimal" autocomplete="off" placeholder="0"><span class="form-hint" id="goalEntryHint"></span></div>
                         <div class="form-row"><label for="goalEntryDate">Ngày</label><input type="date" class="form-input" id="goalEntryDate"></div>
                         <div class="form-row" id="goalEntryWhoRow" hidden><label for="goalEntryWho">Người góp</label><select class="form-select" id="goalEntryWho"></select></div>
-                        <div class="form-row"><label for="goalEntryNote">Ghi chú</label><input type="text" class="form-input" id="goalEntryNote" maxlength="200" placeholder="Tùy chọn" autocomplete="off"></div>
-                        <p class="form-hint goal-entry-note">Đây là phân bổ trên sổ mục tiêu, không tạo giao dịch trong Firefly và không chuyển tiền thật.</p>
+                        <p class="form-hint goal-entry-note"></p>
+                        </div>
+                        <div class="form-row" id="goalContributeNoteRow"><label for="goalEntryNote">Ghi chú</label><input type="text" class="form-input" id="goalEntryNote" maxlength="200" placeholder="Tùy chọn" autocomplete="off"></div>
+                        <div class="goal-after" id="goalAfter" hidden></div>
                         </div>
                     </div>
-                    <div class="modal-footer"><button class="btn-cancel" id="cancelGoalEntry">Hủy</button><button class="btn-save" id="saveGoalEntry"><i data-lucide="check"></i> <span id="saveGoalEntryText">Lưu</span></button></div>
+                    <div class="modal-footer"><button class="btn-cancel" id="cancelGoalEntry">Hủy</button><button class="btn-save" id="saveGoalEntry" disabled><i data-lucide="check"></i> <span id="saveGoalEntryText">Góp</span></button></div>
                 </div>
             </div>
 

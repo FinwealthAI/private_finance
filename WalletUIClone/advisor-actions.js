@@ -70,6 +70,8 @@ async function proposeTransactions({reader,today,input,email}){
   const aliasOf=new Map(Object.entries(rules.aliases||{}).map(([alias,target])=>[plain(alias),target]));
   const dates=entries.map(entry=>String(entry?.date||'')).filter(isDay).sort();
   const existing=dates.length?await reader.get('/api/transactions',{start:addDays(dates[0],-1),end:addDays(dates.at(-1),1)},scope.id):[];
+  // Phần đang giữ chỗ cho mục tiêu trên từng ví (link một phần): đề xuất làm số dư xuống dưới phần đó thì gắn cờ nhắc (không bỏ chọn, không chặn).
+  const reservations=await reader.get('/api/goals/reservations',{},scope.id).catch(()=>[]),outflow=new Map();
   const items=[],seen=new Map(),warnings=[];
   entries.forEach((entry,index)=>{
     const at=`Khoản ${index+1}`,uiType=String(entry?.uiType||'');
@@ -114,6 +116,11 @@ async function proposeTransactions({reader,today,input,email}){
     const flags=[];
     if(duplicate)flags.push(`Có thể trùng giao dịch #${duplicate.id} "${clip(duplicate.description,40)}" đã có trong sổ`);
     if(repeated)flags.push('Giống hệt một khoản khác trong đề xuất này');
+    if(source&&['expense','transfer','lend','repay'].includes(uiType)&&assetList.includes(source)){
+      const spent=(outflow.get(String(source.id))||0)+amount;outflow.set(String(source.id),spent);
+      const warning=goalsLib.spendWarning({accountName:maskIdentifiers(source.name),balance:Number(source.balance)||0,amount:spent,reserved:(reservations||[]).find(item=>String(item.accountId)===String(source.id))});
+      if(warning)flags.push(warning.text);
+    }
     const route=[source?maskIdentifiers(source.name):(uiType==='income'?'Thu nhập khác':''),destination?maskIdentifiers(destination.name):(uiType==='expense'?'chi tiêu khác':'')].filter(Boolean).join(' → ');
     items.push({
       label:`${date} · ${TYPE_LABEL[uiType]} ${money(amount)} · ${description}`,detail:[category&&(subcategory?`${category} › ${subcategory}`:category),route].filter(Boolean).join(' · '),amount,flags,
@@ -355,10 +362,13 @@ async function auditAccountStatement({reader,today,input}){
   if(end>today)throw bad('Ngày cuối kỳ ở tương lai.');
   if((Date.parse(end)-Date.parse(start))/86400000>370)throw bad('Mỗi lần đối chiếu tối đa khoảng 12 tháng.');
   const tolerance=Number.isInteger(input.tolerance_days)?input.tolerance_days:3;
-  const ids=new Set([String(account.id),...(account.parts||[]).map(part=>String(part.id))]);
-  const signed=row=>ids.has(String(row.destinationId))?Number(row.amount):ids.has(String(row.sourceId))?-Number(row.amount):0;
+  // Ngân hàng chỉ báo MỘT số dư cho ví và các quỹ tách từ ví (Góp tiền › Tách quỹ riêng): đối chiếu cả nhóm; chuyển qua lại giữa ví và quỹ của nó không phải dòng sao kê.
+  const ids=new Set([String(account.id),...(account.parts||[]).map(part=>String(part.id)),...(account.funds||[]).map(fund=>String(fund.id))]);
+  const signed=row=>ids.has(String(row.destinationId))&&ids.has(String(row.sourceId))?0:ids.has(String(row.destinationId))?Number(row.amount):ids.has(String(row.sourceId))?-Number(row.amount):0;
   // Firefly ≥6.7 bắt buộc ngày đầu < ngày cuối: khoảng một ngày thì hỏi rộng thêm một ngày về trước rồi lọc lại.
-  const range=async(from,to)=>(await reader.get('/api/transactions',{start:from<to?from:addDays(to,-1),end:to,accountId:account.id},scopeId)).filter(row=>day(row.date)>=from&&day(row.date)<=to);
+  // Quỹ con có giao dịch riêng (chi thẳng từ quỹ): đọc từng tài khoản rồi bỏ trùng (khoản chuyển giữa ví và quỹ hiện ở cả hai).
+  const accountIds=[String(account.id),...(account.funds||[]).map(fund=>String(fund.id))];
+  const range=async(from,to)=>{const seen=new Set(),rows=[];for(const list of await Promise.all(accountIds.map(id=>reader.get('/api/transactions',{start:from<to?from:addDays(to,-1),end:to,accountId:id},scopeId))))for(const row of list){const key=String(row.journalId||row.id);if(!seen.has(key)){seen.add(key);rows.push(row)}}return rows.filter(row=>day(row.date)>=from&&day(row.date)<=to)};
   const [inRange,after]=await Promise.all([
     range(addDays(start,-tolerance),addDays(end,tolerance)<today?addDays(end,tolerance):today),
     end<today?range(addDays(end,1),today):Promise.resolve([])
@@ -378,7 +388,7 @@ async function auditAccountStatement({reader,today,input}){
   const onlyInLedger=ledger.filter((row,i)=>!used.has(i)&&row.date>=start&&row.date<=end);
   const sum=list=>list.reduce((total,item)=>total+item.amount,0);
   const netAfter=sum(after.map(row=>({amount:Math.round(signed(row))})));
-  const ledgerEnd=Math.round(Number(account.balance)||0)-netAfter;
+  const ledgerEnd=Math.round(Number(account.bankBalance??account.balance)||0)-netAfter;
   const balance={ledgerAtEnd:ledgerEnd,statementEnd:Number.isFinite(Number(input.endBalance))?Math.round(Number(input.endBalance)):null};
   if(balance.statementEnd!==null)balance.difference=balance.statementEnd-ledgerEnd;
   if(Number.isFinite(Number(input.openingBalance)))balance.statementCheck=Math.round(Number(input.openingBalance))+sum(lines)-(balance.statementEnd??Math.round(Number(input.openingBalance))+sum(lines));
@@ -388,6 +398,7 @@ async function auditAccountStatement({reader,today,input}){
   if(balance.difference)findings.push({level:'warn',text:`Số dư cuối kỳ trên sao kê ${money(balance.statementEnd)} khác sổ ${money(ledgerEnd)} (lệch ${money(balance.difference)}).`});
   if(balance.statementCheck)findings.push({level:'warn',text:`Sao kê không cân: số dư đầu kỳ + các dòng ≠ số dư cuối kỳ (lệch ${money(balance.statementCheck)}). Có thể đọc thiếu dòng.`});
   if(!findings.length)findings.push({level:'ok',text:'Sao kê khớp sổ.'});
+  if(account.funds?.length)findings.push({level:'info',text:`Đã cộng gộp ${account.funds.map(fund=>`quỹ “${fund.name}”`).join(', ')} tách từ tài khoản này: ngân hàng chỉ báo một tổng.`});
   return {account:{id:account.id,name:account.name},start,end,toleranceDays:tolerance,statementLines:lines.length,matched:matched.length,missingInLedger:missing.slice(0,120),onlyInLedger:onlyInLedger.slice(0,120),totals:{statementNet:sum(lines),ledgerNetInRange:sum(ledger.filter(row=>row.date>=start&&row.date<=end))},balance,findings};
 }
 
