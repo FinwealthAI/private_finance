@@ -41,6 +41,7 @@ const advisorActions=require('./advisor-actions');
 const {createReader:createAdvisorReader}=require('./advisor-reader');
 const healthConfig=JSON.parse(fs.readFileSync(path.join(__dirname,'health-config.json'),'utf8'));
 const categoriesLib=require('./categories');
+const giftsLib=require('./gifts');
 // Luật chọn hạng mục dùng chung (category-rules.json, skill sync-family-expenses cũng đọc file này) và bộ kiểm hạng mục hợp lệ khi ghi.
 // Dựng lại mỗi lần dùng vì phụ thuộc phân nhóm hạng mục người dùng đổi ở Cài đặt (rẻ: vài chục regex).
 const categoryRulesData=categoriesLib.loadRules();
@@ -1773,6 +1774,7 @@ async function categoryReview(month){
     let suggested=null,reason='';
     if(rule?.notExpense&&!(item.tags||[]).includes('wallet-ui:repay')&&invest.norm(category)!==invest.norm(rule.category)){suggested={category:rule.category,subcategory:'',notExpense:true};reason=rule.hint}
     else if(category&&resolved.valid&&resolved.changed){suggested={category:resolved.category,subcategory:resolved.subcategory};reason=resolved.changed==='child'?`“${category}” là hạng mục con của “${resolved.category}”.`:`“${category}” là tên cũ của “${resolved.category}”.`}
+    else if(item.subcategory&&!resolved.valid&&rules.parentOfChild(item.subcategory)&&invest.norm(rules.parentOfChild(item.subcategory))!==invest.norm(category)){const parent=rules.parentOfChild(item.subcategory);suggested={category:parent,subcategory:item.subcategory};reason=`Hạng mục con “${item.subcategory}” nay thuộc “${parent}”.`}
     else if(rule&&!rule.notExpense&&!rule.weak&&rules.isValid(rule.category)&&invest.norm(resolved.category)!==invest.norm(rule.category)&&!rules.isSpecial(category)){suggested={category:rule.category,subcategory:rule.subcategory||''};reason=rule.hint||`Khoản giống vậy thường để ở ${rule.category}.`}
     if(!suggested)continue;
     items.push({id:item.id,journalId:String(item.journalId),profileId,profileName:item.profileName||'',date:invest.day(item.date),description:item.description||'',amount:Number(item.amount)||0,category,subcategory:item.subcategory||'',suggested,reason});
@@ -1817,6 +1819,42 @@ async function groupCategoryList(){
   }
   return [...merged.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi'));
 }
+// ---- Sổ hiếu hỉ (gifts.js: mọi dịp hiếu hỉ — cưới, tang, thôi nôi, đầy tháng...): sổ thuộc NHÓM gia đình (không chứa hồ sơ quỹ riêng). Ai xem được nhóm đó (chủ, Madam...) thì xem và sửa được sổ;
+// người không thấy nhóm thì không có sổ. Đang xem hồ sơ thường: sổ của nhóm chứa hồ sơ đó; đang xem nhóm có quỹ riêng ("Tất cả"): nhóm gia đình nằm trong nó.
+function giftBook(session){
+  const current=profileKey(),members=groupMembers(),visible=visibleGroups(session).filter(group=>!group.members.some(member=>member.fund));
+  if(members){
+    const own=visible.find(group=>group.id===current);if(own)return own;
+    const inside=new Set(members.map(member=>member.id));
+    return visible.filter(group=>group.members.every(member=>inside.has(member.id))).sort((a,b)=>b.members.length-a.members.length)[0]||null;
+  }
+  return visible.filter(group=>group.members.some(member=>member.id===current)).sort((a,b)=>b.members.length-a.members.length)[0]||null;
+}
+const GIFT_IGNORED_KEY='gift_ignored',giftIgnored=bookId=>(store.setting(GIFT_IGNORED_KEY)||{})[bookId]||[];
+function requireGiftBook(session){const book=giftBook(session);if(!book)throw notFound('Sổ hiếu hỉ dùng chung cho nhóm gia đình (vd. Cả nhà): hồ sơ này chưa thuộc nhóm nào bạn xem được.');return book}
+// Khoản chi của mọi thành viên nhóm (đọc lại số tiền/ngày của khoản đã liên kết, tìm khoản để ghép).
+const giftTransactions=async book=>(await inGroup(book,()=>getTransactions('2000-01-01',todayLocal()))).filter(item=>item.type==='withdrawal');
+async function giftBookData(book){
+  const [transactions,gold]=await Promise.all([giftTransactions(book),getGoldPrice().catch(()=>null)]);
+  const view=giftsLib.bookView({people:store.giftPeople(book.id),events:store.giftEvents(book.id),received:store.giftReceived(book.id),links:store.giftLinks(book.id),transactions,today:todayLocal(),
+    gold:gold?.price?{price:gold.price,history:store.priceHistory('gold','SJC')}:null,inflationSteps:inflationSteps()});
+  return {view,transactions};
+}
+// Ngày của dịp: "YYYY-MM-DD", "YYYY-MM", "MM/YYYY", "DD/MM/YYYY" → "YYYY-MM-DD" hoặc "YYYY-MM" (chỉ nhớ tháng).
+function giftEventDate(value){
+  const text=String(value||'').trim();if(!text)return null;
+  let match=text.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);if(match)return match[3]?`${match[1]}-${match[2]}-${match[3]}`:`${match[1]}-${match[2]}`;
+  match=text.match(/^(?:(\d{1,2})\/)?(\d{1,2})\/(\d{4})$/);if(match)return match[1]?`${match[3]}-${match[2].padStart(2,'0')}-${match[1].padStart(2,'0')}`:`${match[3]}-${match[2].padStart(2,'0')}`;
+  throw badRequest('Ngày của dịp phải dạng tháng/năm (vd. 12/2019) hoặc ngày/tháng/năm.');
+}
+function giftPersonInput(input,existing={}){
+  const name=String(input.name??existing.name??'').replace(/\s+/g,' ').trim().slice(0,120);if(!name)throw badRequest('Tên không được để trống.');
+  const aliases=(Array.isArray(input.aliases)?input.aliases:String(input.aliases??'').split(/[;|]/)).map(item=>String(item).trim().slice(0,80)).filter(Boolean).slice(0,10);
+  const side=['noi','ngoai','chong','vo','chung'].includes(input.side)?input.side:(input.side===undefined?existing.side:'');
+  return {name,groupLabel:String(input.group??existing.groupLabel??'').replace(/\s+/g,' ').trim().slice(0,80),org:String(input.org??existing.org??'').trim().slice(0,80),side,
+    plusOne:Number(existing.plusOne)||0,household:Boolean(existing.household),aliases:input.aliases===undefined?existing.aliases||[]:aliases,note:String(input.note??existing.note??'').trim().slice(0,300)};
+}
+const giftMoney=(value,label)=>{const number=Number(value??0);if(!Number.isFinite(number)||number<0||number>1e11)throw badRequest(`${label} không hợp lệ.`);return number};
 async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
   // Mục tiêu của hồ sơ/nhóm khác (?scope=<id>: popup nhắc hạn hiện ở mọi hồ sơ): chạy lại cả yêu cầu trong ngữ cảnh phạm vi đích TRƯỚC mọi kiểm tra quyền ghi bên dưới,
@@ -1840,10 +1878,98 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?|category-review\/(keep|apply))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   // Luật chọn hạng mục dùng chung (gợi ý khi nhập, cố vấn/MCP biết chọn đúng hạng mục) và gợi ý cho một diễn giải.
   if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),aliases:categoryTaxonomy.aliases||{}}})}
+  // ---- Sổ hiếu hỉ ----
+  if(url.pathname==='/api/gifts/template'&&req.method==='GET'){const body=Buffer.from(giftsLib.templateCsv(),'utf8');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':"attachment; filename=\"so-hieu-hi-mau.csv\"",'Content-Length':body.length,'Cache-Control':'no-store'});return res.end(body)}
+  if(/^\/api\/gifts(\/|$)/.test(url.pathname)){
+    const book=requireGiftBook(session);
+    if(req.method==='GET'&&url.pathname==='/api/gifts'){const {view}=await giftBookData(book);return json(res,200,{data:{book:{id:book.id,name:book.name,members:book.members.map(member=>member.name)},canEdit:true,...view,template:giftsLib.TEMPLATE_COLUMNS,aiPrompt:giftsLib.AI_PROMPT}})}
+    // Tra cứu theo tên (ô tìm, công cụ MCP) hoặc theo diễn giải đang gõ (thẻ gợi ý ở form ghi chép).
+    if(req.method==='GET'&&url.pathname==='/api/gifts/lookup'){
+      const {view}=await giftBookData(book),name=String(url.searchParams.get('name')||'').slice(0,80),description=String(url.searchParams.get('description')||'').slice(0,255);
+      const people=name?giftsLib.findPeople(view.people,name,String(url.searchParams.get('group')||'').slice(0,80)):description?giftsLib.lookupDescription(view.people,description):[];
+      return json(res,200,{data:{book:{id:book.id,name:book.name},events:view.events,gold:view.gold,people:people.slice(0,10),count:people.length}});
+    }
+    if(req.method==='GET'&&url.pathname==='/api/gifts/match-candidates'){
+      const {view,transactions}=await giftBookData(book),linked=new Set([...store.giftLinks(book.id).map(link=>`${link.profileId}:${link.journalId}`),...giftIgnored(book.id)]);
+      // Bỏ khoản vay/nợ, góp vốn (vd. "Cho Dì Thảo vay trả đám cưới"): không phải tiền mừng.
+      const debtNames=new Set((healthConfig.debtCategories||[]).map(invest.norm));
+      const pool=transactions.filter(item=>giftsLib.isGiftTransaction(item)&&!isDebtMovement(item)&&!debtNames.has(invest.norm(item.category))&&!linked.has(`${item.profileId}:${item.journalId}`)).map(item=>({id:item.id,journalId:String(item.journalId),profileId:item.profileId,profileName:item.profileName||'',date:String(item.date).slice(0,10),amount:Number(item.amount)||0,description:item.description||'',category:item.category||'',subcategory:item.subcategory||''}));
+      const people=view.people.map(person=>({id:person.id,name:person.name,group:person.group,org:person.org,aliases:person.aliases}));
+      const rows=giftsLib.matchCandidates(pool,people).sort((a,b)=>b.date.localeCompare(a.date));
+      return json(res,200,{data:{rows,people,ignored:giftIgnored(book.id).length,counts:{sure:rows.filter(row=>row.class==='sure').length,ambiguous:rows.filter(row=>row.class==='ambiguous').length,none:rows.filter(row=>row.class==='none').length}}});
+    }
+    // Bỏ qua khoản không phải đi mừng (vd. chi phí đám cưới của chính nhà mình): không hiện lại trong danh sách ghép. restore=1 để hiện lại tất cả.
+    if(req.method==='POST'&&url.pathname==='/api/gifts/ignore'){
+      const input=await readJsonBody(req),all=store.setting(GIFT_IGNORED_KEY)||{};
+      if(input.restore){delete all[book.id];store.saveSetting(GIFT_IGNORED_KEY,all);return json(res,200,{data:{ignored:0}})}
+      const keys=(Array.isArray(input.items)?input.items:[]).slice(0,300).map(item=>`${item.profileId}:${item.journalId}`).filter(key=>/^[\w-]+:\d+$/.test(key));
+      all[book.id]=[...new Set([...(all[book.id]||[]),...keys])].slice(-5000);store.saveSetting(GIFT_IGNORED_KEY,all);
+      return json(res,200,{data:{ignored:all[book.id].length}});
+    }
+    // Liên kết khoản chi Firefly ↔ người trong sổ (người dùng xác nhận từng dòng hoặc cả loạt; không bao giờ tự liên kết). alias: lưu tên trong diễn giải làm tên gọi khác.
+    if(req.method==='POST'&&url.pathname==='/api/gifts/links'){
+      const input=await readJsonBody(req,200_000),items=Array.isArray(input.items)?input.items.slice(0,300):[];if(!items.length)throw badRequest('Chưa chọn khoản nào.');
+      const memberIds=new Set(book.members.map(member=>member.id)),known=new Map((await giftTransactions(book)).map(item=>[`${item.profileId}:${item.journalId}`,item]));
+      for(const item of items){
+        const person=store.giftPerson(Number(item.personId));if(!person||person.ownerId!==book.id)throw notFound('Không tìm thấy người này trong sổ.');
+        const key=`${item.profileId}:${item.journalId}`,txn=known.get(key);if(!memberIds.has(String(item.profileId))||!txn)throw badRequest('Khoản chi không thuộc các hồ sơ của nhóm.');
+        store.linkGift({personId:person.id,profileId:item.profileId,journalId:item.journalId,transactionId:txn.id,kind:item.kind==='chi_phi_di'?'chi_phi_di':'mung'});
+        const alias=String(item.alias||'').trim().slice(0,80);
+        if(alias&&giftsLib.plain(alias)!==giftsLib.plain(person.name)&&!person.aliases.some(existing=>giftsLib.plain(existing)===giftsLib.plain(alias)))store.updateGiftPerson(person.id,{...person,aliases:[...person.aliases,alias].slice(0,10)});
+      }
+      return json(res,200,{data:{linked:items.length}});
+    }
+    if(req.method==='DELETE'&&url.pathname==='/api/gifts/links'){
+      const person=store.giftPerson(Number(url.searchParams.get('personId')));if(!person||person.ownerId!==book.id)throw notFound('Không tìm thấy người này trong sổ.');
+      return json(res,200,{data:{removed:store.unlinkGift({personId:person.id,profileId:url.searchParams.get('profileId'),journalId:url.searchParams.get('journalId')})}});
+    }
+    // Nhập danh sách theo mẫu: preview chỉ đọc tệp và đối chiếu với sổ; commit mới ghi (nhập lại cùng tệp thì cập nhật, không sinh bản trùng).
+    if(req.method==='POST'&&url.pathname==='/api/gifts/import'){
+      const input=await readJsonBody(req,3_200_000);let buffer;try{buffer=Buffer.from(String(input.data||''),'base64')}catch{throw badRequest('Không đọc được nội dung tệp.')}
+      let parsed;try{parsed=giftsLib.parseGuestSheets(goalImport.readSheets(buffer,String(input.fileName||'').slice(0,120)))}
+      catch(error){if(error instanceof goalImport.ImportError)return json(res,error.status,{message:error.message,code:error.code});throw error}
+      if(!parsed.people.length)throw badRequest(parsed.sheets.find(sheet=>sheet.skipped)?.reason||'Không có dòng nào đúng mẫu.');
+      const existing=new Map(store.giftPeople(book.id).map(person=>[`${person.groupLabel}\u0000${person.name}`,person]));
+      const newCount=parsed.people.filter(person=>!existing.has(`${person.group}\u0000${person.name}`)).length;
+      const kind=giftsLib.KINDS[input.event?.kind]?input.event.kind:'cuoi',title=String(input.event?.title||giftsLib.KINDS[kind]).trim().slice(0,120)||giftsLib.KINDS[kind],date=giftEventDate(input.event?.date);
+      if(input.mode!=='commit')return json(res,200,{data:{...parsed,newPeople:newCount,updatedPeople:parsed.people.length-newCount,event:{title,kind,date}}});
+      if(!date)throw badRequest('Nhập tháng/năm của dịp (vd. 12/2019) để tính trượt giá khi gợi ý.');
+      const eventId=store.saveGiftEvent(book.id,{kind,title,date});
+      for(const person of parsed.people){
+        const id=store.upsertGiftPerson(book.id,{name:person.name,groupLabel:person.group,org:person.org||null,note:person.note||null,aliases:[]});
+        if(person.aliases.length){const saved=store.giftPerson(id);store.updateGiftPerson(id,{...saved,aliases:[...new Set([...saved.aliases,...person.aliases])].slice(0,10)})}
+        if(person.cash>0||person.gold>0)store.upsertGiftReceived(id,eventId,{cash:person.cash,gold:person.gold,attendees:person.attendees,confirmed:true,source:'import',note:null});
+      }
+      return json(res,200,{data:{saved:parsed.people.length,newPeople:newCount,eventId}});
+    }
+    if(req.method==='POST'&&url.pathname==='/api/gifts/people'){
+      const input=await readJsonBody(req),person=giftPersonInput(input);
+      if(store.giftPeople(book.id).some(item=>item.groupLabel===person.groupLabel&&giftsLib.plain(item.name)===giftsLib.plain(person.name)))throw badRequest('Nhóm này đã có người cùng tên. Thêm nơi quen hoặc ký hiệu vào tên để phân biệt.');
+      const id=store.upsertGiftPerson(book.id,person);store.updateGiftPerson(id,person);
+      return json(res,201,{data:{id}});
+    }
+    const personRoute=url.pathname.match(/^\/api\/gifts\/people\/(\d+)$/);
+    if(personRoute&&['PUT','DELETE'].includes(req.method)){
+      const existing=store.giftPerson(Number(personRoute[1]));if(!existing||existing.ownerId!==book.id)throw notFound('Không tìm thấy người này trong sổ.');
+      if(req.method==='DELETE')return json(res,200,{data:{deleted:store.deleteGiftPerson(existing.id)}});
+      const input=await readJsonBody(req);store.updateGiftPerson(existing.id,giftPersonInput(input,existing));
+      // Khoản họ mừng nhà mình ở một dịp: sửa tay (0 cả tiền lẫn vàng = xóa).
+      if(input.received){
+        const event=store.giftEvents(book.id).find(item=>item.id===Number(input.received.eventId));if(!event)throw badRequest('Không tìm thấy dịp.');
+        const cash=giftMoney(input.received.cash,'Tiền mừng'),gold=giftMoney(input.received.gold,'Số chỉ vàng');
+        if(cash>0||gold>0)store.upsertGiftReceived(existing.id,event.id,{cash:Math.round(cash),gold:Math.round(gold*100)/100,attendees:input.received.attendees===''||input.received.attendees===undefined||input.received.attendees===null?null:giftMoney(input.received.attendees,'Số người đi'),confirmed:true,source:'manual',note:null});
+        else store.deleteGiftReceived(existing.id,event.id);
+      }
+      return json(res,200,{data:{id:existing.id}});
+    }
+    const eventRoute=url.pathname.match(/^\/api\/gifts\/events\/(\d+)$/);
+    if(eventRoute&&req.method==='PUT'){const input=await readJsonBody(req),title=String(input.title||'').trim().slice(0,120);if(!title)throw badRequest('Tiêu đề dịp không được để trống.');return json(res,200,{data:{updated:store.updateGiftEvent(book.id,Number(eventRoute[1]),{title,date:giftEventDate(input.date)})}})}
+    throw notFound('API sổ hiếu hỉ không tồn tại.');
+  }
   if(req.method==='GET'&&url.pathname==='/api/category-review'){const month=validMonth(url.searchParams.get('month'))?url.searchParams.get('month'):shiftMonth(todayLocal().slice(0,7),-1);return json(res,200,{data:await categoryReview(month)})}
   if(req.method==='POST'&&['/api/category-review/keep','/api/category-review/apply'].includes(url.pathname)){
     const input=await readJsonBody(req),profileId=String(input.profileId||''),journalId=String(input.journalId||''),transactionId=String(input.transactionId||'');
@@ -2551,9 +2677,14 @@ async function handleApi(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/api/transactions') {
     let raw=''; for await (const chunk of req) { raw+=chunk; if(raw.length>1e6) throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413}); }
     const input=JSON.parse(raw||'{}'),txn=transactionInput(input);
+    // Liên kết ngay với người trong sổ hiếu hỉ (người dùng tick ở thẻ gợi ý): kiểm trước khi ghi để không tạo giao dịch rồi mới báo lỗi.
+    const giftPerson=input.giftPersonId?store.giftPerson(Number(input.giftPersonId)):null,giftOwner=input.giftPersonId?giftBook(session):null;
+    if(input.giftPersonId&&(!giftPerson||!giftOwner||giftPerson.ownerId!==giftOwner.id||!giftOwner.members.some(member=>member.id===profileKey())))throw badRequest('Không liên kết được với người này trong sổ hiếu hỉ.');
     const result=await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[txn]})});
+    const journalId=result.data?.attributes?.transactions?.[0]?.transaction_journal_id;
+    if(giftPerson&&journalId)store.linkGift({personId:giftPerson.id,profileId:profileKey(),journalId,transactionId:result.data.id,kind:'mung'});
     clearProfileCaches();scheduleSponsorTopUp();
-    return json(res,201,{data:{id:result.data?.id}});
+    return json(res,201,{data:{id:result.data?.id,journalId:journalId?String(journalId):null,giftLinked:Boolean(giftPerson&&journalId)}});
   }
   if(req.method==='GET'&&url.pathname==='/api/capital-report'){const startDate=url.searchParams.get('start'),endDate=url.searchParams.get('end');return json(res,200,{data:await capitalReport(validDate(startDate)?startDate:'2000-01-01',validDate(endDate)?endDate:todayLocal())})}
   if(req.method==='GET'&&url.pathname==='/api/properties')return json(res,200,{data:await propertyOptions(session)});
@@ -2724,7 +2855,7 @@ function foreignRequestReason(req){
 }
 // Chỉ phục vụ các file giao diện; mã nguồn server và file cấu hình trong cùng thư mục không bao giờ được tải về.
 // Giao diện: có ETag (trình duyệt hỏi lại và nhận 304 nếu không đổi) và nén gzip; thư viện bên thứ ba đã ghim phiên bản nên cache vĩnh viễn.
-const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['goal-breakdown-ui.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
+const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['goal-breakdown-ui.js','revalidate'],['gift-book-ui.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
 // Bản cài lên màn hình chính iPhone: Safari lấy manifest và icon không kèm cookie nên phải tải được cả khi chưa đăng nhập (chỉ là logo, không có dữ liệu).
 const PUBLIC_FILES=new Set(['manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png']);
 const staticCache=new Map();

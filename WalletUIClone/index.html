@@ -23,6 +23,7 @@
     <script defer src="vendor/chart-4.6.1.umd.min.js"></script>
     <script defer src="goals.js"></script>
     <script defer src="goal-breakdown-ui.js"></script>
+    <script defer src="gift-book-ui.js"></script>
     <script defer src="script.js"></script>
 </head>
 <body>
@@ -112,6 +113,7 @@
                             <button class="report-subitem" data-report-view="expense"><i data-lucide="pie-chart"></i><span>Chi tiêu theo hạng mục</span></button>
                             <button class="report-subitem" data-report-view="income"><i data-lucide="circle-dollar-sign"></i><span>Thu nhập theo hạng mục</span></button>
                             <button class="report-subitem" data-report-view="budget"><i data-lucide="wallet-cards"></i><span>Ngân sách</span></button>
+                            <button class="report-subitem" data-report-view="gifts"><i data-lucide="gift"></i><span>Sổ hiếu hỉ</span></button>
                             <button class="report-subitem" data-report-view="runway"><i data-lucide="life-buoy"></i><span>Tự do tài chính</span></button>
                             <button class="report-subitem" data-report-view="networth"><i data-lucide="landmark"></i><span>Tài sản ròng</span></button>
                             <button class="report-subitem" data-report-view="debt"><i data-lucide="hand-coins"></i><span>Nợ &amp; cho vay</span></button>
@@ -904,6 +906,10 @@
                             <div class="group-budget" id="groupBudgetView"><div class="api-empty">Đang tải dữ liệu...</div></div>
                         </div>
 
+                        <div class="report-section" data-report-panel="gifts">
+                            <div class="gift-book" id="giftBook"><div class="api-empty">Đang tải dữ liệu...</div></div>
+                        </div>
+
                         <div class="report-section" data-report-panel="runway">
                             <div class="report-stack">
                                 <div id="healthRunwayLevels"></div>
@@ -1116,6 +1122,7 @@
                             <label>Diễn giải</label>
                             <textarea class="form-input" id="txnNote" placeholder="Nhập diễn giải"></textarea>
                             <p class="txn-category-hint" id="txnCategoryHint" role="status" aria-live="polite" hidden></p>
+                            <div class="txn-gift-hint" id="txnGiftHint" hidden></div>
                         </div>
                         <div class="txn-advanced" id="txnAdvanced" hidden>
                             <div class="form-row" id="txnBudgetRow">

@@ -131,6 +131,27 @@ function openDatabase(file){
       content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS advisor_messages_conversation ON advisor_messages(conversation_id,id);
+    -- Sổ hiếu hỉ (gifts.js): người/hộ trong sổ của một nhóm hồ sơ (owner_id = id nhóm), các dịp của nhà mình, khoản mình NHẬN (chỉ lưu ở đây,
+    -- không tạo giao dịch Firefly) và liên kết tới khoản mình CHO (giao dịch Firefly; số tiền, ngày đọc lại từ Firefly, không chép).
+    CREATE TABLE IF NOT EXISTS gift_people(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, name TEXT NOT NULL, group_label TEXT NOT NULL DEFAULT '', org TEXT, side TEXT,
+      plus_one INTEGER NOT NULL DEFAULT 0, household INTEGER NOT NULL DEFAULT 0, aliases TEXT NOT NULL DEFAULT '[]', note TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(owner_id,group_label,name)
+    );
+    CREATE TABLE IF NOT EXISTS gift_events(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, date TEXT, created_at TEXT NOT NULL,
+      UNIQUE(owner_id,kind,title)
+    );
+    CREATE TABLE IF NOT EXISTS gift_received(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, event_id INTEGER NOT NULL, cash REAL NOT NULL DEFAULT 0, gold_chi REAL NOT NULL DEFAULT 0,
+      attendees INTEGER, confirmed INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'manual', note TEXT, updated_at TEXT NOT NULL,
+      UNIQUE(person_id,event_id)
+    );
+    -- Một khoản chi có thể gắn nhiều người (vd. "Đám cưới Phú và Phi" khi cả hai đều có trong sổ). kind: mung (tiền mừng) | chi_phi_di (xe, trang điểm... không cộng vào số đã mừng).
+    CREATE TABLE IF NOT EXISTS gift_given_links(
+      person_id INTEGER NOT NULL, profile_id TEXT NOT NULL, journal_id TEXT NOT NULL, transaction_id TEXT, kind TEXT NOT NULL DEFAULT 'mung', linked_at TEXT NOT NULL,
+      PRIMARY KEY(profile_id,journal_id,person_id)
+    );
   `);
   // Bảng debt_overrides cũ chỉ cho nhóm 1/2/3: dựng lại để cho phép nhóm 5 (không thể thu hồi), giữ nguyên dữ liệu.
   const overridesSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='debt_overrides'").get()?.sql||'';
@@ -355,8 +376,45 @@ function openDatabase(file){
     deleteGoalEntry(goalId,entryId){return Number(goalSql.deleteEntry.run(goalId,entryId).changes)},
     goalSnapshots(scopeId){return goalSql.snapshots.all(scopeId).map(row=>({goalId:row.goal_id,day:row.day,amount:Number(row.amount)}))},
     recordGoalSnapshots(rows){transaction(()=>{for(const row of rows)goalSql.upsertSnapshot.run(row.goalId,row.day,row.amount)})},
+    // ----- Sổ hiếu hỉ -----
+    giftPeople(ownerId){return db.prepare('SELECT * FROM gift_people WHERE owner_id=? ORDER BY group_label,name').all(ownerId).map(giftPersonRow)},
+    giftPerson(id){const row=db.prepare('SELECT * FROM gift_people WHERE id=?').get(id);return row?giftPersonRow(row):null},
+    // Thêm hoặc cập nhật theo khóa (nhóm, tên): nhập lại cùng tệp không sinh bản trùng. Trả id.
+    upsertGiftPerson(ownerId,person){
+      const now=new Date().toISOString(),group=person.groupLabel||'';
+      db.prepare(`INSERT INTO gift_people(owner_id,name,group_label,org,side,plus_one,household,aliases,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(owner_id,group_label,name) DO UPDATE SET org=COALESCE(excluded.org,gift_people.org),side=COALESCE(excluded.side,gift_people.side),plus_one=excluded.plus_one,household=excluded.household,note=COALESCE(excluded.note,gift_people.note),updated_at=excluded.updated_at`)
+        .run(ownerId,person.name,group,person.org||null,person.side||null,Number(person.plusOne)||0,person.household?1:0,JSON.stringify(person.aliases||[]),person.note||null,now,now);
+      return Number(db.prepare('SELECT id FROM gift_people WHERE owner_id=? AND group_label=? AND name=?').get(ownerId,group,person.name).id);
+    },
+    updateGiftPerson(id,person){
+      return Number(db.prepare('UPDATE gift_people SET name=?,group_label=?,org=?,side=?,plus_one=?,household=?,aliases=?,note=?,updated_at=? WHERE id=?')
+        .run(person.name,person.groupLabel||'',person.org||null,person.side||null,Number(person.plusOne)||0,person.household?1:0,JSON.stringify(person.aliases||[]),person.note||null,new Date().toISOString(),id).changes);
+    },
+    deleteGiftPerson(id){let removed=0;transaction(()=>{db.prepare('DELETE FROM gift_received WHERE person_id=?').run(id);db.prepare('DELETE FROM gift_given_links WHERE person_id=?').run(id);removed=Number(db.prepare('DELETE FROM gift_people WHERE id=?').run(id).changes)});return removed},
+    giftEvents(ownerId){return db.prepare('SELECT * FROM gift_events WHERE owner_id=? ORDER BY date,id').all(ownerId).map(row=>({id:row.id,ownerId:row.owner_id,kind:row.kind,title:row.title,date:row.date||null}))},
+    // Dịp của nhà mình theo (loại, tiêu đề); có rồi thì cập nhật ngày. Trả id.
+    saveGiftEvent(ownerId,{kind,title,date}){
+      db.prepare('INSERT INTO gift_events(owner_id,kind,title,date,created_at) VALUES(?,?,?,?,?) ON CONFLICT(owner_id,kind,title) DO UPDATE SET date=COALESCE(excluded.date,gift_events.date)').run(ownerId,kind,title,date||null,new Date().toISOString());
+      return Number(db.prepare('SELECT id FROM gift_events WHERE owner_id=? AND kind=? AND title=?').get(ownerId,kind,title).id);
+    },
+    updateGiftEvent(ownerId,id,{title,date}){return Number(db.prepare('UPDATE gift_events SET title=?,date=? WHERE id=? AND owner_id=?').run(title,date||null,id,ownerId).changes)},
+    giftReceived(ownerId){return db.prepare('SELECT r.* FROM gift_received r JOIN gift_people p ON p.id=r.person_id WHERE p.owner_id=?').all(ownerId).map(row=>({id:row.id,personId:row.person_id,eventId:row.event_id,cash:Number(row.cash)||0,gold:Number(row.gold_chi)||0,attendees:row.attendees===null?null:Number(row.attendees),confirmed:Boolean(row.confirmed),source:row.source,note:row.note||''}))},
+    upsertGiftReceived(personId,eventId,{cash=0,gold=0,attendees=null,confirmed=false,source='manual',note=null}){
+      db.prepare(`INSERT INTO gift_received(person_id,event_id,cash,gold_chi,attendees,confirmed,source,note,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(person_id,event_id) DO UPDATE SET cash=excluded.cash,gold_chi=excluded.gold_chi,attendees=excluded.attendees,confirmed=excluded.confirmed,source=excluded.source,note=excluded.note,updated_at=excluded.updated_at`)
+        .run(personId,eventId,Number(cash)||0,Number(gold)||0,attendees===null||attendees===undefined?null:Number(attendees),confirmed?1:0,source,note,new Date().toISOString());
+    },
+    deleteGiftReceived(personId,eventId){return Number(db.prepare('DELETE FROM gift_received WHERE person_id=? AND event_id=?').run(personId,eventId).changes)},
+    giftLinks(ownerId){return db.prepare('SELECT l.* FROM gift_given_links l JOIN gift_people p ON p.id=l.person_id WHERE p.owner_id=?').all(ownerId).map(row=>({personId:row.person_id,profileId:row.profile_id,journalId:row.journal_id,transactionId:row.transaction_id||null,kind:row.kind,linkedAt:row.linked_at}))},
+    linkGift({personId,profileId,journalId,transactionId=null,kind='mung'}){
+      db.prepare('INSERT INTO gift_given_links(person_id,profile_id,journal_id,transaction_id,kind,linked_at) VALUES(?,?,?,?,?,?) ON CONFLICT(profile_id,journal_id,person_id) DO UPDATE SET kind=excluded.kind,transaction_id=COALESCE(excluded.transaction_id,gift_given_links.transaction_id)')
+        .run(personId,String(profileId),String(journalId),transactionId?String(transactionId):null,kind,new Date().toISOString());
+    },
+    unlinkGift({personId,profileId,journalId}){return Number(db.prepare('DELETE FROM gift_given_links WHERE person_id=? AND profile_id=? AND journal_id=?').run(personId,String(profileId),String(journalId)).changes)},
     close(){db.close()}
   };
 }
+function giftPersonRow(row){let aliases=[];try{aliases=JSON.parse(row.aliases||'[]')}catch{}return {id:row.id,ownerId:row.owner_id,name:row.name,groupLabel:row.group_label||'',org:row.org||'',side:row.side||'',plusOne:Number(row.plus_one)||0,household:Boolean(row.household),aliases,note:row.note||''}}
 
 module.exports={openDatabase,GLOBAL_SCOPE};

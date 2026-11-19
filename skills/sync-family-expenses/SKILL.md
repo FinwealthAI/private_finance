@@ -28,7 +28,8 @@ Use `scripts/family_expense_sync.py` for deterministic Firefly reads, duplicate 
 
 Luật từ khóa nằm ở `WalletUIClone/category-rules.json`, dùng chung với app (gợi ý hạng mục khi nhập tay, rà soát hằng tháng, cố vấn/MCP). Sửa luật ở file đó, không viết cứng trong script. Luật xét theo thứ tự, luật đầu tiên khớp thắng. Các quyết định chính (cập nhật 19/11/2026):
 
-- **Đám cưới, cưới**: `Lễ nghĩa` ➔ `Weddings`. Riêng **kỉ niệm ngày cưới** của hai vợ chồng vào `Tình yêu`.
+- **Tiền đi đám người khác, theo dịp** (chốt 19/11/2026): đám cưới, đám hỏi → `Lễ nghĩa` ➔ `Weddings`; đám tang, viếng, phúng điếu, đi giỗ nhà người khác, thăm ốm → `Lễ nghĩa` ➔ `Thăm hỏi`; thôi nôi, đầy tháng, tân gia, mừng thọ → `Lễ nghĩa` ➔ `Biếu tặng`. Riêng **kỉ niệm ngày cưới** của hai vợ chồng vào `Tình yêu`. "Cuối năm/cuối tuần" không phải "cưới".
+- **Thờ cúng là việc nhà mình**: cúng rằm, mùng một, giỗ nhà mình, đồ cúng → `Nhà cửa` ➔ `Thờ cúng` (không còn thuộc Lễ nghĩa). Chi phí tổ chức dịp của nhà mình theo đối tượng (thôi nôi Sonic → `Con cái`). Xe, thuê đồ đi đám giữ ở `Đi lại` / `Trang phục`.
 - **Đãi cả nhà** (mời đại gia đình): `Lễ nghĩa` ➔ `Big Family`. `Lễ nghĩa` là tên mới của `Hiếu hỉ` (đổi ngày 18/11/2026).
 - **Cả nhà đi ăn ngoài** ("cả nhà ăn ...", "ăn chay cả nhà", "ăn dimsum cùng gia đình"): `Ăn tiệm`, KHÔNG phải `Lễ nghĩa`.
 - **Khám, tiêm vắc xin, chích ngừa, thuốc của Sonic**: `Con cái` (để trống hạng mục con; luật này đứng trước luật `Sức khỏe`).

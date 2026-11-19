@@ -109,7 +109,7 @@ Lời nhắc mẫu (hiện như lệnh "/" ở nhiều nền tảng): `tong_quan
 
 Mỗi công cụ đọc có tham số `scope` (tên hồ sơ/nhóm); gọi `list_scopes` trước để biết kết nối này xem được gì. Bỏ trống = phạm vi mặc định của kết nối (thường là nhóm gia đình); hỏi riêng một người thì truyền tên hồ sơ người đó.
 
-Thêm từ 19/11/2026: `get_financial_freedom` (chi phí sinh hoạt = chi thường xuyên + chi lớn bình quân 12 tháng, 5 mức tự do tài chính, số tháng sống được, kịch bản về hưu đã lưu và kết quả), `get_group_breakdown` (tài sản từng thành viên của nhóm), `get_capital_report` (báo cáo góp vốn), lời nhắc mẫu `tu_do_tai_chinh`. `get_categories` chỉ liệt kê hạng mục cha hợp lệ, kèm nhóm (sinh hoạt hay không), ví dụ và luật chọn hạng mục theo diễn giải (`category-rules.json`); `propose_transactions` tự đổi tên hạng mục con thành hạng mục cha + hạng mục con.
+Thêm từ 19/11/2026: `get_financial_freedom` (chi phí sinh hoạt = chi thường xuyên + chi lớn bình quân 12 tháng, 5 mức tự do tài chính, số tháng sống được, kịch bản về hưu đã lưu và kết quả), `get_group_breakdown` (tài sản từng thành viên của nhóm), `get_capital_report` (báo cáo góp vốn), lời nhắc mẫu `tu_do_tai_chinh`. `tra_so_hieu_hi`: tra sổ hiếu hỉ theo tên, mọi dịp (cưới, tang, thôi nôi...): họ đã đi nhà mình bao nhiêu, mình đã đi lại bao nhiêu, gợi ý lần tới. `get_categories` chỉ liệt kê hạng mục cha hợp lệ, kèm nhóm (sinh hoạt hay không), ví dụ và luật chọn hạng mục theo diễn giải (`category-rules.json`); `propose_transactions` tự đổi tên hạng mục con thành hạng mục cha + hạng mục con.
 
 ## Giao thức
 

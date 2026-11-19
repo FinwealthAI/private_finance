@@ -1,0 +1,105 @@
+// Chạy: cd WalletUIClone && node --test test/gifts.test.js
+// Sổ hiếu hỉ: đọc danh sách theo mẫu chuẩn, ghép diễn giải giao dịch với người trong sổ, trạng thái đáp lễ và gợi ý. Mọi tên ở đây là tên giả.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('fs');
+const os=require('os');
+const path=require('path');
+const gifts=require('../gifts');
+const goalImport=require('../goal-import');
+const {openDatabase}=require('../db');
+
+test('mẫu chuẩn: tệp mẫu đọc lại đúng; số đồng, vàng theo chỉ, tên gọi khác, cảnh báo số thiếu đơn vị và dòng thiếu tên',()=>{
+  const parsed=gifts.parseGuestSheets(goalImport.readSheets(Buffer.from(gifts.templateCsv()),'mau.csv'));
+  assert.equal(parsed.people.length,3);
+  assert.deepEqual(parsed.people.map(person=>[person.group,person.name,person.cash,person.gold,person.attendees]),[['Nội','Cô Ba',2_000_000,0,2],['Bạn ĐH','An',500_000,0,null],['Ngoại','Dì Tư',0,1,1]]);
+  assert.deepEqual(parsed.people[1].aliases,['An UEL','Anh An']);assert.equal(parsed.people[1].org,'UEL');
+  assert.deepEqual(parsed.totals,{people:3,cash:2_500_000,gold:1,givers:3});
+  const sheets=[{name:'Bạn bè',rows:[['','Bảng khách'],['Nhóm','Tên','Tiền mừng (đồng)','Vàng (chỉ)'],['Ban ĐH','Bình','1.000.000',''],['Ban ĐH','Cường','500',''],['','','300000',''],['Ban ĐH','Dũng','năm trăm',''],['TN_Cấp 2','Bình','700,000',''],['Ngoại','Dì Năm','','0,5']]},{name:'Ghi chú',rows:[['Việc cần làm']]}];
+  const out=gifts.parseGuestSheets(sheets);
+  assert.equal(out.people.length,5);
+  assert.equal(out.people.find(person=>person.name==='Dì Năm').gold,0.5);
+  assert.equal(out.people.find(person=>person.name==='Bình'&&person.group==='TN_Cấp 2').cash,700_000);
+  assert.ok(out.warnings.some(text=>/Cường.*nhỏ bất thường/.test(text)),'500 không có đơn vị: nhắc ghi đủ số đồng');
+  assert.ok(out.warnings.some(text=>/thiếu tên/.test(text)));
+  assert.ok(out.warnings.some(text=>/Dũng.*không phải số đồng/.test(text)));
+  assert.deepEqual(out.duplicates,[{name:'Bình',groups:['Ban ĐH','TN_Cấp 2']}],'trùng tên ở hai nhóm vẫn là hai người');
+  assert.equal(out.sheets.find(sheet=>sheet.name==='Ghi chú').skipped,true);
+});
+
+const PEOPLE=[{id:1,name:'Tiên',aliases:[]},{id:2,name:'Tiến',group:'Ban ĐH',aliases:[]},{id:3,name:'Tiến',group:'TN_Cấp 2',aliases:[]},{id:4,name:'Phú',aliases:[]},{id:5,name:'Đậu',aliases:[]},{id:6,name:'Gia đình Nhật',aliases:['Nhật']},{id:7,name:'Tuyền',aliases:[]}];
+const txn=(description,extra={})=>({id:'1',journalId:'1',profileId:'boss',date:'2022-05-01',amount:500_000,description,...extra});
+const match=description=>gifts.matchCandidates([txn(description)],PEOPLE)[0];
+
+test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi gõ, phân biệt dấu, chi phí đi, không khớp',()=>{
+  assert.deepEqual([match('Đám cưới Tiến').class,match('Đám cưới Tiến').parts[0].people],['ambiguous',[2,3]]);
+  assert.deepEqual([match('Đám cưới Tiên').class,match('Đám cưới Tiên').personIds],['sure',[1]],'Tiên không lẫn với Tiến');
+  const couple=match('Đám cưới Phú và Phi');assert.equal(couple.class,'sure');assert.deepEqual(couple.personIds,[4]);assert.deepEqual(couple.parts.map(part=>part.name),['Phú','Phi']);
+  assert.deepEqual(match('Đán cưới Đậu').personIds,[5],'lỗi gõ "Đán cưới"');
+  assert.deepEqual(match('Đám cưới bạn Nhật').personIds,[6],'tên gọi khác của hộ');
+  assert.equal(match('Đi grab đám cưới Tuyền').suggestedKind,'chi_phi_di');
+  assert.equal(match('Đám cưới Tuyền').suggestedKind,'mung');
+  assert.equal(match('Đám cưới Hoa').class,'none');
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Ăn trưa',category:'Lễ nghĩa',subcategory:'Weddings'}),true);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Ăn trưa',category:'Ăn tiệm'}),false);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Nhà vợ ăn cuối năm',category:'Lễ nghĩa'}),false,'"cuối" không phải "cưới"');
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'dam cuoi Tuan',category:'Khác'}),true,'gõ không dấu vẫn nhận');
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Ăn kỉ niệm ngày cưới',category:'Tình yêu'}),false,'kỉ niệm ngày cưới của mình');
+  // Mọi dịp hiếu hỉ, không chỉ đám cưới.
+  for(const [description,kind] of [['Viếng đám tang ba anh Hùng','tang'],['Phúng điếu bác Tư','tang'],['Mừng thôi nôi bé Na','thoi_noi'],['Đầy tháng con chị Lan','day_thang'],['Tân gia nhà Bình','tan_gia'],['Mừng thọ ông Năm','mung_tho'],['Đám hỏi Cường','hoi'],['Đám giỗ bác Ba','gio']]){
+    assert.equal(gifts.isGiftTransaction({type:'withdrawal',description,category:'Lễ nghĩa'}),true,description);
+    assert.equal(gifts.namesInDescription(description).kind,kind,description);
+  }
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Thăm hỏi sức khỏe',category:'Khác'}),false,'"hỏi" đứng một mình không phải đám hỏi');
+  assert.deepEqual(gifts.namesInDescription('Phúng điếu bác Tư').parts,['tu']);
+  assert.deepEqual(gifts.namesInDescription('Nhà vợ ăn cuối năm, đám cưới Tuấn').parts,['tuan'],'bỏ "ăn cuối", lấy "đám cưới"');
+  assert.equal(gifts.namesInDescription('Thăm hỏi đám tang bác Ba').kind,'tang');
+  assert.deepEqual(gifts.namesInDescription('Gửi phúng điếu ba vợ chú Thạnh').parts,['thanh']);
+  assert.deepEqual(gifts.namesInDescription('Đám tang nội vợ Duy').parts,['duy']);
+  assert.deepEqual(gifts.lookupDescription([{id:1,name:'Tiên',aliases:[]},{id:2,name:'Tiến',aliases:[]}],'Đám cưới Tiên').map(row=>row.id),[1]);
+  assert.deepEqual(gifts.findPeople([{id:2,name:'Tiến',group:'Ban ĐH',aliases:[]},{id:3,name:'Tiến',group:'TN_Cấp 2',aliases:[]}],'tien','cap 2').map(row=>row.id),[3]);
+});
+
+test('trạng thái đáp lễ và gợi ý: tiền tính trượt giá làm tròn 100.000, vàng cùng số chỉ theo giá hôm nay, chi phí đi không tính, liên kết treo được báo',()=>{
+  const people=[{id:1,name:'An',groupLabel:'Bạn ĐH',aliases:[]},{id:2,name:'Bình',groupLabel:'Nội',aliases:[]},{id:3,name:'Cường',groupLabel:'Bạn ĐH',aliases:[]},{id:4,name:'Dũng',groupLabel:'Bạn ĐH',aliases:[]},{id:5,name:'Em',groupLabel:'',aliases:[]},{id:6,name:'Phong',groupLabel:'',aliases:[]}];
+  const events=[{id:10,kind:'cuoi',title:'Đám cưới',date:'2019-12'}];
+  const received=[{personId:1,eventId:10,cash:500_000,gold:0,attendees:2},{personId:2,eventId:10,cash:0,gold:1,attendees:null},{personId:3,eventId:10,cash:500_000,gold:0},{personId:4,eventId:10,cash:1_000_000,gold:0}];
+  const transactions=[{id:'t1',journalId:'1',profileId:'boss',date:'2022-03-05',amount:500_000,description:'Đám cưới Cường'},{id:'t2',journalId:'2',profileId:'boss',date:'2018-04-01',amount:1_000_000,description:'Đám cưới Dũng'},{id:'t3',journalId:'3',profileId:'madam',date:'2023-01-01',amount:800_000,description:'Đám cưới Em'},{id:'t4',journalId:'4',profileId:'boss',date:'2022-03-05',amount:200_000,description:'Đi grab đám cưới Cường'}];
+  const links=[{personId:3,profileId:'boss',journalId:'1',kind:'mung'},{personId:3,profileId:'boss',journalId:'4',kind:'chi_phi_di'},{personId:4,profileId:'boss',journalId:'2',kind:'mung'},{personId:5,profileId:'madam',journalId:'3',kind:'mung'},{personId:6,profileId:'boss',journalId:'999',kind:'mung'}];
+  const view=gifts.bookView({people,events,received,links,transactions,today:'2026-11-19',gold:{price:90_000_000,history:[['2019-12-01',42_000_000],['2026-11-18',90_000_000]]},inflationSteps:[{from:2019,rate:4}]});
+  const row=name=>view.people.find(item=>item.name===name);
+  assert.equal(row('An').status,'chua_dap_le');
+  assert.equal(row('An').suggestion.from,500_000);
+  assert.ok(row('An').suggestion.to>=600_000&&row('An').suggestion.to%100_000===0,'500.000 sau gần 7 năm lạm phát 4%/năm, làm tròn lên 100.000');
+  assert.equal(row('An').suggestion.companions,1);
+  assert.equal(row('Bình').received[0].goldValueThen,4_200_000,'giá ngày cưới');
+  assert.equal(row('Bình').suggestion.gold,1);assert.equal(row('Bình').suggestion.goldValueToday,9_000_000);
+  assert.deepEqual([row('Cường').status,row('Cường').compare,row('Cường').givenTotal],['da_dap_le','tuong_duong',500_000],'khoản đi xe không cộng vào số đã mừng');
+  assert.equal(row('Dũng').status,'minh_di_truoc');
+  assert.equal(row('Em').status,'chi_minh_di');
+  assert.deepEqual(view.missingLinks.map(item=>item.name),['Phong']);
+  assert.equal(view.summary.chuaDapLe,2);
+  const noGold=gifts.bookView({people,events,received,links:[],transactions:[],today:'2026-11-19',gold:null,inflationSteps:[]});
+  assert.equal(noGold.people.find(item=>item.name==='Bình').suggestion.goldPriceMissing,true,'thiếu giá vàng: vẫn gợi ý số chỉ');
+  assert.equal(noGold.people.find(item=>item.name==='An').suggestion.to,500_000,'không có mốc lạm phát thì giữ đúng số họ mừng');
+});
+
+test('lưu trữ: nhập lại cùng người/dịp không sinh bản trùng; xóa người xóa luôn khoản nhận và liên kết',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-gifts-'));
+  try{
+    const store=openDatabase(path.join(dir,'t.db'));
+    for(let round=0;round<2;round++){
+      const event=store.saveGiftEvent('family',{kind:'cuoi',title:'Đám cưới',date:'2019-12'});
+      const id=store.upsertGiftPerson('family',{name:'An',groupLabel:'Bạn ĐH'});
+      store.upsertGiftReceived(id,event,{cash:500_000+round*100_000});
+      store.upsertGiftPerson('family',{name:'An',groupLabel:'TN_Cấp 2'});
+      store.linkGift({personId:id,profileId:'boss',journalId:'7'});
+    }
+    assert.equal(store.giftPeople('family').length,2);assert.equal(store.giftEvents('family').length,1);
+    assert.deepEqual(store.giftReceived('family').map(item=>item.cash),[600_000]);assert.equal(store.giftLinks('family').length,1);
+    assert.equal(store.giftPeople('other').length,0,'sổ theo nhóm');
+    store.deleteGiftPerson(store.giftPeople('family').find(person=>person.groupLabel==='Bạn ĐH').id);
+    assert.equal(store.giftReceived('family').length,0);assert.equal(store.giftLinks('family').length,0);
+    store.close();
+  }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});

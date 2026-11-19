@@ -1,0 +1,242 @@
+'use strict';
+// Giao diện Sổ hiếu hỉ (Báo cáo › Sổ hiếu hỉ): ai đã đi tiền các dịp của nhà mình (cưới, tang, thôi nôi...) bao nhiêu, mình đã đi lại bao nhiêu, lần tới nên đi khoảng bao nhiêu.
+//   - Danh sách người (tìm bỏ dấu, lọc nhóm/trạng thái), bấm để xem chi tiết: khoản họ mừng (sửa tay), các khoản mình đã đi (giao dịch Firefly, bỏ liên kết), sửa tên/nhóm/tên gọi khác.
+//   - Nhập danh sách theo MẪU CHUẨN (tải tệp mẫu, câu hướng dẫn cho AI chuyển bảng), xem trước rồi mới ghi.
+//   - Ghép khoản chi Lễ nghĩa trong Firefly với người trong sổ: app chỉ gợi ý (chắc chắn / nhiều khả năng / không khớp), người dùng xác nhận.
+//   - Thẻ gợi ý trong form ghi chép khi diễn giải có "cưới"... khớp người trong sổ, kèm ô "Liên kết khoản này".
+// Số liệu và quy tắc tính ở máy chủ (gifts.js); ở đây chỉ hiển thị và gửi thao tác.
+(function(){
+  const STATUS={chua_dap_le:['Chưa đáp lễ','warn'],da_dap_le:['Đã đáp lễ','pos'],minh_di_truoc:['Mình đi trước','info'],chi_minh_di:['Mình đã đi','muted'],chua_co:['Chưa có khoản nào','muted']};
+  const COMPARE={thap_hon:'thấp hơn số họ đi',tuong_duong:'tương đương số họ đi',cao_hon:'cao hơn số họ đi'};
+  const KIND_LABEL={mung:'Tiền đi (mừng/phúng)',chi_phi_di:'Chi phí đi lại (không tính)'};
+  const EVENT_KINDS=[['cuoi','Đám cưới'],['hoi','Đám hỏi'],['thoi_noi','Thôi nôi'],['day_thang','Đầy tháng'],['tan_gia','Tân gia'],['mung_tho','Mừng thọ'],['tang','Đám tang'],['gio','Đám giỗ'],['khac','Dịp khác']];
+  const plain=value=>String(value??'').toLowerCase().replace(/đ/g,'d').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const OCCASION=/\b(cuoi|dam\s*hoi|an\s*hoi|thoi\s*noi|day\s*thang|tan\s*gia|mung\s*tho|phung|vieng|dam\s*tang|dam\s*gio|dam\s*ma|ma\s*chay)\b/;
+  const monthText=value=>{const text=String(value||'');if(/^\d{4}-\d{2}-\d{2}/.test(text))return `${text.slice(8,10)}/${text.slice(5,7)}/${text.slice(0,4)}`;if(/^\d{4}-\d{2}$/.test(text))return `${text.slice(5,7)}/${text.slice(0,4)}`;return text||'—'};
+  const goldText=chi=>`${String(Math.round(chi*100)/100).replace('.',',')} chỉ`;
+
+  function create(ctx){
+    const {api,money,esc,toast,$}=ctx;
+    const st={data:null,mode:'list',filter:{q:'',group:'',status:''},open:null,match:null,matchTab:'sure',preview:null,file:null,event:{kind:'cuoi',title:'Đám cưới',date:''},hint:{people:[],selected:null,seq:0}};
+    const host=()=>$('#giftBook');
+    const icons=()=>window.lucide?.createIcons();
+    const fail=error=>toast(error.message||String(error),true);
+    const receivedText=row=>[row.receivedCash>0?money(row.receivedCash):'',row.receivedGold>0?goldText(row.receivedGold):''].filter(Boolean).join(' + ')||'—';
+    const suggestText=row=>{
+      const s=row.suggestion;if(!s)return '';
+      const parts=[];
+      if(s.to>0)parts.push(s.from===s.to?money(s.to):`${money(s.from)}–${money(s.to)}`);
+      if(s.gold>0)parts.push(`${goldText(s.gold)}${s.goldValueToday?` ≈ ${money(s.goldValueToday)} giá hôm nay`:s.goldPriceMissing?' (chưa có giá vàng hôm nay)':''}`);
+      return parts.join(' + ');
+    };
+
+    async function load(){
+      const box=host();if(!box)return;
+      if(!st.data)box.innerHTML='<div class="api-empty">Đang tải sổ hiếu hỉ...</div>';
+      try{st.data=(await api('/gifts')).data;render()}
+      catch(error){box.innerHTML=`<div class="api-empty api-error">${esc(error.message)}</div>`}
+    }
+    function render(){
+      const box=host();if(!box||!st.data)return;
+      box.innerHTML=st.mode==='import'?importHtml():st.mode==='match'?matchHtml():listHtml();icons();
+    }
+
+    // ----- Danh sách -----
+    function filtered(){
+      const query=plain(st.filter.q);
+      return st.data.people.filter(row=>(!query||[row.name,...(row.aliases||[]),row.org,row.group].some(value=>plain(value).includes(query)))&&(!st.filter.group||row.group===st.filter.group)&&(!st.filter.status||row.status===st.filter.status))
+        .sort((a,b)=>(a.status==='chua_dap_le'?0:1)-(b.status==='chua_dap_le'?0:1)||b.receivedValue-a.receivedValue||a.name.localeCompare(b.name,'vi'));
+    }
+    function listHtml(){
+      const data=st.data,sum=data.summary,groups=[...new Set(data.people.map(row=>row.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'));
+      const events=data.events.length?`<span class="muted">Dịp của nhà mình:</span>${data.events.map(event=>`<span class="gift-event"><b>${esc(event.title)}</b> · ${esc(monthText(event.date))}<button type="button" class="chart-btn compact-btn" data-gift-event="${event.id}">Sửa</button></span>`).join('')}`:'<span class="muted">Chưa có danh sách khách của dịp nào: bấm “Nhập danh sách”.</span>';
+      const editing=st.editEvent?data.events.find(event=>event.id===st.editEvent):null;
+      const eventForm=editing?`<div class="gift-form"><label>Tiêu đề<input type="text" class="form-input" id="giftEventTitle" maxlength="120" value="${esc(editing.title)}"></label><label>Tháng/năm<input type="month" class="form-input" id="giftEventDate" value="${esc(String(editing.date||'').slice(0,7))}"></label><button type="button" class="btn-save compact-btn" data-gift-action="save-event">Lưu</button><button type="button" class="btn-cancel compact-btn" data-gift-action="cancel-event">Hủy</button></div>`:'';
+      const metric=(label,value,small='')=>`<div class="report-metric"><span>${label}</span><strong>${value}</strong>${small?`<small>${small}</small>`:''}</div>`;
+      const goldToday=data.gold?.priceToday?` · vàng ≈ ${money(Math.round(sum.receivedGold*data.gold.priceToday))} giá hôm nay`:'';
+      const metrics=`<div class="report-metric-grid gift-metrics">${metric('Đã đi nhà mình',`${sum.givers} người`,`${money(sum.receivedCash)}${sum.receivedGold>0?` + ${goldText(sum.receivedGold)}`:''}${goldToday}`)}${metric('Chưa đáp lễ',`${sum.chuaDapLe} người`,'họ đã đi nhà mình, mình chưa đi lại')}${metric('Đã đáp lễ',`${sum.daDapLe+sum.minhDiTruoc} người`,sum.minhDiTruoc?`trong đó ${sum.minhDiTruoc} người mình đi trước`:'')}${metric('Mình đã đi',money(sum.givenTotal),sum.chiMinhDi?`${sum.chiMinhDi} người không có trong danh sách khách`:'')}</div>`;
+      return `<div class="settings-card gift-head"><div class="gift-head-top"><div><h3>Sổ hiếu hỉ · ${esc(data.book.name)}</h3><p class="muted">Dùng chung cho ${esc(data.book.members.join(', '))}. Ghi ai đã đi tiền (mừng hoặc phúng) các dịp hiếu hỉ của nhà mình và mình đã đi lại họ bao nhiêu. Khoản họ đi nhà mình chỉ lưu ở sổ (không tạo giao dịch); khoản mình đi là các khoản chi Lễ nghĩa đã có trong sổ thu chi, được liên kết vào từng người.</p></div></div>`
+        +`<div class="gift-events">${events}</div>${eventForm}${metrics}${missingHtml()}`
+        +`<div class="gift-toolbar"><input type="search" class="form-input compact" id="giftSearch" placeholder="Tìm tên (không cần dấu)..." value="${esc(st.filter.q)}" autocomplete="off">`
+        +`<select class="form-select compact" id="giftGroup"><option value="">Mọi nhóm</option>${groups.map(group=>`<option value="${esc(group)}" ${group===st.filter.group?'selected':''}>${esc(group)}</option>`).join('')}</select>`
+        +`<select class="form-select compact" id="giftStatus"><option value="">Mọi trạng thái</option>${Object.entries(STATUS).map(([key,[label]])=>`<option value="${key}" ${key===st.filter.status?'selected':''}>${label}</option>`).join('')}</select></div>`
+        +`<div class="gift-actions"><button type="button" class="btn-save compact-btn" data-gift-action="import"><i data-lucide="upload"></i> Nhập danh sách</button><button type="button" class="btn-cancel compact-btn" data-gift-action="match"><i data-lucide="link"></i> Ghép khoản đã đi</button><button type="button" class="btn-cancel compact-btn" data-gift-action="add"><i data-lucide="user-plus"></i> Thêm người</button></div>`
+        +(st.adding?personForm(null):'')+`</div><div id="giftListBox">${listItemsHtml()}</div>`;
+    }
+    const missingHtml=()=>st.data.missingLinks.length?`<p class="settings-note warn">${st.data.missingLinks.length} khoản đã liên kết không còn trong Firefly (đã xóa?): ${st.data.missingLinks.slice(0,5).map(item=>esc(item.name)).join(', ')}. Mở người đó để bỏ liên kết.</p>`:'';
+    // Phần danh sách vẽ riêng: gõ ô tìm chỉ vẽ lại phần này, không đụng ô đang gõ (bộ gõ tiếng Việt lặp chữ nếu ô nhập bị thay giữa chừng).
+    function listItemsHtml(){
+      const data=st.data,rows=filtered();
+      const list=rows.map(row=>{
+        const [label,cls]=STATUS[row.status]||STATUS.chua_co,open=st.open===row.id;
+        const mine=row.givenCount?`${money(row.givenTotal)}${row.givenCount>1?` (${row.givenCount} lần)`:''}`:'—';
+        return `<li class="gift-row${open?' open':''}"><button type="button" class="gift-row-main" data-gift-open="${row.id}"><span class="gift-name"><b>${esc(row.name)}</b><small class="muted">${esc([row.group,row.org].filter(Boolean).join(' · '))}</small></span>`
+          +`<span class="gift-cell"><small>Họ đi nhà mình</small>${esc(receivedText(row))}</span><span class="gift-cell"><small>Mình đi lại</small>${esc(mine)}</span>`
+          +`<span class="gift-status ${cls}">${label}${row.compare?`<small>${COMPARE[row.compare]}</small>`:''}</span>${row.suggestion?`<span class="gift-cell gift-suggest"><small>Gợi ý lần tới</small>${esc(suggestText(row))}</span>`:''}</button>${open?detailHtml(row):''}</li>`;
+      }).join('');
+      return `<p class="muted gift-count">${rows.length}/${data.people.length} người</p><ul class="gift-list">${list||'<li class="api-empty">Không có ai khớp bộ lọc.</li>'}</ul>`;
+    }
+    function personForm(row){
+      const id=row?row.id:'new';
+      return `<div class="gift-form" data-gift-form="${id}"><label>Tên<input type="text" class="form-input" data-field="name" maxlength="120" value="${esc(row?.name||'')}"></label><label>Nhóm<input type="text" class="form-input" data-field="group" maxlength="80" value="${esc(row?.group||'')}" placeholder="vd. Bạn ĐH"></label>`
+        +`<label>Nơi quen<input type="text" class="form-input" data-field="org" maxlength="80" value="${esc(row?.org||'')}"></label><label>Tên gọi khác <small class="muted">(cách nhau dấu ;)</small><input type="text" class="form-input" data-field="aliases" value="${esc((row?.aliases||[]).join('; '))}"></label>`
+        +`<label class="gift-wide">Ghi chú<input type="text" class="form-input" data-field="note" maxlength="300" value="${esc(row?.note||'')}"></label>`
+        +`<div class="gift-form-actions"><button type="button" class="btn-save compact-btn" data-gift-action="save-person" data-id="${id}">Lưu</button><button type="button" class="btn-cancel compact-btn" data-gift-action="cancel-person">Hủy</button>${row?`<button type="button" class="btn-cancel compact-btn danger" data-gift-action="delete-person" data-id="${id}">Xóa khỏi sổ</button>`:''}</div></div>`;
+    }
+    function detailHtml(row){
+      const events=st.data.events,received=events.map(event=>{
+        const got=row.received.find(item=>item.eventId===event.id);
+        const value=got?[got.cash>0?money(got.cash):'',got.gold>0?`${goldText(got.gold)}${got.goldValueThen?` (≈ ${money(got.goldValueThen)} lúc đó`:''}${got.goldValueToday?`${got.goldValueThen?', ':' (≈ '}${money(got.goldValueToday)} hôm nay)`:got.goldValueThen?')':''}`:''].filter(Boolean).join(' + '):'chưa ghi';
+        return `<div class="gift-line"><span><b>${esc(event.title)}</b> · ${esc(monthText(event.date))}: ${esc(value)}${got?.attendees?` · đi ${got.attendees} người`:''}</span>`
+          +`<span class="gift-inline" data-gift-received="${event.id}"><input type="text" inputmode="numeric" class="form-input compact" data-field="cash" placeholder="tiền (đồng)" value="${got?.cash||''}"><input type="text" inputmode="decimal" class="form-input compact" data-field="gold" placeholder="vàng (chỉ)" value="${got?.gold||''}"><input type="text" inputmode="numeric" class="form-input compact" data-field="attendees" placeholder="số người" value="${got?.attendees??''}"><button type="button" class="btn-cancel compact-btn" data-gift-action="save-received" data-id="${row.id}" data-event="${event.id}">Lưu</button></span></div>`;
+      }).join('')||'<p class="muted">Chưa có dịp nào của nhà mình (nhập danh sách để tạo).</p>';
+      const given=row.given.map(item=>item.missing?`<div class="gift-line warn"><span>Khoản #${esc(item.journalId)} không còn trong sổ thu chi</span><button type="button" class="btn-cancel compact-btn" data-gift-action="unlink" data-id="${row.id}" data-profile="${esc(item.profileId)}" data-journal="${esc(item.journalId)}">Bỏ liên kết</button></div>`
+        :`<div class="gift-line"><span>${esc(monthText(item.date))} · ${esc(item.description)} <small class="muted">${esc(item.profileName)}${item.sharedWith?.length?` · chung với ${esc(item.sharedWith.join(', '))}`:''}${item.kind!=='mung'?` · ${KIND_LABEL[item.kind]}`:''}</small></span><b>${money(item.amount)}</b><button type="button" class="btn-cancel compact-btn" data-gift-action="unlink" data-id="${row.id}" data-profile="${esc(item.profileId)}" data-journal="${esc(item.journalId)}">Bỏ liên kết</button></div>`).join('')
+        ||'<p class="muted">Chưa liên kết khoản nào. Dùng “Ghép khoản đã đi”, hoặc tick “Liên kết” khi ghi khoản đi đám mới.</p>';
+      const s=row.suggestion;
+      const suggest=s?`<p class="gift-suggest-note">Gợi ý lần tới (chỉ để tham khảo): <b>${esc(suggestText(row))}</b>${s.to>s.from&&s.factor>1?` · số họ đi ${monthText(s.since)} tính trượt giá ×${String(s.factor).replace('.',',')} theo mốc lạm phát ở Cài đặt`:''}${s.companions?` · họ đi kèm ${s.companions} người, tự cân nhắc thêm`:''}.</p>`:'';
+      return `<div class="gift-detail"><h4>Họ đi nhà mình</h4>${received}<h4>Mình đã đi lại</h4>${given}${suggest}<details class="gift-edit"${st.editPerson===row.id?' open':''}><summary>Sửa tên, nhóm, tên gọi khác</summary>${personForm(row)}</details></div>`;
+    }
+
+    // ----- Nhập danh sách theo mẫu -----
+    function importHtml(){
+      const data=st.data,p=st.preview;
+      const columns=data.template.map(item=>`<li><b>${esc(item.label)}</b>: ${esc(item.hint)}</li>`).join('');
+      let preview='';
+      if(p){
+        const sheets=p.sheets.map(sheet=>sheet.skipped?`<li class="warn">${esc(sheet.name)}: bỏ qua · ${esc(sheet.reason)}</li>`:`<li><b>${esc(sheet.name)}</b>: ${sheet.rows} người · ${money(sheet.cash)}${sheet.gold>0?` + ${goldText(sheet.gold)}`:''}${sheet.missing.length?` <small class="muted">(không có cột ${esc(sheet.missing.join(', '))})</small>`:''}</li>`).join('');
+        const rows=p.people.slice(0,40).map(person=>`<tr><td>${esc(person.group)}</td><td>${esc(person.name)}${person.org?` <small class="muted">${esc(person.org)}</small>`:''}</td><td class="num-col">${person.cash?money(person.cash):''}</td><td class="num-col">${person.gold?goldText(person.gold):''}</td><td class="num-col">${person.attendees??''}</td></tr>`).join('');
+        preview=`<div class="settings-card"><h3>Xem trước: ${p.totals.people} người (${p.newPeople} mới, ${p.updatedPeople} cập nhật) · ${money(p.totals.cash)}${p.totals.gold>0?` + ${goldText(p.totals.gold)}`:''}</h3><ul class="gift-sheets">${sheets}</ul>`
+          +(p.duplicates.length?`<p class="settings-note">Trùng tên ở nhiều nhóm (vẫn là người khác nhau, khi ghép giao dịch sẽ hỏi chọn): ${p.duplicates.slice(0,12).map(item=>`${esc(item.name)} (${esc(item.groups.join(', '))})`).join('; ')}.</p>`:'')
+          +(p.warnings.length?`<div class="settings-note warn"><b>${p.warnings.length} cảnh báo:</b><ul>${p.warnings.slice(0,30).map(text=>`<li>${esc(text)}</li>`).join('')}</ul></div>`:'<p class="settings-note pos">Không có cảnh báo.</p>')
+          +`<div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Nhóm</th><th>Tên</th><th class="num-col">Tiền</th><th class="num-col">Vàng</th><th class="num-col">Số người</th></tr></thead><tbody>${rows}</tbody></table></div>${p.people.length>40?`<p class="muted">… và ${p.people.length-40} người nữa.</p>`:''}`
+          +`<div class="gift-form-actions"><button type="button" class="btn-save" data-gift-action="commit-import">Ghi ${p.totals.people} người vào sổ</button><button type="button" class="btn-cancel" data-gift-action="reset-import">Chọn tệp khác</button></div></div>`;
+      }
+      return `<div class="settings-card"><div class="gift-head-top"><h3>Nhập danh sách khách một dịp của nhà mình</h3><button type="button" class="btn-cancel compact-btn" data-gift-action="back">← Về sổ</button></div>`
+        +`<ol class="gift-steps"><li><b>Chuyển bảng của bạn sang mẫu chuẩn.</b> <a href="/api/gifts/template" download class="card-link">Tải tệp mẫu (CSV)</a>. Các cột:<ul>${columns}</ul>`
+        +`Có thể nhờ AI chuyển: dán bảng của bạn kèm câu sau rồi lưu kết quả thành .csv hoặc .xlsx.<textarea class="form-input gift-prompt" id="giftPrompt" readonly rows="4">${esc(data.aiPrompt)}</textarea><button type="button" class="btn-cancel compact-btn" data-gift-action="copy-prompt">Chép câu hướng dẫn</button></li>`
+        +`<li><b>Dịp của nhà mình</b> <small class="muted">(nhập dịp nào thì danh sách là khách của dịp đó; nhập tiếp dịp khác vào cùng sổ được)</small><div class="gift-form"><label>Loại dịp<select class="form-select" id="giftImportKind">${EVENT_KINDS.map(([key,label])=>`<option value="${key}" ${key===st.event.kind?'selected':''}>${label}</option>`).join('')}</select></label><label>Tiêu đề<input type="text" class="form-input" id="giftImportTitle" maxlength="120" value="${esc(st.event.title)}" placeholder="vd. Đám cưới Tín – Hà, Thôi nôi Sonic"></label><label>Tháng/năm <small class="muted">(mốc tính trượt giá)</small><input type="month" class="form-input" id="giftImportDate" value="${esc(st.event.date)}"></label></div></li>`
+        +`<li><b>Chọn tệp</b> (.xlsx hoặc .csv, tối đa 2 MB) <input type="file" id="giftFile" accept=".xlsx,.csv,text/csv"> <button type="button" class="btn-save compact-btn" data-gift-action="preview">Xem trước</button><p class="muted">Xem trước chưa ghi gì. Nhập lại cùng tệp thì cập nhật, không sinh người trùng.</p></li></ol></div>${preview}`;
+    }
+    const fileBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Không đọc được tệp.'));reader.readAsDataURL(file)});
+    async function runImport(mode){
+      const file=st.file||$('#giftFile')?.files?.[0];if(!file)throw new Error('Chọn tệp danh sách trước.');
+      st.file=file;st.event={kind:$('#giftImportKind')?.value||st.event.kind,title:$('#giftImportTitle')?.value||st.event.title,date:$('#giftImportDate')?.value||st.event.date};
+      const body={fileName:file.name,data:await fileBase64(file),mode,event:{kind:st.event.kind,title:st.event.title,date:st.event.date}};
+      return (await api('/gifts/import',{method:'POST',body:JSON.stringify(body)})).data;
+    }
+
+    // ----- Ghép khoản mình đã đi -----
+    function matchHtml(){
+      const m=st.match;if(!m)return '<div class="api-empty">Đang tìm các khoản chi đi đám (cưới, tang, thôi nôi...) chưa liên kết...</div>';
+      const people=m.people,byId=new Map(people.map(person=>[person.id,person])),label=person=>`${person.name}${person.group||person.org?` (${[person.group,person.org].filter(Boolean).join(' · ')})`:''}`;
+      const tabs=[['sure','Chắc chắn'],['ambiguous','Nhiều khả năng'],['none','Không khớp']];
+      const rows=m.rows.filter(row=>row.class===st.matchTab);
+      const options=row=>{
+        const suggested=[...new Set(row.parts.flatMap(part=>part.people))],first=row.personIds[0]||'';
+        const others=people.filter(person=>!suggested.includes(person.id)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+        return `<option value="">— chọn người —</option>${suggested.length?`<optgroup label="Khớp tên">${suggested.map(id=>`<option value="${id}" ${id===first?'selected':''}>${esc(label(byId.get(id)))}</option>`).join('')}</optgroup>`:''}<optgroup label="Tất cả">${others.map(person=>`<option value="${person.id}">${esc(label(person))}</option>`).join('')}</optgroup>`;
+      };
+      const list=rows.map(row=>{
+        const index=m.rows.indexOf(row),part=row.parts.find(item=>!item.people.length)?.name||row.parts[0]?.name||'';
+        return `<li class="gift-match" data-match="${index}"><label class="gift-match-check"><input type="checkbox" data-match-check ${row.class==='sure'?'checked':''}></label><div class="gift-match-main"><div><b>${esc(row.description)}</b> <small class="muted">${esc(monthText(row.date))} · ${esc(row.profileName)}${row.subcategory?` · ${esc(row.category)} › ${esc(row.subcategory)}`:''}</small></div>`
+          +`<div class="gift-match-controls"><b>${money(row.amount)}</b><select class="form-select compact" data-match-person>${options(row)}</select><select class="form-select compact" data-match-kind><option value="mung" ${row.suggestedKind==='mung'?'selected':''}>Tiền đi (mừng/phúng)</option><option value="chi_phi_di" ${row.suggestedKind==='chi_phi_di'?'selected':''}>Chi phí đi lại (không tính)</option></select>`
+          +`${part?`<label class="gift-alias"><input type="checkbox" data-match-alias value="${esc(part)}"> nhớ “${esc(part)}” là tên gọi khác</label>`:''}</div></div></li>`;
+      }).join('');
+      return `<div class="settings-card"><div class="gift-head-top"><h3>Ghép khoản mình đã đi</h3><button type="button" class="btn-cancel compact-btn" data-gift-action="back">← Về sổ</button></div>`
+        +`<p class="muted">Các khoản chi Lễ nghĩa › Weddings / Thăm hỏi, hoặc diễn giải nhắc một dịp (cưới, hỏi, thôi nôi, đầy tháng, tân gia, mừng thọ, tang, viếng, giỗ...), chưa liên kết. App chỉ gợi ý người theo tên trong diễn giải; bạn chọn và bấm liên kết. Khoản đi xe, thuê đồ, trang điểm... chọn “Chi phí đi lại” để không tính vào số đã đi. Khoản không phải đi tiền cho ai (vd. chi phí tổ chức dịp của nhà mình) thì đánh dấu rồi bấm “Bỏ qua” để không hiện lại.${m.ignored?` Đã bỏ qua ${m.ignored} khoản · <button type="button" class="card-link" data-gift-action="restore-ignored">hiện lại</button>.`:''}</p>`
+        +`<div class="goal-seg gift-tabs">${tabs.map(([key,text])=>`<button type="button" class="goal-seg-btn ${st.matchTab===key?'active':''}" data-match-tab="${key}">${text} (${m.counts[key]})</button>`).join('')}</div>`
+        +`<ul class="gift-match-list">${list||'<li class="api-empty">Không có khoản nào ở mục này.</li>'}</ul>${rows.length?'<div class="gift-form-actions"><button type="button" class="btn-save" data-gift-action="link-selected">Liên kết các dòng đã chọn</button><button type="button" class="btn-cancel" data-gift-action="ignore-selected">Bỏ qua các dòng đã chọn</button></div>':''}</div>`;
+    }
+    async function loadMatch(){st.match=null;render();st.match=(await api('/gifts/match-candidates')).data;if(!st.match.counts[st.matchTab])st.matchTab=['sure','ambiguous','none'].find(key=>st.match.counts[key])||'sure';render()}
+
+    // ----- Sự kiện -----
+    function bind(){
+      const box=host();if(!box||box.dataset.bound)return;box.dataset.bound='1';
+      box.addEventListener('input',event=>{
+        if(event.target.id==='giftSearch'){st.filter.q=event.target.value;const list=$('#giftListBox');if(list){list.innerHTML=listItemsHtml();icons()}}
+      });
+      box.addEventListener('change',event=>{
+        if(event.target.id==='giftGroup'||event.target.id==='giftStatus'){st.filter[event.target.id==='giftGroup'?'group':'status']=event.target.value;const list=$('#giftListBox');if(list){list.innerHTML=listItemsHtml();icons()}}
+        else if(event.target.id==='giftFile'){st.file=event.target.files?.[0]||null;st.preview=null}
+        else if(event.target.matches('[data-match-person]')){const check=event.target.closest('[data-match]')?.querySelector('[data-match-check]');if(check&&event.target.value)check.checked=true}
+      });
+      box.addEventListener('click',async event=>{
+        const tab=event.target.closest('[data-match-tab]');if(tab){st.matchTab=tab.dataset.matchTab;render();return}
+        const open=event.target.closest('[data-gift-open]');if(open){const id=Number(open.dataset.giftOpen);st.open=st.open===id?null:id;st.editPerson=null;render();return}
+        const editEvent=event.target.closest('[data-gift-event]');if(editEvent){st.editEvent=Number(editEvent.dataset.giftEvent);render();return}
+        const button=event.target.closest('[data-gift-action]');if(!button)return;
+        const action=button.dataset.giftAction;button.disabled=true;
+        try{
+          if(action==='import'){st.mode='import';st.preview=null;st.file=null;render()}
+          else if(action==='match'){st.mode='match';await loadMatch()}
+          else if(action==='back'){st.mode='list';st.preview=null;st.file=null;await load()}
+          else if(action==='add'){st.adding=true;render()}
+          else if(action==='cancel-person'){st.adding=false;st.editPerson=null;render()}
+          else if(action==='cancel-event'){st.editEvent=null;render()}
+          else if(action==='save-event'){await api(`/gifts/events/${st.editEvent}`,{method:'PUT',body:JSON.stringify({title:$('#giftEventTitle').value,date:$('#giftEventDate').value})});st.editEvent=null;toast('Đã lưu dịp.');await load()}
+          else if(action==='copy-prompt'){const text=$('#giftPrompt').value;try{await navigator.clipboard.writeText(text);toast('Đã chép câu hướng dẫn.')}catch{$('#giftPrompt').select();toast('Hãy chép đoạn đã chọn.')}}
+          else if(action==='preview'){st.preview=await runImport('preview');render()}
+          else if(action==='reset-import'){st.preview=null;st.file=null;render()}
+          else if(action==='commit-import'){const result=await runImport('commit');toast(`Đã ghi ${result.saved} người (${result.newPeople} mới) vào sổ.`);st.mode='list';st.preview=null;st.file=null;await load()}
+          else if(action==='save-person'){
+            const form=button.closest('[data-gift-form]'),field=name=>form.querySelector(`[data-field="${name}"]`).value,id=button.dataset.id;
+            const body=JSON.stringify({name:field('name'),group:field('group'),org:field('org'),aliases:field('aliases'),note:field('note')});
+            if(id==='new'){await api('/gifts/people',{method:'POST',body});st.adding=false}else await api(`/gifts/people/${id}`,{method:'PUT',body});
+            toast('Đã lưu.');await load();
+          }
+          else if(action==='delete-person'){if(!confirm('Xóa người này khỏi sổ? Khoản họ mừng và các liên kết sẽ mất (giao dịch trong sổ thu chi giữ nguyên).'))return;await api(`/gifts/people/${button.dataset.id}`,{method:'DELETE'});st.open=null;toast('Đã xóa khỏi sổ.');await load()}
+          else if(action==='save-received'){
+            const line=button.closest('[data-gift-received]'),value=name=>line.querySelector(`[data-field="${name}"]`).value.trim();
+            const number=text=>text===''?0:Number(text.replace(/[.\s]/g,'').replace(',','.'));
+            await api(`/gifts/people/${button.dataset.id}`,{method:'PUT',body:JSON.stringify({received:{eventId:Number(button.dataset.event),cash:number(value('cash')),gold:Number(value('gold').replace(',','.'))||0,attendees:value('attendees')}})});
+            toast('Đã lưu khoản họ mừng.');await load();
+          }
+          else if(action==='unlink'){await api(`/gifts/links?personId=${button.dataset.id}&profileId=${encodeURIComponent(button.dataset.profile)}&journalId=${encodeURIComponent(button.dataset.journal)}`,{method:'DELETE'});toast('Đã bỏ liên kết.');await load()}
+          else if(action==='ignore-selected'){
+            const items=[...host().querySelectorAll('[data-match]')].filter(line=>line.querySelector('[data-match-check]')?.checked).map(line=>st.match.rows[Number(line.dataset.match)]).map(row=>({profileId:row.profileId,journalId:row.journalId}));
+            if(!items.length)throw new Error('Chưa chọn dòng nào.');
+            await api('/gifts/ignore',{method:'POST',body:JSON.stringify({items})});toast(`Đã bỏ qua ${items.length} khoản.`);await loadMatch();
+          }
+          else if(action==='restore-ignored'){await api('/gifts/ignore',{method:'POST',body:JSON.stringify({restore:true})});await loadMatch()}
+          else if(action==='link-selected'){
+            const items=[];
+            for(const line of host().querySelectorAll('[data-match]')){
+              if(!line.querySelector('[data-match-check]')?.checked)continue;
+              const row=st.match.rows[Number(line.dataset.match)],personId=Number(line.querySelector('[data-match-person]').value);
+              if(!personId)throw new Error(`Chưa chọn người cho “${row.description}”.`);
+              const aliasBox=line.querySelector('[data-match-alias]');
+              items.push({personId,profileId:row.profileId,journalId:row.journalId,kind:line.querySelector('[data-match-kind]').value,...(aliasBox?.checked&&aliasBox.value?{alias:aliasBox.value}:{})});
+            }
+            if(!items.length)throw new Error('Chưa chọn dòng nào.');
+            await api('/gifts/links',{method:'POST',body:JSON.stringify({items})});toast(`Đã liên kết ${items.length} khoản.`);await loadMatch();
+          }
+        }catch(error){fail(error)}finally{button.disabled=false}
+      });
+    }
+
+    // ----- Thẻ gợi ý trong form ghi chép -----
+    // Gọi khi diễn giải đổi (cùng nhịp với gợi ý hạng mục). Trả về id người được tick để gửi kèm khi lưu khoản chi mới.
+    async function txnHint(description,{type,editing}={}){
+      const box=$('#txnGiftHint');if(!box)return;
+      const seq=++st.hint.seq;
+      if(type!=='expense'||editing||!OCCASION.test(plain(description))){st.hint={people:[],selected:null,seq};box.hidden=true;box.innerHTML='';return}
+      let data=null;try{data=(await api(`/gifts/lookup?description=${encodeURIComponent(description)}`)).data}catch{data=null}
+      if(seq!==st.hint.seq)return;
+      const people=data?.people||[];st.hint.people=people;st.hint.selected=people.length===1?people[0].id:null;
+      if(!people.length){box.hidden=true;box.innerHTML='';return}
+      box.hidden=false;
+      box.innerHTML=`<div class="gift-hint-title"><i data-lucide="gift"></i> Sổ hiếu hỉ</div>`+people.slice(0,4).map(row=>{
+        const got=row.received.at(-1),when=got?.event?` (${got.event.title}, ${monthText(got.event.date)})`:'',mine=row.givenCount?` · mình đã đi ${money(row.givenTotal)}`:'';
+        return `<label class="gift-hint-row"><input type="${people.length>1?'radio':'checkbox'}" name="txnGiftPerson" value="${row.id}" ${st.hint.selected===row.id?'checked':''}><span><b>${esc(row.name)}</b>${row.group?` (${esc(row.group)})`:''}${row.received.length?` đã đi nhà mình ${esc(receivedText(row))}${esc(when)}`:' chưa đi nhà mình dịp nào'}${esc(mine)}${row.suggestion?` · gợi ý <b>${esc(suggestText(row))}</b>`:''}<small class="muted">Liên kết khoản này với ${esc(row.name)}</small></span></label>`;
+      }).join('');
+      box.querySelectorAll('input[name="txnGiftPerson"]').forEach(input=>input.addEventListener('change',()=>{st.hint.selected=input.checked?Number(input.value):null;if(input.type==='checkbox'&&!input.checked)st.hint.selected=null}));
+      icons();
+    }
+    const selectedGiftPerson=()=>st.hint.selected;
+    function resetHint(){st.hint={people:[],selected:null,seq:st.hint.seq+1};const box=$('#txnGiftHint');if(box){box.hidden=true;box.innerHTML=''}}
+
+    return {load:async()=>{bind();await load()},render,txnHint,selectedGiftPerson,resetHint};
+  }
+  window.FinwealthGiftBook={create};
+})();

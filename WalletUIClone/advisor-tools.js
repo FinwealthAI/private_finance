@@ -313,6 +313,17 @@ function categoriesDigest(categories,taxonomy,rules=null,groupMap=null){
     ...(legacy.length?{legacyNames:legacy.slice(0,60)}:{}),
     note:'Chỉ dùng đúng các tên trong categories cho category/subcategory khi ghi sổ (types rỗng = hạng mục chưa dùng lần nào). rules: luật chọn hạng mục theo diễn giải, xét theo thứ tự (vd. đám cưới → Lễ nghĩa › Weddings; cả nhà đi ăn → Ăn tiệm; trả thẻ tín dụng không phải chi tiêu). legacyNames: tên cũ/hạng mục con còn trong sổ, KHÔNG dùng để ghi mới (tên → hạng mục cha đúng). group: nhóm hạng mục, chỉ nhóm "Chi phí sinh hoạt" tính vào chi phí sinh hoạt. Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn) không ghi bằng propose_transactions.'};
 }
+// Sổ hiếu hỉ (mọi dịp: cưới, tang, thôi nôi...): người khớp tên, khoản họ đi nhà mình, các khoản mình đã đi (giao dịch đã liên kết) và số gợi ý cho lần tới.
+const GIFT_STATUS={chua_dap_le:'chưa đáp lễ (họ đã đi nhà mình, mình chưa đi lại)',da_dap_le:'đã đáp lễ',minh_di_truoc:'mình đi trước (mình đi họ trước khi họ đi nhà mình)',chi_minh_di:'mình đã đi, họ không có trong danh sách khách các dịp của nhà mình',chua_co:'chưa có khoản nào'};
+function giftDigest(data){
+  return {book:data.book?.name,events:(data.events||[]).map(event=>({title:event.title,kind:event.kindLabel,date:event.date})),goldPricePerChiToday:data.gold?.priceToday??null,matches:data.count,
+    people:(data.people||[]).map(row=>({name:row.name,group:row.group||undefined,org:row.org||undefined,aliases:row.aliases?.length?row.aliases:undefined,
+      received:row.received.map(item=>({event:item.event?.title,date:item.event?.date,cash:num(item.cash),goldChi:item.gold||undefined,goldValueThen:item.goldValueThen??undefined,goldValueToday:item.goldValueToday??undefined,attendees:item.attendees??undefined})),
+      given:row.given.filter(item=>!item.missing).map(item=>({date:item.date,description:text(item.description,80),amount:num(item.amount),profile:item.profileName,kind:item.kind==='mung'?'tiền đi (mừng/phúng)':'chi phí đi lại (không tính)'})),
+      givenTotal:num(row.givenTotal),status:GIFT_STATUS[row.status]||row.status,compare:row.compare||undefined,
+      suggestionNextTime:row.suggestion?{cashFrom:num(row.suggestion.from)||undefined,cashTo:num(row.suggestion.to)||undefined,goldChi:row.suggestion.gold||undefined,goldValueToday:row.suggestion.goldValueToday??undefined,inflatedSince:row.suggestion.since,companions:row.suggestion.companions||undefined}:null})),
+    note:'Sổ hiếu hỉ của nhóm gia đình, mọi dịp (cưới, hỏi, thôi nôi, đầy tháng, tân gia, mừng thọ, tang, giỗ). received = họ đi tiền các dịp của nhà mình (lưu trong sổ); given = khoản chi mình đã đi họ, đã liên kết; gợi ý = số họ đi tới số đã tính trượt giá theo lạm phát chung (làm tròn lên 100.000), vàng thì đi lại cùng số chỉ. Trùng tên nhiều người thì hỏi lại người dùng là ai (dựa vào group/org).'};
+}
 // Thành phần của hồ sơ nhóm: tài sản ròng riêng của từng thành viên và phần mỗi người đã góp vào tài sản chung.
 function groupBreakdownDigest(data){
   return {asOf:data.asOf,members:(data.members||[]).map(item=>({name:item.name,label:item.label,common:item.common||undefined,netWorth:num(item.netWorth)})),
@@ -483,6 +494,9 @@ const TOOLS=[
       const [goals,scenario]=query?await Promise.all([reader.get('/api/goals',{},input.scope).catch(()=>null),reader.get('/api/health/runway-scenario',query,input.scope).catch(()=>null)]):[null,null];
       return freedomLib.freedomReport({health:data,goals,scenarioPeople:scenario?.people||null,level:input.level,tier:input.tier});
     }},
+  {name:'tra_so_hieu_hi',description:'Sổ hiếu hỉ (mọi dịp: cưới, hỏi, thôi nôi, đầy tháng, tân gia, mừng thọ, tang, giỗ): tra một người theo tên: họ đã đi tiền các dịp của nhà mình bao nhiêu (tiền/vàng), mình đã đi lại họ bao nhiêu, trạng thái đáp lễ và số gợi ý cho lần tới. Dùng cho câu hỏi kiểu "Tiên đi đám cưới mình bao nhiêu?", "đi đám tang ba của X nên phúng bao nhiêu?".',
+    input_schema:schema({name:{type:'string',minLength:1,maxLength:80,description:'Tên người cần tra (không cần dấu).'},group:{type:'string',maxLength:80,description:'Tùy chọn: nhóm hoặc nơi quen để phân biệt người trùng tên (vd. Bạn ĐH, UEL).'},scope:scopeProp},['name']),
+    async run({reader,input}){return giftDigest(await reader.get('/api/gifts/lookup',{name:input.name,group:input.group},input.scope))}},
   {name:'get_group_breakdown',description:'Chỉ cho NHÓM (vd. Cả nhà): tài sản ròng riêng của từng thành viên và phần mỗi người đã góp vào tài sản chung.',input_schema:schema({scope:scopeProp}),
     async run({reader,input}){
       const id=await reader.resolveScope(input.scope),kind=(await reader.scopes()).list.find(item=>item.id===id)?.kind;

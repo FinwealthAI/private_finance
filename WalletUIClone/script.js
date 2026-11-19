@@ -892,8 +892,11 @@ document.addEventListener('DOMContentLoaded', () => {
     debt:{title:'Nợ & cho vay',desc:'Chỉ số nợ, các khoản cho vay và đi vay',health:true},
     investments:{title:'Hiệu quả đầu tư',desc:'Lợi suất từng kênh · mua bán và hạch toán ở Tài khoản › Đầu tư',health:true},
     capital:{title:'Góp vốn',desc:'Ai đã góp bao nhiêu vào tài sản chung · theo tháng, theo tài sản và từng khoản',period:true,custom:true},
-    insurance:{title:'Chi phí bảo hiểm',desc:'Tiền đã đóng, chi phí công ty bảo hiểm đã trừ và số dư từng hợp đồng · không tính vào tài sản'}
+    insurance:{title:'Chi phí bảo hiểm',desc:'Tiền đã đóng, chi phí công ty bảo hiểm đã trừ và số dư từng hợp đồng · không tính vào tài sản'},
+    gifts:{title:'Sổ hiếu hỉ',desc:'Ai đã đi tiền các dịp của nhà mình (cưới, tang, thôi nôi...), mình đã đi lại bao nhiêu · gợi ý số tiền lần tới'}
   };
+  // Sổ hiếu hỉ (gift-book-ui.js): trang trong Báo cáo + thẻ gợi ý ở form ghi chép.
+  const GB=window.FinwealthGiftBook.create({api,money,esc,toast,$});
   const LEGACY_REPORT_VIEWS={overview:'cashflow'};
   async function ensureHealth(){if(state.health&&Date.now()-(state.loadedAt.health||0)<60_000)return state.health;const result=await api('/health');state.health=result.data;state.loadedAt.health=Date.now();return state.health}
   // Thẻ sức khỏe tài chính ở Trang chủ: tải riêng, không chặn phần tài khoản/giao dịch hiện ra trước.
@@ -949,7 +952,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(view==='cashflow')renderFlowCharts(health);else if(view==='runway')renderHealthRunway(health);else if(view==='networth')renderNetWorth(health);else if(view==='debt')renderDebtSummary(health);else if(view==='investments')renderHealthInvestments(health);
   }
   async function loadReportView(force=false){
-    const view=state.reportView,config=REPORT_VIEWS[view];if(view==='budget')return loadBudgets();
+    const view=state.reportView,config=REPORT_VIEWS[view];if(view==='budget')return loadBudgets();if(view==='gifts')return GB.load();
     const results=await Promise.allSettled([config.health&&ensureHealth(),config.period&&!config.custom&&ensurePeriodTransactions(),view==='capital'&&loadCapitalReport(),view==='debt'&&loadDebtReport(force),view==='insurance'&&loadInsuranceData()]),failed=results.find(result=>result.status==='rejected');
     if(failed)toast(`Không tải được báo cáo: ${failed.reason?.message||failed.reason}`,true);
     if(view===state.reportView){renderReportView();lucide.createIcons()}
@@ -4162,7 +4165,7 @@ document.addEventListener('DOMContentLoaded', () => {
   async function ensureProperties(){if(state.properties&&Date.now()-state.propertiesAt<60000)return;try{state.properties=(await api('/properties')).data}catch{state.properties=[]}state.propertiesAt=Date.now()}
   function syncPropertyRow(){const row=$('#txnPropertyRow');if(row)row.hidden=!['expense','income'].includes(state.type)||!(state.properties||[]).length}
   function renderPropertyOptions(){const select=$('#txnProperty');if(!select)return;const list=state.properties||[],labels=new Set(list.map(item=>item.profileLabel)),keep=select.value||state.pendingProperty||'';select.innerHTML='<option value="">Không gắn</option>'+list.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}${labels.size>1?` (${esc(item.profileLabel)})`:''}</option>`).join('');select.value=list.some(item=>String(item.id)===String(keep))?String(keep):'';state.pendingProperty='';syncPropertyRow()}
-  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
+  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');GB.resetHint();state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
   const AMOUNT_ALLOWED=/[^0-9+\-*/().,\s]/g;
   function evaluateAmountExpression(raw){
     const text=String(raw??'').replace(/,/g,'').replace(/[x×X]/g,'*').replace(/[÷:]/g,'/').replace(/\s+/g,'');
@@ -4230,7 +4233,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(c.destination!=='fixed'&&!destinationId)return toast('Vui lòng chọn tài khoản đích.',true);
     if(sourceId&&destinationId&&sourceId===destinationId)return toast('Tài khoản nguồn và đích phải khác nhau.',true);
     const button=$('#saveTxn');button.disabled=true;
-    try { const editingId=state.editingTransactionId;await api(editingId?`/transactions/${editingId}`:'/transactions',{method:editingId?'PUT':'POST',body:JSON.stringify({uiType:state.type,amount,date:parsedDate.iso,description:$('#txnNote').value||$('#txnCategory').value||'Giao dịch Wallet UI',category:$('#txnCategoryRow').hidden?null:$('#txnCategory').value,subcategory:$('#txnCategoryRow').hidden?null:$('#txnSubcategory').value,propertyId:['expense','income'].includes(state.type)?($('#txnProperty')?.value||''):'',tags:$('#txnTags').value.split(',').map(item=>item.trim()).filter(Boolean),notes:[$('#txnNotes').value.trim(),state.editingMarkers].filter(Boolean).join('\n'),budgetId:state.type==='expense'?$('#txnBudget').value:'',billId:state.type==='expense'?$('#txnBill').value:'',sourceId,destinationId,sourceName:c.sourceName,destinationName:c.destinationName,journalId:state.editingJournalId,origin:editingId?originFromTags(state.editingTransactionTags):'manual'})}); if(state.goalCompleting&&!editingId)state.goalCompleting.saved=true;if(closeAfter)$('#addTxnModal').classList.remove('open');setAmountInput('');$('#txnNote').value='';resetTransactionEdit();toast(editingId?'Đã cập nhật giao dịch.':'Đã lưu giao dịch vào Firefly.');if(state.goalCompleting?.saved)finishGoalCompletion();invalidateLoaded();state.budgetOptions=null;await load(true);await reloadActivePanels();if(!closeAfter)$('#txnAmount').focus(); }
+    try { const editingId=state.editingTransactionId;await api(editingId?`/transactions/${editingId}`:'/transactions',{method:editingId?'PUT':'POST',body:JSON.stringify({...(!editingId&&state.type==='expense'&&GB.selectedGiftPerson()?{giftPersonId:GB.selectedGiftPerson()}:{}),uiType:state.type,amount,date:parsedDate.iso,description:$('#txnNote').value||$('#txnCategory').value||'Giao dịch Wallet UI',category:$('#txnCategoryRow').hidden?null:$('#txnCategory').value,subcategory:$('#txnCategoryRow').hidden?null:$('#txnSubcategory').value,propertyId:['expense','income'].includes(state.type)?($('#txnProperty')?.value||''):'',tags:$('#txnTags').value.split(',').map(item=>item.trim()).filter(Boolean),notes:[$('#txnNotes').value.trim(),state.editingMarkers].filter(Boolean).join('\n'),budgetId:state.type==='expense'?$('#txnBudget').value:'',billId:state.type==='expense'?$('#txnBill').value:'',sourceId,destinationId,sourceName:c.sourceName,destinationName:c.destinationName,journalId:state.editingJournalId,origin:editingId?originFromTags(state.editingTransactionTags):'manual'})}); if(state.goalCompleting&&!editingId)state.goalCompleting.saved=true;if(closeAfter)$('#addTxnModal').classList.remove('open');setAmountInput('');$('#txnNote').value='';resetTransactionEdit();toast(editingId?'Đã cập nhật giao dịch.':'Đã lưu giao dịch vào Firefly.');if(state.goalCompleting?.saved)finishGoalCompletion();invalidateLoaded();state.budgetOptions=null;await load(true);await reloadActivePanels();if(!closeAfter)$('#txnAmount').focus(); }
     catch(e){toast(e.message,true)} finally{button.disabled=false}
   }
 
@@ -4295,7 +4298,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#txnCategoryChips').addEventListener('click',event=>{const button=event.target.closest('[data-category]');if(!button)return;state.categoryTouched=true;$('#txnCategory').value=button.dataset.category;renderSubcategories();$$('[data-category]',$('#txnCategoryChips')).forEach(item=>item.classList.toggle('active',item===button));refreshCategoryHint()});
   $('#txnCategory').addEventListener('change',()=>{state.categoryTouched=true;renderSubcategories();$$('[data-category]',$('#txnCategoryChips')).forEach(item=>item.classList.toggle('active',item.dataset.category===$('#txnCategory').value));refreshCategoryHint()});
   // Gõ diễn giải → gợi ý hạng mục (chờ ngừng gõ; không đụng vào ô diễn giải nên không ảnh hưởng bộ gõ tiếng Việt).
-  $('#txnNote').addEventListener('input',()=>{clearTimeout(categorySuggestTimer);categorySuggestTimer=setTimeout(suggestCategory,450)});
+  $('#txnNote').addEventListener('input',()=>{clearTimeout(categorySuggestTimer);categorySuggestTimer=setTimeout(()=>{suggestCategory();GB.txnHint($('#txnNote').value,{type:state.type,editing:Boolean(state.editingTransactionId)})},450)});
   $('#txnCategoryHint')?.addEventListener('click',event=>{if(event.target.closest('[data-use-category-suggestion]')){state.categoryTouched=true;useCategorySuggestion()}});
   // Góp vốn vào tài sản chung: một lần nhập, server ghi hai bút toán Góp vốn ở hai hồ sơ.
   const closeCapital=()=>$('#capitalModal').classList.remove('open');

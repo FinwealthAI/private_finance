@@ -18,7 +18,8 @@ const rules=categories.createCategoryRules({taxonomy,rules:categories.loadRules(
 // Mô tả mẫu theo quyết định của người dùng (mục G1 và phần bổ sung 19/11): diễn giải → [hạng mục cha, hạng mục con].
 const SAMPLES=[
   ['Đám cưới bạn Huy',['Lễ nghĩa','Weddings']],
-  ['Đi ăn cưới Tuấn',['Lễ nghĩa','Weddings']],
+  ['Đi ăn cưới Long',['Lễ nghĩa','Weddings']],
+  ['Đám cưới Tuấn',['Lễ nghĩa','Weddings']],  // "cưới Tuấn" không có "đám" trùng "cuối tuần" khi bỏ dấu: luật chung chọn tránh nhầm cuối tuần
   ['Kỉ niệm ngày cưới',['Tình yêu','']],
   ['Kỷ niệm cưới 5 năm',['Tình yêu','']],
   ['Tiêm vắc xin cho Sonic',['Con cái','']],
@@ -45,7 +46,17 @@ const SAMPLES=[
   ['Thanh toán tín dụng VIB',['Trả nợ','']],
   ['Trả thẻ tháng 12',['Trả nợ','']],
   ['Cắt tóc',['Trang phục','Làm đẹp']],
-  ['Học phí Sonic',['Con cái','Học phí']]
+  ['Học phí Sonic',['Con cái','Học phí']],
+  // Tiền đi đám người khác theo dịp; thờ cúng là việc nhà mình (Nhà cửa).
+  ['Viếng đám tang ba bạn Hùng',['Lễ nghĩa','Thăm hỏi']],
+  ['Phúng điếu bác Tư',['Lễ nghĩa','Thăm hỏi']],
+  ['Đi giỗ nhà chú Ba',['Lễ nghĩa','Thăm hỏi']],
+  ['Mừng thôi nôi bé Na',['Lễ nghĩa','Biếu tặng']],
+  ['Tân gia nhà Bình',['Lễ nghĩa','Biếu tặng']],
+  ['Đám hỏi Cường',['Lễ nghĩa','Weddings']],
+  ['Cúng rằm tháng 7',['Nhà cửa','Thờ cúng']],
+  ['Đồ cúng giỗ ông nội',['Nhà cửa','Thờ cúng']],
+  ['Cúng thôi nôi Sonic',['Con cái','']]
 ];
 
 test('luật dùng chung: mỗi mô tả mẫu ra đúng hạng mục cha › con; "kiểm tra thẻ" không bị hiểu là trả thẻ',()=>{
@@ -56,6 +67,8 @@ test('luật dùng chung: mỗi mô tả mẫu ra đúng hạng mục cha › co
   }
   assert.equal(rules.suggest('Thanh toán tín dụng VIB').notExpense,true);
   assert.equal(rules.suggest('Kiểm tra thẻ'),null);
+  assert.notEqual(rules.suggest('Nhà vợ ăn cuối năm')?.subcategory,'Weddings','"cuối năm" không phải đám cưới');
+  assert.notEqual(rules.suggest('Ăn uống cuối tuần')?.subcategory,'Weddings');
 });
 
 test('skill Python đọc cùng category-rules.json và cho cùng hạng mục cha với app',{skip:spawnSync('python3',['--version']).status!==0},()=>{
@@ -70,7 +83,8 @@ test('skill Python đọc cùng category-rules.json và cho cùng hạng mục c
 });
 
 test('hạng mục hợp lệ khi ghi: tên hạng mục con → cha + con, tên cũ → tên đúng, hạng mục đặc biệt giữ nguyên, tên lạ không hợp lệ',()=>{
-  assert.deepEqual(rules.resolve('Thờ cúng'),{category:'Lễ nghĩa',subcategory:'Thờ cúng',changed:'child',valid:true});
+  assert.deepEqual(rules.resolve('Thờ cúng'),{category:'Nhà cửa',subcategory:'Thờ cúng',changed:'child',valid:true},'thờ cúng là việc nhà mình');
+  assert.equal(rules.resolve('Lễ nghĩa','Thờ cúng').valid,false,'Thờ cúng không còn thuộc Lễ nghĩa');
   assert.deepEqual(rules.resolve('Giao lưu, quan hệ'),{category:'Phát triển bản thân',subcategory:'Giao lưu, quan hệ',changed:'child',valid:true});
   assert.equal(rules.resolve('Giao lưu, quan hệ','Học hành').valid,false,'hạng mục con gửi kèm phải trùng');
   assert.deepEqual(rules.resolve('Tư thiện'),{category:'Từ thiện',subcategory:'',changed:'alias',valid:true});
@@ -106,8 +120,9 @@ test('chi phí sinh hoạt: 12 tháng, chi thường xuyên + chi lớn một l�
   assert.equal(Math.round(runway.livingCost),Math.round(16_000_000+37_000_000/12));
   assert.deepEqual(runway.bigItems.map(item=>[item.description,item.reason]),[['Mua iPhone','khoản lớn'],['Lì xì mẹ','một lần/năm: lì xì']]);
   const names=runway.categories.map(item=>item.name);
-  assert.ok(names.includes('Lễ nghĩa')&&!names.includes('Thờ cúng'),'Thờ cúng gộp vào Lễ nghĩa');
-  assert.equal(Math.round(runway.categories.find(item=>item.name==='Lễ nghĩa').amount),Math.round((12_000_000+5_000_000)/12));
+  assert.ok(names.includes('Nhà cửa')&&!names.includes('Thờ cúng'),'Thờ cúng gộp vào hạng mục cha Nhà cửa');
+  assert.equal(Math.round(runway.categories.find(item=>item.name==='Nhà cửa').amount),1_000_000);
+  assert.equal(Math.round(runway.categories.find(item=>item.name==='Lễ nghĩa').amount),Math.round(5_000_000/12));
   // Diễn biến: điểm cuối tháng 10 dùng cùng cách tính (12 tháng kết thúc ở tháng 10).
   const october=runway.series.find(point=>point.date==='2026-10-31');
   assert.equal(Math.round(october.living),Math.round(runway.livingCost));assert.equal(october.divisor,12);

@@ -9,10 +9,13 @@
     {"id": "sonic-y-te", "category": "Con cái", "pattern": "\\b(sonic\\b.*\\b(kham|vac ?xin|thuoc|chich ngua|tiem ngua|tiem)|(kham|vac ?xin|thuoc|chich ngua|tiem ngua|tiem)\\b.*\\bsonic)\\b", "example": "Tiêm vắc xin cho Sonic", "hint": "Khám, tiêm, thuốc cho con để ở Con cái (không phải Sức khỏe)."},
     {"id": "cong-nghe", "category": "Đồ công nghệ", "pattern": "\\b(iphone|ip ?1\\d\\w*|macbook|laptop|ipad|pc|man hinh|tai nghe|airpods?|chuot|ban phim|mua dien thoai)\\b", "example": "Mua iPhone 17 Pro, tai nghe, màn hình", "hint": "Điện thoại, laptop, màn hình, tai nghe để ở Đồ công nghệ."},
     {"id": "con-cai", "category": "Con cái", "pattern": "\\b(sonic|sua em be|bim|hoc phi|do choi|sach vo)\\b", "example": "Sữa, bỉm, học phí của Sonic", "hint": "Chi cho con để ở Con cái."},
+    {"id": "tho-cung", "category": "Nhà cửa", "subcategory": "Thờ cúng", "pattern": "(^cung\\b|\\b(tho cung|cung ram|cung mung|cung gio|do cung|vang ma|nhang|huong den)\\b)", "example": "Cúng rằm, mùng một, giỗ nhà mình, đồ cúng", "hint": "Thờ cúng là việc của nhà mình: để ở Nhà cửa › Thờ cúng (không phải Lễ nghĩa)."},
     {"id": "dai-ca-nha", "category": "Lễ nghĩa", "subcategory": "Big Family", "pattern": "\\b(dai ca nha|dai dai gia dinh)\\b", "example": "Đãi cả nhà ngày giỗ", "hint": "Mời đãi đại gia đình để ở Lễ nghĩa › Big Family."},
     {"id": "ca-nha-an-ngoai", "category": "Ăn tiệm", "pattern": "\\b(ca nha an|an\\b.*\\bca nha|an\\b.*\\bcung gia dinh)\\b", "example": "Cả nhà ăn dimsum, ăn chay cả nhà", "hint": "Cả nhà đi ăn ngoài để ở Ăn tiệm (chỉ đãi đại gia đình mới vào Lễ nghĩa)."},
-    {"id": "dam-cuoi", "category": "Lễ nghĩa", "subcategory": "Weddings", "pattern": "\\b(dam cuoi|cuoi)\\b", "example": "Đám cưới bạn Huy", "hint": "Đám cưới thường để ở Lễ nghĩa › Weddings."},
-    {"id": "le-nghia", "weak": true, "category": "Lễ nghĩa", "pattern": "\\b(dam tang|vieng|vong hoa|tho cung|cung|sinh nhat|thoi noi|qua|tang|bieu)\\b", "example": "Viếng đám tang, quà sinh nhật, thờ cúng", "hint": "Hiếu hỉ, biếu tặng, thờ cúng để ở Lễ nghĩa."},
+    {"id": "dam-cuoi", "category": "Lễ nghĩa", "subcategory": "Weddings", "pattern": "\\b(?:dam cuoi|dam hoi|an hoi|cuoi(?! (?:nam|tuan|thang|ky|cung|ngay|gio|doi|nhom|tet|ca)\\b))\\b", "example": "Đám cưới bạn Huy, đám hỏi", "hint": "Đi đám cưới, đám hỏi để ở Lễ nghĩa › Weddings."},
+    {"id": "tham-hoi", "category": "Lễ nghĩa", "subcategory": "Thăm hỏi", "pattern": "\\b(dam tang|dam ma|ma chay|phung dieu|phung|vieng|vong hoa|dam gio|di gio|tham om|tham benh|tham hoi)\\b", "example": "Phúng điếu, viếng đám tang, đi giỗ, thăm ốm", "hint": "Đi tang, viếng, phúng điếu, giỗ nhà người khác, thăm ốm để ở Lễ nghĩa › Thăm hỏi."},
+    {"id": "bieu-tang", "category": "Lễ nghĩa", "subcategory": "Biếu tặng", "pattern": "\\b(thoi noi|day thang|tan gia|mung tho)\\b", "example": "Mừng thôi nôi, đầy tháng, tân gia, mừng thọ", "hint": "Đi thôi nôi, đầy tháng, tân gia, mừng thọ nhà người khác để ở Lễ nghĩa › Biếu tặng."},
+    {"id": "le-nghia", "weak": true, "category": "Lễ nghĩa", "pattern": "\\b(sinh nhat|qua|tang|bieu)\\b", "example": "Quà sinh nhật, biếu tặng", "hint": "Hiếu hỉ, biếu tặng người khác để ở Lễ nghĩa."},
     {"id": "phat-trien-ban-than", "category": "Phát triển bản thân", "pattern": "\\b(team eco|dong nghiep|nhan vien|claude|chatgpt|openai|ai|hoc|khoa hoc|giao luu|quan he|sach|nhau|ban be|voi ban)\\b", "example": "Khóa học, sách, chi phí AI, nhậu với bạn bè", "hint": "Học hành, sách, AI, giao lưu bạn bè để ở Phát triển bản thân."},
     {"id": "suc-khoe", "category": "Sức khỏe", "pattern": "\\b(thuoc|kham|vac ?xin|benh|nha khoa|cau long|the thao|gym|bao cao su)\\b", "example": "Khám bệnh, thuốc, cầu lông", "hint": "Khám chữa bệnh, thuốc, thể thao để ở Sức khỏe."},
     {"id": "di-lai", "category": "Đi lại", "pattern": "\\b(xang|grab|taxi|gui xe|giu xe|cau duong|duong bo|bao hiem (oto|xe)|sua xe|xe may|oto|o to|vinfast|ac quy|metro|dang kiem)\\b", "example": "Xăng, gửi xe, Grab, đi metro, đăng kiểm", "hint": "Xăng, gửi xe, taxi, metro, đăng kiểm để ở Đi lại."},
@@ -54,11 +57,10 @@
       ["Điện", "\\b(tien dien(?! thoai)|dien sinh hoat)\\b"]
     ],
     "Lễ nghĩa": [
-      ["Weddings", "\\b(dam cuoi|cuoi)\\b"],
-      ["Thờ cúng", "\\b(cung|tho cung)\\b"],
-      ["Thăm hỏi", "\\b(tham hoi|tham benh)\\b"],
-      ["Biếu tặng", "\\b(bieu|tang|gui|cho|phung dieu|vieng|vong hoa)\\b"],
-      ["Big Family", "\\b(big family|dai ca nha|ca nha|sinh nhat|thoi noi)\\b"]
+      ["Weddings", "\\b(?:dam cuoi|dam hoi|an hoi|cuoi(?! (?:nam|tuan|thang|ky|cung|ngay|gio|doi|nhom|tet|ca)\\b))\\b"],
+      ["Thăm hỏi", "\\b(dam tang|dam ma|ma chay|phung dieu|phung|vieng|vong hoa|dam gio|di gio|tham om|tham benh|tham hoi)\\b"],
+      ["Biếu tặng", "\\b(thoi noi|day thang|tan gia|mung tho|bieu|tang|qua|gui|cho)\\b"],
+      ["Big Family", "\\b(big family|dai ca nha|ca nha|sinh nhat)\\b"]
     ],
     "Hưởng thụ": [
       ["Du lịch", "\\b(du lich|da lat|khach san|resort)\\b"],
@@ -66,6 +68,7 @@
       ["Vui chơi giải trí", "\\b(vui choi|giai tri|di choi|chup hinh)\\b"]
     ],
     "Nhà cửa": [
+      ["Thờ cúng", "(^cung\\b|\\b(tho cung|cung ram|cung mung|cung gio|do cung|vang ma|nhang|huong den)\\b)"],
       ["Thuê nhà", "\\b(thue nha)\\b"],
       ["Mua sắm đồ đạc", "\\b(mua|do dac|gia dung|noi that|tu|ban|ghe)\\b"]
     ],
@@ -86,12 +89,12 @@
     "Ăn ở nhà": "Đi chợ, siêu thị, trái cây",
     "Đi lại": "Xăng, gửi xe, Grab, metro, đăng kiểm",
     "Dịch vụ sinh hoạt": "Điện, nước, internet, nạp điện thoại, phí quản lý chung cư",
-    "Lễ nghĩa": "Đám cưới, đám tang, biếu tặng, thờ cúng, đãi đại gia đình",
+    "Lễ nghĩa": "Đi đám cưới, đám tang, thôi nôi, tân gia người khác; biếu tặng; đãi đại gia đình",
     "Phụng dưỡng ba mẹ": "Tiền, quà, hóa đơn cho ba mẹ hai bên",
     "Con cái": "Sữa, bỉm, học phí, khám và tiêm cho con",
     "Sức khỏe": "Khám bệnh, thuốc, thể thao",
     "Trang phục": "Quần áo, giày dép, cắt tóc, mỹ phẩm",
-    "Nhà cửa": "Thuê nhà, sửa nhà, đồ gia dụng",
+    "Nhà cửa": "Thuê nhà, sửa nhà, đồ gia dụng, thờ cúng",
     "Hưởng thụ": "Du lịch, xem phim, concert, vui chơi",
     "Phát triển bản thân": "Học, sách, AI, giao lưu bạn bè",
     "Đồ công nghệ": "Điện thoại, laptop, màn hình, tai nghe",
