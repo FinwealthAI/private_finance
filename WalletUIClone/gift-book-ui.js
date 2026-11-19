@@ -83,11 +83,39 @@
       }).join('');
       return `${statusBar}<p class="muted gift-count">${rows.length}/${data.people.length} người</p><ul class="gift-list">${list||'<li class="api-empty">Không có ai khớp bộ lọc.</li>'}</ul>`;
     }
+    // Người đã có trong sổ trùng/gần trùng tên đang gõ (bỏ dấu, tính cả tên gọi khác): hiện ngay dưới form để biết trùng với ai.
+    // Trùng tên trong CÙNG nhóm thì không lưu được (server chặn): đánh dấu đỏ và chỉ cách phân biệt.
+    function sameNames(name,group,exceptId){
+      const text=plain(name);if(text.length<2)return [];
+      return st.data.people.filter(row=>row.id!==exceptId).map(row=>{
+        let score=0;
+        for(const value of [row.name,...(row.aliases||[])].map(plain)){
+          if(value===text)score=Math.max(score,3);
+          else if(value.startsWith(`${text} `)||text.startsWith(`${value} `)||value.endsWith(` ${text}`)||text.endsWith(` ${value}`))score=Math.max(score,2);
+          else if(text.length>=3&&value.includes(text))score=Math.max(score,1);
+        }
+        return {row,score,clash:plain(row.name)===text&&(row.group||'')===String(group||'').trim()};
+      }).filter(item=>item.score).sort((a,b)=>b.clash-a.clash||b.score-a.score||a.row.name.localeCompare(b.row.name,'vi'));
+    }
+    function sameNamesHtml(name,group,exceptId){
+      const found=sameNames(name,group,exceptId);if(!found.length)return '';
+      const clash=found.find(item=>item.clash);
+      const head=clash?`<p class="settings-note warn">Nhóm “${esc(clash.row.group||'(trống)')}” đã có <b>${esc(clash.row.name)}</b>. Nếu là người khác, thêm nơi quen hoặc ký hiệu vào tên (vd. “${esc(clash.row.name)} (công ty)”); nếu cùng người, bấm “Mở” để sửa người đó.</p>`
+        :`<p class="muted">Đã có ${found.length} người tên giống trong sổ. Kiểm tra trước khi thêm để khỏi trùng:</p>`;
+      return head+`<ul class="gift-same-list">${found.slice(0,6).map(({row,clash:same})=>{const [label,cls]=STATUS[row.status]||STATUS.chua_co;
+        return `<li class="${same?'clash':''}"><span><b>${esc(row.name)}</b> <small class="muted">${esc([row.group,row.org].filter(Boolean).join(' · ')||'không nhóm')}${row.aliases?.length?` · gọi là ${esc(row.aliases.join(', '))}`:''}</small></span><span class="muted">Họ đi: ${esc(receivedText(row))}</span><span class="gift-status ${cls}">${label}</span><button type="button" class="chart-btn compact-btn" data-gift-goto="${row.id}">Mở</button></li>`}).join('')}</ul>${found.length>6?`<p class="muted">… và ${found.length-6} người nữa: gõ thêm để thu hẹp.</p>`:''}`;
+    }
+    function refreshSameNames(form){
+      const box=form?.querySelector('[data-same-names]');if(!box)return;
+      const value=name=>form.querySelector(`[data-field="${name}"]`)?.value||'',id=form.dataset.giftForm==='new'?null:Number(form.dataset.giftForm);
+      box.innerHTML=sameNamesHtml(value('name'),value('group'),id);box.hidden=!box.innerHTML;
+    }
     function personForm(row){
       const id=row?row.id:'new';
       return `<div class="gift-form" data-gift-form="${id}"><label>Tên<input type="text" class="form-input" data-field="name" maxlength="120" value="${esc(row?.name||'')}"></label><label>Nhóm<input type="text" class="form-input" data-field="group" maxlength="80" value="${esc(row?.group||'')}" placeholder="vd. Bạn ĐH"></label>`
         +`<label>Nơi quen<input type="text" class="form-input" data-field="org" maxlength="80" value="${esc(row?.org||'')}"></label><label>Tên gọi khác <small class="muted">(cách nhau dấu ;)</small><input type="text" class="form-input" data-field="aliases" value="${esc((row?.aliases||[]).join('; '))}"></label>`
         +`<label class="gift-wide">Ghi chú<input type="text" class="form-input" data-field="note" maxlength="300" value="${esc(row?.note||'')}"></label>`
+        +`<div class="gift-wide gift-same-names" data-same-names aria-live="polite" ${row?'':'hidden'}>${row?sameNamesHtml(row.name,row.group,row.id):''}</div>`
         +`<div class="gift-form-actions"><button type="button" class="btn-save compact-btn" data-gift-action="save-person" data-id="${id}">Lưu</button><button type="button" class="btn-cancel compact-btn" data-gift-action="cancel-person">Hủy</button>${row?`<button type="button" class="btn-cancel compact-btn danger" data-gift-action="delete-person" data-id="${id}">Xóa khỏi sổ</button>`:''}</div></div>`;
     }
     function detailHtml(row){
@@ -134,20 +162,28 @@
     }
 
     // ----- Ghép khoản mình đã đi -----
+    const personLabel=person=>`${person.name}${person.group||person.org?` (${[person.group,person.org].filter(Boolean).join(' · ')})`:''}`;
+    // Danh sách người trong ô chọn của một dòng ghép. query: chữ gõ ở ô tìm (bỏ dấu, mọi từ phải có trong tên / tên gọi khác / nhóm / nơi quen).
+    function matchOptions(row,query,selected){
+      const people=st.match.people,byId=new Map(people.map(person=>[person.id,person]));
+      const words=plain(query).split(' ').filter(Boolean);
+      const hit=person=>!words.length||(()=>{const text=plain([person.name,...(person.aliases||[]),person.group,person.org].filter(Boolean).join(' '));return words.every(word=>text.includes(word))})();
+      const suggested=[...new Set(row.parts.flatMap(part=>part.people))].filter(id=>byId.has(id)&&hit(byId.get(id)));
+      const others=people.filter(person=>!suggested.includes(person.id)&&hit(person)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
+      const option=person=>`<option value="${person.id}" ${String(person.id)===String(selected)?'selected':''}>${esc(personLabel(person))}</option>`;
+      if(words.length&&!suggested.length&&!others.length)return `<option value="">Không ai khớp “${esc(query)}”</option>`;
+      return `<option value="">${words.length?`— ${suggested.length+others.length} người khớp —`:'— chọn người —'}</option>${suggested.length?`<optgroup label="Khớp tên">${suggested.map(id=>option(byId.get(id))).join('')}</optgroup>`:''}${others.length?`<optgroup label="${words.length?'Kết quả tìm':'Tất cả'}">${others.map(option).join('')}</optgroup>`:''}`;
+    }
     function matchHtml(){
       const m=st.match;if(!m)return '<div class="api-empty">Đang tìm các khoản chi đi đám (cưới, tang, thôi nôi...) chưa liên kết...</div>';
       const people=m.people,byId=new Map(people.map(person=>[person.id,person])),label=person=>`${person.name}${person.group||person.org?` (${[person.group,person.org].filter(Boolean).join(' · ')})`:''}`;
       const tabs=[['sure','Chắc chắn'],['ambiguous','Nhiều khả năng'],['none','Không khớp']];
       const rows=m.rows.filter(row=>row.class===st.matchTab);
-      const options=row=>{
-        const suggested=[...new Set(row.parts.flatMap(part=>part.people))],first=row.personIds[0]||'';
-        const others=people.filter(person=>!suggested.includes(person.id)).sort((a,b)=>a.name.localeCompare(b.name,'vi'));
-        return `<option value="">— chọn người —</option>${suggested.length?`<optgroup label="Khớp tên">${suggested.map(id=>`<option value="${id}" ${id===first?'selected':''}>${esc(label(byId.get(id)))}</option>`).join('')}</optgroup>`:''}<optgroup label="Tất cả">${others.map(person=>`<option value="${person.id}">${esc(label(person))}</option>`).join('')}</optgroup>`;
-      };
+      const options=row=>matchOptions(row,'',row.personIds[0]||'');
       const list=rows.map(row=>{
         const index=m.rows.indexOf(row),part=row.parts.find(item=>!item.people.length)?.name||row.parts[0]?.name||'';
         return `<li class="gift-match" data-match="${index}"><label class="gift-match-check"><input type="checkbox" data-match-check ${row.class==='sure'?'checked':''}></label><div class="gift-match-main"><div><b>${esc(row.description)}</b> <small class="muted">${esc(monthText(row.date))} · ${esc(row.profileName)}${row.subcategory?` · ${esc(row.category)} › ${esc(row.subcategory)}`:''}</small></div>`
-          +`<div class="gift-match-controls"><b>${money(row.amount)}</b><select class="form-select compact" data-match-person>${options(row)}</select><select class="form-select compact" data-match-kind><option value="mung" ${row.suggestedKind==='mung'?'selected':''}>Tiền đi (mừng/phúng)</option><option value="chi_phi_di" ${row.suggestedKind==='chi_phi_di'?'selected':''}>Chi phí đi lại (không tính)</option></select>`
+          +`<div class="gift-match-controls"><b>${money(row.amount)}</b><input type="search" class="form-input compact gift-match-search" data-match-search placeholder="Gõ tên để tìm người..." autocomplete="off" aria-label="Tìm người trong sổ"><select class="form-select compact" data-match-person>${options(row)}</select><select class="form-select compact" data-match-kind><option value="mung" ${row.suggestedKind==='mung'?'selected':''}>Tiền đi (mừng/phúng)</option><option value="chi_phi_di" ${row.suggestedKind==='chi_phi_di'?'selected':''}>Chi phí đi lại (không tính)</option></select>`
           +`${part?`<label class="gift-alias"><input type="checkbox" data-match-alias value="${esc(part)}"> nhớ “${esc(part)}” là tên gọi khác</label>`:''}</div></div></li>`;
       }).join('');
       return `<div class="settings-card"><div class="gift-head-top"><h3>Ghép khoản mình đã đi</h3><button type="button" class="btn-cancel compact-btn" data-gift-action="back">← Về sổ</button></div>`
@@ -162,6 +198,17 @@
       const box=host();if(!box||box.dataset.bound)return;box.dataset.bound='1';
       box.addEventListener('input',event=>{
         if(event.target.id==='giftSearch'){st.filter.q=event.target.value;const list=$('#giftListBox');if(list){list.innerHTML=listItemsHtml();icons()}}
+        // Ô tìm người ở dòng ghép: chỉ thay danh sách trong ô chọn bên cạnh (không đụng ô đang gõ); còn đúng 1 người khớp thì chọn luôn.
+        else if(event.target.matches('[data-match-search]')){
+          const line=event.target.closest('[data-match]'),select=line?.querySelector('[data-match-person]'),row=st.match?.rows[Number(line?.dataset.match)];if(!select||!row)return;
+          const before=select.value;select.innerHTML=matchOptions(row,event.target.value,before);
+          const values=[...select.options].map(option=>option.value).filter(Boolean);
+          if(values.length===1&&plain(event.target.value))select.value=values[0];else if(!values.includes(before))select.value='';
+          // Ô chọn bị xóa vì không còn khớp: bỏ đánh dấu dòng để khỏi liên kết nhầm.
+          if(select.value!==before){if(!select.value){const check=line.querySelector('[data-match-check]');if(check)check.checked=false}select.dispatchEvent(new Event('change',{bubbles:true}))}
+        }
+        // Chỉ vẽ lại ô gợi ý, không đụng ô đang gõ (bộ gõ tiếng Việt).
+        else if(event.target.matches('[data-gift-form] [data-field="name"],[data-gift-form] [data-field="group"]'))refreshSameNames(event.target.closest('[data-gift-form]'));
       });
       box.addEventListener('change',event=>{
         if(event.target.id==='giftGroup'){st.filter.group=event.target.value;const list=$('#giftListBox');if(list){list.innerHTML=listItemsHtml();icons()}}
@@ -171,6 +218,7 @@
       });
       box.addEventListener('click',async event=>{
         const tab=event.target.closest('[data-match-tab]');if(tab){st.matchTab=tab.dataset.matchTab;render();return}
+        const goto=event.target.closest('[data-gift-goto]');if(goto){const id=Number(goto.dataset.giftGoto);st.adding=false;st.editPerson=null;st.open=id;st.filter={q:'',group:'',status:''};render();document.querySelector(`[data-gift-open="${id}"]`)?.scrollIntoView({block:'center'});return}
         const statusChip=event.target.closest('[data-gift-status]');if(statusChip){st.filter.status=statusChip.dataset.giftStatus;const list=$('#giftListBox');if(list){list.innerHTML=listItemsHtml();icons()}return}
         const open=event.target.closest('[data-gift-open]');if(open){const id=Number(open.dataset.giftOpen);st.open=st.open===id?null:id;st.editPerson=null;render();return}
         const editEvent=event.target.closest('[data-gift-event]');if(editEvent){st.editEvent=Number(editEvent.dataset.giftEvent);render();return}
@@ -190,6 +238,8 @@
           else if(action==='commit-import'){const result=await runImport('commit');toast(`Đã ghi ${result.saved} người (${result.newPeople} mới) vào sổ.`);st.mode='list';st.preview=null;st.file=null;await load()}
           else if(action==='save-person'){
             const form=button.closest('[data-gift-form]'),field=name=>form.querySelector(`[data-field="${name}"]`).value,id=button.dataset.id;
+            // Trùng tên trong cùng nhóm: chỉ ra người đó ngay trong form thay vì chỉ báo lỗi.
+            if(sameNames(field('name'),field('group'),id==='new'?null:Number(id)).some(item=>item.clash)){refreshSameNames(form);form.querySelector('[data-same-names]')?.scrollIntoView({block:'nearest'});toast('Nhóm này đã có người cùng tên: xem người đó ngay dưới form.',true);return}
             const body=JSON.stringify({name:field('name'),group:field('group'),org:field('org'),aliases:field('aliases'),note:field('note')});
             if(id==='new'){await api('/gifts/people',{method:'POST',body});st.adding=false}else await api(`/gifts/people/${id}`,{method:'PUT',body});
             toast('Đã lưu.');await load();
