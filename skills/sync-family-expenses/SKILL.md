@@ -26,13 +26,22 @@ Use `scripts/family_expense_sync.py` for deterministic Firefly reads, duplicate 
 
 ## Specific Classification Rules
 
-- **Đãi cả nhà / liên hoan gia đình**: Gán vào `Lễ nghĩa` ➔ `Big Family` (không gán vào Ăn ở nhà hay Ăn tiệm). `Lễ nghĩa` là tên mới của `Hiếu hỉ` (đổi ngày 18/11/2026).
-- **Chích ngừa / tiêm chủng Sonic**: Gán vào `Con cái` (để trống hạng mục con, không gán vào Khám chữa bệnh / Sức khỏe).
-- **Phí tài khoản AI / công cụ AI** (Claude AI, ChatGPT...): Gán vào `Phát triển bản thân` ➔ `Học hành`.
-- **Đãi ăn trưa / liên hoan team Eco / nhân viên / đồng nghiệp**: Gán vào `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
-- **Mọi khoản chi cho ba mẹ hai bên** (ba Vinh, mẹ Ảnh, mẹ Thoả, ba Thê, ba mẹ vợ; tiền gửi, khám bệnh, quà, lì xì, tiền điện / chi phí nhà Tây Ninh): Gán vào `Phụng dưỡng ba mẹ` (không có hạng mục con). Bảo hiểm cho ba mẹ vẫn để `Bảo hiểm`; cho ba mẹ vay / trả nợ ba mẹ vẫn là vay nợ.
-- **Ăn ngoài (nhà hàng, quán, ăn trưa/tối bên ngoài)**: Gán vào hạng mục cha `Ăn tiệm` (cafe bên ngoài: `Ăn tiệm` ➔ `Cafe`). Đi chợ/siêu thị, thực phẩm, đồ ăn mua về: `Ăn ở nhà` (tên mới của `Ăn uống`, đổi ngày 18/11/2026).
-- **Phí giữ xe / gửi xe ô tô, xe máy**: Gán vào `Đi lại` ➔ `Gửi xe`.
+Luật từ khóa nằm ở `WalletUIClone/category-rules.json`, dùng chung với app (gợi ý hạng mục khi nhập tay, rà soát hằng tháng, cố vấn/MCP). Sửa luật ở file đó, không viết cứng trong script. Luật xét theo thứ tự, luật đầu tiên khớp thắng. Các quyết định chính (cập nhật 19/11/2026):
+
+- **Đám cưới, cưới**: `Lễ nghĩa` ➔ `Weddings`. Riêng **kỉ niệm ngày cưới** của hai vợ chồng vào `Tình yêu`.
+- **Đãi cả nhà** (mời đại gia đình): `Lễ nghĩa` ➔ `Big Family`. `Lễ nghĩa` là tên mới của `Hiếu hỉ` (đổi ngày 18/11/2026).
+- **Cả nhà đi ăn ngoài** ("cả nhà ăn ...", "ăn chay cả nhà", "ăn dimsum cùng gia đình"): `Ăn tiệm`, KHÔNG phải `Lễ nghĩa`.
+- **Khám, tiêm vắc xin, chích ngừa, thuốc của Sonic**: `Con cái` (để trống hạng mục con; luật này đứng trước luật `Sức khỏe`).
+- **Điện thoại, laptop, máy tính bảng, PC, màn hình, tai nghe, chuột, bàn phím**: `Đồ công nghệ`. Quà cho ba mẹ vẫn vào `Phụng dưỡng ba mẹ` (luật Phụng dưỡng đứng trước).
+- **Mọi khoản chi cho ba mẹ hai bên** (ba Vinh, mẹ Ảnh, mẹ Thoả, ba Thê, ba mẹ vợ; tiền gửi, khám bệnh, quà, lì xì, tiền điện / chi phí nhà Tây Ninh, điện thoại cho ba vợ): `Phụng dưỡng ba mẹ` (không có hạng mục con). Bảo hiểm cho ba mẹ vẫn để `Bảo hiểm`; cho ba mẹ vay / trả nợ ba mẹ vẫn là vay nợ.
+- **Từ thiện, cúng dường, vé số, việc tốt chung chung** (trước đây "Pay it forward"): `Từ thiện`. Nhậu / ăn với bạn bè: `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
+- **Phí tài khoản AI / công cụ AI** (Claude AI, ChatGPT...): `Phát triển bản thân` ➔ `Học hành`.
+- **Đãi ăn trưa / liên hoan team Eco / nhân viên / đồng nghiệp**: `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
+- **Ăn ngoài (nhà hàng, quán, bún bò, ăn trưa/tối bên ngoài)**: `Ăn tiệm` (cafe bên ngoài: `Ăn tiệm` ➔ `Cafe`). Đi chợ/siêu thị, thực phẩm, đồ ăn mua về: `Ăn ở nhà` (tên mới của `Ăn uống`, đổi ngày 18/11/2026).
+- **Phí giữ xe / gửi xe ô tô, xe máy**: `Đi lại` ➔ `Gửi xe`. **Đi metro**: `Đi lại`. **Đăng kiểm**: `Đi lại` ➔ `Sửa chữa, bảo dưỡng xe`.
+- **Nạp tiền điện thoại**: `Dịch vụ sinh hoạt` ➔ `Điện thoại di động`. **Phí quản lý chung cư**: `Dịch vụ sinh hoạt`.
+- **Vé concert**: `Hưởng thụ` ➔ `Phim ảnh ca nhạc`. **Cắt tóc, mỹ phẩm**: `Trang phục` ➔ `Làm đẹp`.
+- **Thanh toán tín dụng / trả thẻ**: KHÔNG phải chi tiêu. Có tài khoản thẻ tín dụng thì ghi chuyển khoản từ ngân hàng sang thẻ; không có thì ghi `Trả nợ` (nhóm nợ, không tính chi sinh hoạt). Script đánh dấu `low` để buộc người duyệt xem lại.
 
 ## Workflow
 

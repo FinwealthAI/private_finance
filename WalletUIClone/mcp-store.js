@@ -41,8 +41,13 @@ function openMcpStore(file){
     );
     CREATE INDEX IF NOT EXISTS mcp_audit_time ON mcp_audit(at);
   `);
+  // Phạm vi mặc định của kết nối (tên/id hồ sơ hoặc nhóm) khi công cụ không truyền scope; NULL = tự chọn nhóm gia đình (advisor-reader defaultScope 'auto').
+  // Thêm cột cho cơ sở dữ liệu đã tạo từ trước (chạy lại vô hại).
+  for(const table of ['mcp_grants','mcp_pairings']){
+    if(!db.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='default_scope'))db.exec(`ALTER TABLE ${table} ADD COLUMN default_scope TEXT`);
+  }
 
-  const grantOf=row=>row?{id:row.id,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,via:row.via,clientId:row.client_id||null,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at||null,revokedReason:row.revoked_reason||null,lastUsedAt:row.last_used_at||null}:null;
+  const grantOf=row=>row?{id:row.id,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,defaultScope:row.default_scope||null,via:row.via,clientId:row.client_id||null,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at||null,revokedReason:row.revoked_reason||null,lastUsedAt:row.last_used_at||null}:null;
   const active=(grant,at=Date.now())=>Boolean(grant)&&!grant.revokedAt&&Date.parse(grant.expiresAt)>at;
   const selectGrant=db.prepare('SELECT * FROM mcp_grants WHERE id=?');
 
@@ -50,10 +55,10 @@ function openMcpStore(file){
     db.exec('BEGIN IMMEDIATE');
     try{const out=work();db.exec('COMMIT');return out}catch(error){try{db.exec('ROLLBACK')}catch{}throw error}
   }
-  function insertGrant({email,owner,profileIds,label,canWrite,allowedScopes,via,clientId,days}){
+  function insertGrant({email,owner,profileIds,label,canWrite,allowedScopes,defaultScope,via,clientId,days}){
     const id=`g_${crypto.randomBytes(6).toString('hex')}`,created=Date.now();
-    db.prepare('INSERT INTO mcp_grants(id,email,owner,profile_ids,label,can_write,allowed_scopes,via,client_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id,email,owner?1:0,JSON.stringify(profileIds||[]),String(label||'Kết nối MCP').slice(0,80),canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,via,clientId||null,iso(created),iso(created+days*DAY));
+    db.prepare('INSERT INTO mcp_grants(id,email,owner,profile_ids,label,can_write,allowed_scopes,default_scope,via,client_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id,email,owner?1:0,JSON.stringify(profileIds||[]),String(label||'Kết nối MCP').slice(0,80),canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,defaultScope?String(defaultScope).slice(0,80):null,via,clientId||null,iso(created),iso(created+days*DAY));
     return grantOf(selectGrant.get(id));
   }
   function insertToken(grantId,kind,prefix,ttlMs){
@@ -76,11 +81,11 @@ function openMcpStore(file){
         return {grant,token:insertToken(grant.id,'access','fwmcp_',options.days*DAY)};
       });
     },
-    createPairing({email,owner,profileIds,label,canWrite,allowedScopes,days,ttlMs=10*60_000}){
+    createPairing({email,owner,profileIds,label,canWrite,allowedScopes,defaultScope,days,ttlMs=10*60_000}){
       const code=randomCode(10),now=Date.now();
       db.prepare('DELETE FROM mcp_pairings WHERE expires_at<=? OR used_at IS NOT NULL').run(iso(now));
-      db.prepare('INSERT INTO mcp_pairings(code_hash,email,owner,profile_ids,label,can_write,allowed_scopes,days,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .run(hash(code),email,owner?1:0,JSON.stringify(profileIds||[]),label,canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,days,iso(now),iso(now+ttlMs));
+      db.prepare('INSERT INTO mcp_pairings(code_hash,email,owner,profile_ids,label,can_write,allowed_scopes,default_scope,days,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(hash(code),email,owner?1:0,JSON.stringify(profileIds||[]),label,canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,defaultScope?String(defaultScope).slice(0,80):null,days,iso(now),iso(now+ttlMs));
       return {code,expiresAt:iso(now+ttlMs)};
     },
     // Dùng mã: nguyên tử và chỉ một lần. Trả bản mẫu quyền hoặc null (sai, hết hạn, đã dùng).
@@ -88,7 +93,7 @@ function openMcpStore(file){
       const normalized=normalizeCode(code);
       if(normalized.length!==10)return null;
       const row=db.prepare('UPDATE mcp_pairings SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at>? RETURNING *').get(iso(Date.now()),hash(normalized),iso(Date.now()));
-      return row?{email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,days:row.days}:null;
+      return row?{email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,defaultScope:row.default_scope||null,days:row.days}:null;
     },
     // Đổi mã OAuth lấy cặp access (1 giờ) + refresh (tối đa 90 ngày, không quá hạn grant).
     createOAuthGrant(template,clientId){

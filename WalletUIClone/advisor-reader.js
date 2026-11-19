@@ -7,7 +7,7 @@ const http=require('http');
 
 const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
 // Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
-const READ_PATHS=new Set(['/api/profiles','/api/health','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/budgets','/api/group-budget','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/plan']);
+const READ_PATHS=new Set(['/api/profiles','/api/health','/api/health/runway-scenario','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/category-rules','/api/budgets','/api/group-budget','/api/group/breakdown','/api/capital-report','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/plan']);
 // Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu).
 const READ_PATTERNS=[/^\/api\/goals\/\d+$/];
 // POST chỉ-đọc: gửi nội dung dài (sao kê, hồ sơ) để app đối chiếu/kiểm tra mà KHÔNG ghi gì (dùng được trong công cụ của agent).
@@ -20,6 +20,16 @@ const WRITE_PUT_ROUTES=[/^\/api\/goals\/\d+$/];
 // Ghi được cả khi đang xem NHÓM: khoản góp tay vào mục tiêu của nhóm. Máy chủ vẫn tự kiểm quyền (chỉ chủ tài khoản sửa mục tiêu của nhóm).
 const GROUP_WRITE_ROUTES=[/^\/api\/goals$/,/^\/api\/goals\/\d+$/,/^\/api\/goals\/\d+\/entries$/];
 const MAX_BYTES=8*1024*1024;
+
+// Phạm vi mặc định cho kết nối không có "hồ sơ đang xem" (MCP): nhóm (kind=group) có chứa hồ sơ RIÊNG của người dùng (hồ sơ của chính họ, không phải hồ sơ chung
+// hay hồ sơ quỹ), KHÔNG chứa hồ sơ quỹ riêng nào, nhiều nhóm thì nhóm đông thành viên nhất; không có nhóm nào thì hồ sơ riêng. Vd. Boss → "Cả nhà" (bỏ "Tất cả",
+// "Boss + Quỹ đen" vì có Quỹ đen); Madam → "Cả nhà".
+function autoDefaultScope(list){
+  const own=list.filter(item=>item.kind==='profile'),personal=own.filter(item=>!item.common),mine=new Set((personal.length?personal:own).map(item=>item.id));
+  const groups=list.filter(item=>item.kind==='group'&&(item.memberProfiles||[]).some(member=>mine.has(member.id))&&!(item.memberProfiles||[]).some(member=>member.fund))
+    .sort((a,b)=>(b.memberProfiles||[]).length-(a.memberProfiles||[]).length);
+  return groups[0]?.id||personal[0]?.id||own[0]?.id||null;
+}
 
 class ReaderError extends Error{
   constructor(message,status=500,code='error'){super(message);this.status=status;this.code=code}
@@ -37,7 +47,9 @@ const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?=[A-Za-z
 
 // host: mặc định loopback (cố vấn chạy cùng tiến trình); máy chủ MCP chạy ở container riêng nên truyền tên dịch vụ wallet-ui.
 // scopeFilter: tùy chọn, thu hẹp danh sách hồ sơ/nhóm được xem (hàm nhận mục {id,name,kind,...}, trả true nếu giữ). Chỉ THU HẸP thêm, không bao giờ mở rộng quyền của phiên.
-function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000,host='127.0.0.1',scopeFilter=null}){
+// defaultScope: phạm vi khi công cụ ĐỌC không truyền scope. null = hồ sơ đang xem (cố vấn trong app); 'auto' = nhóm gia đình (autoDefaultScope, dùng cho MCP:
+// kết nối MCP không có "hồ sơ đang xem"); tên/id cụ thể = phạm vi đó (không còn được xem thì quay về 'auto'). GHI luôn mặc định là hồ sơ riêng (currentId).
+function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000,host='127.0.0.1',scopeFilter=null,defaultScope=null}){
   const token=cookieValue(cookieHeader,SESSION_COOKIE);
   if(!/^[0-9a-f]{64}$/.test(token||''))throw new ReaderError('Cần đăng nhập.',401,'unauthenticated');
   const startProfile=cookieValue(cookieHeader,PROFILE_COOKIE)||'';
@@ -73,20 +85,27 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   // Danh sách hồ sơ/nhóm mà phiên này được xem — chính danh sách giao diện hiển thị trong ô chọn hồ sơ.
   function scopes(){
     if(!scopePromise)scopePromise=request('/api/profiles',startProfile).then(data=>{
-      const all=(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.group?{members:item.members}:{}),readOnly:Boolean(item.group||item.shared)}));
-      if(!scopeFilter)return {currentId:data.currentId,list:all};
-      const list=all.filter(item=>scopeFilter(item));
-      return {currentId:list.some(item=>item.id===data.currentId)?data.currentId:(list[0]?.id||null),list};
+      const all=(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.common?{common:true}:{}),...(item.group?{members:item.members,memberProfiles:(item.memberProfiles||[]).map(member=>({id:member.id,name:member.name,fund:Boolean(member.fund)}))}:{}),readOnly:Boolean(item.group||item.shared)}));
+      const list=scopeFilter?all.filter(item=>scopeFilter(item)):all;
+      const currentId=list.some(item=>item.id===data.currentId)?data.currentId:(list[0]?.id||null);
+      return {currentId,list,defaultId:pickDefault(list,currentId)};
     });
     return scopePromise;
   }
+  function pickDefault(list,currentId){
+    if(!defaultScope)return currentId;
+    if(defaultScope!=='auto'){const wanted=list.find(item=>item.id===defaultScope)||list.find(item=>plain(item.name)===plain(defaultScope));if(wanted)return wanted.id}
+    return autoDefaultScope(list)||currentId;
+  }
 
-  async function resolveScope(requested){
-    const {currentId,list}=await scopes();
+  // requested trống: đọc → phạm vi mặc định (defaultId); ghi ({write:true}) → hồ sơ riêng đang xem (currentId), không bao giờ là nhóm.
+  async function resolveScope(requested,{write=false}={}){
+    const {currentId,list,defaultId}=await scopes();
     const wanted=String(requested||'').trim();
     if(!wanted){
-      if(!currentId)throw new ReaderError('Phiên này chưa có hồ sơ nào để xem.',403,'no_scope');
-      return currentId;
+      const id=write?currentId:(defaultId||currentId);
+      if(!id)throw new ReaderError('Phiên này chưa có hồ sơ nào để xem.',403,'no_scope');
+      return id;
     }
     const found=list.find(item=>item.id===wanted)||list.filter(item=>plain(item.name)===plain(wanted))[0];
     if(!found)throw new ReaderError(`Hồ sơ/nhóm "${wanted}" không tồn tại hoặc tài khoản này không được phép xem. Các hồ sơ/nhóm xem được: ${list.map(item=>item.name).join(', ')||'(không có)'}.`,403,'scope_not_allowed');
@@ -113,14 +132,14 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   // GHI: chỉ cho hồ sơ không ở chế độ chỉ xem; dùng riêng cho bước xác nhận đề xuất.
   async function write(path,body,scope,method='POST'){
     if(!(method==='PUT'?WRITE_PUT_ROUTES:method==='POST'?WRITE_ROUTES:[]).some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn ghi không được phép.',403,'path_not_allowed');
-    const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);
+    const id=await resolveScope(scope,{write:true}),found=(await scopes()).list.find(item=>item.id===id);
     const groupOk=found?.kind==='group'&&GROUP_WRITE_ROUTES.some(pattern=>pattern.test(path));
     if(!found||(!groupOk&&(found.readOnly||found.kind==='group')))throw new ReaderError('Hồ sơ đang chọn chỉ để xem (nhóm tổng hợp hoặc hồ sơ của thành viên khác). Hãy chọn hồ sơ của chính bạn để ghi.',403,'read_only_scope');
     return request(path,id,{method,body});
   }
-  async function scopeName(scope){const id=await resolveScope(scope),found=(await scopes()).list.find(item=>item.id===id);return found?.name||id}
+  async function scopeName(scope,options){const id=await resolveScope(scope,options),found=(await scopes()).list.find(item=>item.id===id);return found?.name||id}
 
   return {scopes,get,post,write,resolveScope,scopeName};
 }
 
-module.exports={createReader,ReaderError,maskIdentifiers,READ_PATHS,cookieValue,plain};
+module.exports={createReader,ReaderError,maskIdentifiers,READ_PATHS,cookieValue,plain,autoDefaultScope};

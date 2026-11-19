@@ -1,10 +1,11 @@
 // Quản trị kết nối MCP. Chạy trong container: docker exec -it wallet_mcp node mcp-admin.js <lệnh>
-//   token  --email E [--label L] [--write] [--profiles "Boss,Cả nhà"] [--days 90]   Tạo token cố định (Claude Code, Cursor, tích hợp tự viết). In token MỘT lần.
-//   pair   --email E [--label L] [--write] [--profiles ...] [--days 90]              Tạo mã ghép nối 10 phút cho nền tảng dùng OAuth (claude.ai, ChatGPT).
+//   token  --email E [--label L] [--write] [--profiles "Boss,Cả nhà"] [--default "Cả nhà"] [--days 90]   Tạo token cố định (Claude Code, Cursor...). In token MỘT lần.
+//   pair   --email E [--label L] [--write] [--profiles ...] [--default ...] [--days 90]                 Tạo mã ghép nối 10 phút cho nền tảng dùng OAuth (claude.ai, ChatGPT).
 //   list   [--all]                                                                    Các kết nối đang hiệu lực (--all: cả đã thu hồi/hết hạn).
 //   revoke <id> | --email E | --all                                                   Thu hồi: token ngừng dùng được ngay.
 //   audit  [--limit 50]                                                               Nhật ký công cụ đã chạy (không có tham số/số liệu).
 // Mặc định CHỈ ĐỌC. --write mới có thêm công cụ ghi sổ (vẫn phải propose → người dùng đồng ý → confirm). --profiles giới hạn hồ sơ/nhóm (tên hoặc id) nền tảng được thấy.
+// --default: hồ sơ/nhóm công cụ dùng khi model không truyền scope; bỏ trống = tự chọn nhóm gia đình chứa hồ sơ riêng của email (không có quỹ riêng), không có nhóm thì hồ sơ riêng.
 // Quyền xem của email được chụp từ lần đăng nhập web gần nhất của họ (cùng quy tắc chủ/không chủ), nên email phải đã đăng nhập Personal Finwealth ít nhất một lần.
 const {parseArgs}=require('node:util');
 const {openMcpStore}=require('./mcp-store');
@@ -15,7 +16,7 @@ const dateTime=value=>value?String(value).replace('T',' ').slice(0,16):'—';
 function main(argv=process.argv.slice(2),env=process.env){
   const [command,...rest]=argv;
   if(!command||['-h','--help','help'].includes(command)){console.log(require('fs').readFileSync(__filename,'utf8').split('\n').slice(0,10).map(line=>line.replace(/^\/\/ ?/,'')).join('\n'));return}
-  const {values,positionals}=parseArgs({args:rest,allowPositionals:true,options:{email:{type:'string'},label:{type:'string'},write:{type:'boolean',default:false},profiles:{type:'string'},days:{type:'string'},all:{type:'boolean',default:false},limit:{type:'string'}}});
+  const {values,positionals}=parseArgs({args:rest,allowPositionals:true,options:{email:{type:'string'},label:{type:'string'},write:{type:'boolean',default:false},profiles:{type:'string'},default:{type:'string'},days:{type:'string'},all:{type:'boolean',default:false},limit:{type:'string'}}});
   const store=openMcpStore(env.WALLET_DB_FILE||'/data/db/wallet-ui.db');
   try{
     if(command==='token'||command==='pair'){
@@ -26,8 +27,10 @@ function main(argv=process.argv.slice(2),env=process.env){
       const days=Number(values.days||90);
       if(!Number.isInteger(days)||days<1||days>365)fail('--days phải là số nguyên từ 1 đến 365.');
       const allowedScopes=values.profiles?values.profiles.split(',').map(item=>item.trim()).filter(Boolean):null;
-      const options={email,owner:snapshot.owner,profileIds:snapshot.profileIds,label:(values.label||(command==='pair'?'Nền tảng chat':'Token MCP')).slice(0,80),canWrite:values.write,allowedScopes,days};
-      const summary=`${email} (${snapshot.owner?'chủ tài khoản Firefly':'chỉ hồ sơ riêng'}) · ${values.write?'ĐỌC + GHI SỔ':'chỉ đọc'} · ${allowedScopes?`chỉ xem: ${allowedScopes.join(', ')}`:'mọi hồ sơ/nhóm tài khoản này xem được'} · ${days} ngày`;
+      const defaultScope=String(values.default||'').trim().slice(0,80)||null;
+      if(defaultScope&&allowedScopes&&!allowedScopes.some(item=>item.trim().toLowerCase()===defaultScope.toLowerCase()))fail('--default phải là một trong các hồ sơ/nhóm ở --profiles.');
+      const options={email,owner:snapshot.owner,profileIds:snapshot.profileIds,label:(values.label||(command==='pair'?'Nền tảng chat':'Token MCP')).slice(0,80),canWrite:values.write,allowedScopes,defaultScope,days};
+      const summary=`${email} (${snapshot.owner?'tài khoản quản trị':'chỉ hồ sơ riêng'}) · ${values.write?'ĐỌC + GHI SỔ':'chỉ đọc'} · ${allowedScopes?`chỉ xem: ${allowedScopes.join(', ')}`:'mọi hồ sơ/nhóm tài khoản này xem được'} · mặc định: ${defaultScope||'nhóm gia đình (tự chọn)'} · ${days} ngày`;
       if(command==='token'){
         const {grant,token}=store.createStaticToken(options);
         console.log(`Đã tạo kết nối ${grant.id}\n  ${summary}\n\nTOKEN (chỉ hiện một lần, hãy cất vào nơi an toàn):\n  ${token}\n\nDùng: header "Authorization: Bearer <token>" tới ${env.MCP_PUBLIC_URL||'http://127.0.0.1:8082'}/mcp\nThu hồi: node mcp-admin.js revoke ${grant.id}`);
@@ -38,7 +41,7 @@ function main(argv=process.argv.slice(2),env=process.env){
     }else if(command==='list'){
       const grants=store.listGrants({includeRevoked:values.all});
       if(!grants.length)console.log('Chưa có kết nối nào.');
-      for(const grant of grants)console.log(`${grant.id}  ${grant.email}  ${grant.label}  [${grant.via}]  ${grant.canWrite?'đọc+ghi':'chỉ đọc'}  ${grant.allowedScopes?`chỉ xem: ${grant.allowedScopes.join(', ')}`:'mọi hồ sơ'}  tạo ${dateTime(grant.createdAt)}  hết hạn ${dateTime(grant.expiresAt)}  dùng gần nhất ${dateTime(grant.lastUsedAt)}${grant.revokedAt?`  ĐÃ THU HỒI ${dateTime(grant.revokedAt)} (${grant.revokedReason})`:''}`);
+      for(const grant of grants)console.log(`${grant.id}  ${grant.email}  ${grant.label}  [${grant.via}]  ${grant.canWrite?'đọc+ghi':'chỉ đọc'}  ${grant.allowedScopes?`chỉ xem: ${grant.allowedScopes.join(', ')}`:'mọi hồ sơ'}  mặc định: ${grant.defaultScope||'tự chọn'}  tạo ${dateTime(grant.createdAt)}  hết hạn ${dateTime(grant.expiresAt)}  dùng gần nhất ${dateTime(grant.lastUsedAt)}${grant.revokedAt?`  ĐÃ THU HỒI ${dateTime(grant.revokedAt)} (${grant.revokedReason})`:''}`);
     }else if(command==='revoke'){
       const email=values.email?String(values.email).trim().toLowerCase():null;
       if(!values.all&&!email&&!positionals[0])fail('Cho id kết nối, hoặc --email, hoặc --all.');

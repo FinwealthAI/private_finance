@@ -52,14 +52,14 @@
     {"name": "Trang phục", "usage": 46, "children": [
       {"name": "Giầy dép", "usage": 5},
       {"name": "Phụ kiện khác", "usage": 4},
-      {"name": "Quần áo", "usage": 33}
+      {"name": "Quần áo", "usage": 33},
+      {"name": "Làm đẹp", "usage": 0}
     ]},
     {"name": "Trả nợ", "usage": 18, "children": []},
     {"name": "Ăn tiệm", "usage": 295, "children": [
       {"name": "Cafe", "usage": 40}
     ]},
     {"name": "Ăn ở nhà", "usage": 134, "children": [
-      {"name": "Ăn tối", "usage": 4},
       {"name": "Đi chợ/siêu thị", "usage": 129}
     ]},
     {"name": "Đi lại", "usage": 72, "children": [
@@ -70,6 +70,19 @@
       {"name": "Taxi/thuê xe", "usage": 16},
       {"name": "Xăng xe", "usage": 32}
     ]},
-    {"name": "Đi vay", "usage": 2, "children": []}
-  ]
+    {"name": "Đi vay", "usage": 2, "children": []},
+    {"name": "Đồ công nghệ", "usage": 0, "children": []},
+    {"name": "Tình yêu", "usage": 0, "children": []},
+    {"name": "Phát triển nhóm", "usage": 0, "children": []},
+    {"name": "Từ thiện", "usage": 0, "children": []},
+    {"name": "Mất tiền", "usage": 0, "children": []},
+    {"name": "Phát triển aladin", "usage": 0, "children": []}
+  ],
+  "income": ["Lãi tiết kiệm", "Được cho/tặng", "Hoàn tiền phí", "Blaim bảo hiểm"],
+  "aliases": {"Tư thiện": "Từ thiện", "Tình phí": "Tình yêu", "Pay it forward": "Từ thiện"},
+  "_notes": {
+      "income": "Hạng mục thu hợp lệ ngoài các hạng mục cha (dùng khi kiểm hạng mục lúc ghi, xem categories.js).",
+      "aliases": "Tên cũ → tên đúng: giao dịch MỚI ghi bằng tên cũ được đổi sang tên đúng. Giao dịch cũ giữ nguyên tới khi phiên dọn dữ liệu đổi tên trong Firefly.",
+      "2026-11-19": "Thêm hạng mục cha Đồ công nghệ, Tình yêu, Phát triển nhóm, Từ thiện, Mất tiền, Phát triển aladin (phương án Y, khớp dữ liệu Firefly); bỏ Ăn tối khỏi Ăn ở nhà; thêm Làm đẹp vào Trang phục."
+  }
 }

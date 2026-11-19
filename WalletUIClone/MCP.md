@@ -15,6 +15,7 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 - **Token MCP không phải phiên đăng nhập web.** Máy chủ MCP không có token Firefly và không tự đọc dữ liệu; nó gọi API của wallet-ui bằng một phiên riêng (6 giờ, tự cấp lại) mang đúng quyền xem của email đã gắn với kết nối. Chủ/không chủ, hồ sơ, nhóm, Quỹ đen... vẫn do `server.js` quyết ở một chỗ, giống Cố vấn. Lộ token MCP chỉ cho làm được những gì công cụ MCP cho phép, không mở được giao diện web.
 - **Mặc định CHỈ ĐỌC.** Công cụ ghi sổ chỉ xuất hiện khi tạo kết nối với `--write`; kể cả khi đó vẫn hai bước (`propose_*` lập đề xuất, người dùng đồng ý trong cuộc trò chuyện, `confirm_proposal` mới ghi). Đề xuất của kết nối này không xác nhận được từ kết nối khác. Giao dịch ghi kèm tag `finwealth-source:ai`.
 - **Giới hạn hồ sơ theo kết nối** (`--profiles "Boss"`): nền tảng chỉ thấy các hồ sơ/nhóm liệt kê; Quỹ đen và nhóm gộp không tồn tại với nó. Lưu ý nhóm (vd. "Cả nhà") gộp số của cả thành viên: chỉ cho phép nhóm khi chấp nhận lộ số gộp đó.
+- **Phạm vi mặc định** (`--default "Cả nhà"`): công cụ ĐỌC không truyền `scope` dùng phạm vi này. Không đặt thì tự chọn nhóm gia đình: nhóm chứa hồ sơ riêng của email, KHÔNG chứa hồ sơ quỹ riêng, đông thành viên nhất (Boss → Cả nhà, Madam → Cả nhà); không có nhóm nào thì hồ sơ riêng. Công cụ GHI và đối chiếu sao kê không truyền `scope` luôn dùng hồ sơ riêng của email. `list_scopes` trả `default` (phạm vi đọc) và `current` (hồ sơ ghi).
 - **Quyền chụp lúc cấp**, từ lần đăng nhập web gần nhất của email. wallet-ui đối chiếu lại quyền đó với chủ token hiện tại của từng hồ sơ ở mỗi lần gọi (làm mới tối đa 10 phút/lần), nên **rút quyền** (đổi token hồ sơ, bỏ quyền chủ Firefly) có hiệu lực cho cả MCP mà không phải thu hồi kết nối; mất hết quyền thì kết nối tự bị thu hồi ở lần gọi kế tiếp. **Thêm** quyền thì không tự mở rộng: cấp lại kết nối.
 - **Thu hồi ngay**: `mcp-admin.js revoke`. "Đăng xuất mọi thiết bị" trong app cũng chặn MCP: phiên riêng bị xóa nên lần gọi kế tiếp tự thu hồi kết nối.
 - **Nhật ký** `mcp_audit`: kết nối nào, công cụ nào, hồ sơ nào, thành công không. Không lưu tham số hay số liệu. Giới hạn 60 lượt gọi công cụ mỗi phút mỗi kết nối.
@@ -38,13 +39,13 @@ docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
 **Token cố định**: cho Claude Code, Cursor, VS Code, Claude Desktop, tích hợp tự viết. Token chỉ hiện một lần.
 
 ```bash
-docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --label "Claude Code" [--write] [--profiles "Boss"] [--days 90]
+docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --label "Claude Code" [--write] [--profiles "Boss"] [--default "Cả nhà"] [--days 90]
 ```
 
 **Mã ghép nối** (10 phút, dùng một lần): cho nền tảng dùng OAuth (claude.ai, ChatGPT). Bạn nhập mã vào trang "Kết nối với Finwealth" hiện ra khi thêm kết nối; không có mật khẩu nào đi qua mạng.
 
 ```bash
-docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Boss"]
+docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Boss"] [--default "Cả nhà"]
 ```
 
 Quản lý:
@@ -106,7 +107,9 @@ Thêm khi có `--write` (6): `propose_transactions`, `propose_card_statement`, `
 
 Lời nhắc mẫu (hiện như lệnh "/" ở nhiều nền tảng): `tong_quan_tai_chinh`, `chi_tieu_thang`, `sap_den_han`, `kiem_tra_the_tin_dung`, `quy_khan_cap_va_no`, và `ghi_giao_dich` (khi có quyền ghi).
 
-Mỗi công cụ đọc có tham số `scope` (tên hồ sơ/nhóm); gọi `list_scopes` trước để biết kết nối này xem được gì.
+Mỗi công cụ đọc có tham số `scope` (tên hồ sơ/nhóm); gọi `list_scopes` trước để biết kết nối này xem được gì. Bỏ trống = phạm vi mặc định của kết nối (thường là nhóm gia đình); hỏi riêng một người thì truyền tên hồ sơ người đó.
+
+Thêm từ 19/11/2026: `get_financial_freedom` (chi phí sinh hoạt = chi thường xuyên + chi lớn bình quân 12 tháng, 5 mức tự do tài chính, số tháng sống được, kịch bản về hưu đã lưu và kết quả), `get_group_breakdown` (tài sản từng thành viên của nhóm), `get_capital_report` (báo cáo góp vốn), lời nhắc mẫu `tu_do_tai_chinh`. `get_categories` chỉ liệt kê hạng mục cha hợp lệ, kèm nhóm (sinh hoạt hay không), ví dụ và luật chọn hạng mục theo diễn giải (`category-rules.json`); `propose_transactions` tự đổi tên hạng mục con thành hạng mục cha + hạng mục con.
 
 ## Giao thức
 

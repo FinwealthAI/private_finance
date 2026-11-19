@@ -3,6 +3,7 @@
 const {ReaderError,maskIdentifiers,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
 const goalsLib=require('./goals');
+const freedomLib=require('./freedom');
 
 const MAX_TOOL_CHARS=30_000;
 const num=value=>Number.isFinite(Number(value))?Math.round(Number(value)):0;
@@ -297,12 +298,33 @@ function budgetsDigest(data,groupData){
   return {month:data.month,totals:scalars(data.totals),budgets:topRows(rows,40,(a,b)=>num(b.spent)-num(a.spent)).rows.map(row=>({name:text(row.name,60),limit:num(row.limit),spent:num(row.spent),remaining:num(row.remaining),percent:money2(row.percent)})),note:'Chỉ liệt kê ngân sách có hạn mức hoặc đã phát sinh chi.'};
 }
 
-function categoriesDigest(categories,taxonomy){
+// Hạng mục hợp lệ để ghi (chỉ hạng mục cha hợp lệ + hạng mục con của nó; tên hạng mục con / tên cũ trong Firefly không liệt kê), kèm ví dụ, nhóm (sinh hoạt, đầu tư,
+// bảo hiểm...) để giải thích vì sao một khoản có hay không có trong chi phí sinh hoạt, và luật chọn hạng mục theo diễn giải (category-rules.json).
+function categoriesDigest(categories,taxonomy,rules=null,groupMap=null){
   const kids=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),(item.children||[]).map(child=>child.name)]));
-  const rows=(categories||[]).filter(item=>!item.capital).map(item=>({name:item.name,types:item.types,children:kids.get(plain(item.name))||[]}));
+  const valid=rules?new Set([...(rules.parents||[]),...(rules.special||[])].map(plain)):null,examples=rules?.examples||{};
+  const groupOf=name=>groupMap?.map?.[name]?(groupMap.labels.get(groupMap.map[name])||groupMap.map[name]):undefined;
+  const rows=(categories||[]).filter(item=>!item.capital&&(valid?valid.has(plain(item.name)):item.valid!==false)).map(item=>({name:item.name,types:item.types,children:kids.get(plain(item.name))||[],...(examples[item.name]?{example:examples[item.name]}:{}),...(groupOf(item.name)?{group:groupOf(item.name)}:{})}));
   const known=new Set(rows.map(item=>plain(item.name)));
-  for(const item of taxonomy.categories||[])if(!known.has(plain(item.name)))rows.push({name:item.name,types:[],children:(item.children||[]).map(child=>child.name)});
-  return {categories:rows.slice(0,120),note:'Chỉ dùng đúng các tên này cho category/subcategory khi ghi sổ (types rỗng = hạng mục chưa dùng lần nào). Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn) không ghi bằng propose_transactions.'};
+  for(const item of taxonomy.categories||[])if(!known.has(plain(item.name)))rows.push({name:item.name,types:[],children:(item.children||[]).map(child=>child.name),...(examples[item.name]?{example:examples[item.name]}:{})});
+  const legacy=(categories||[]).filter(item=>item.valid===false&&!item.capital).map(item=>item.parent?`${item.name} → ${item.parent}`:item.name);
+  return {categories:rows.slice(0,120),
+    ...(rules?.rules?{rules:rules.rules.map(rule=>({keywordsExample:rule.example,category:rule.category,...(rule.subcategory?{subcategory:rule.subcategory}:{}),...(rule.notExpense?{notExpense:true}:{}),hint:rule.hint}))}:{}),
+    ...(legacy.length?{legacyNames:legacy.slice(0,60)}:{}),
+    note:'Chỉ dùng đúng các tên trong categories cho category/subcategory khi ghi sổ (types rỗng = hạng mục chưa dùng lần nào). rules: luật chọn hạng mục theo diễn giải, xét theo thứ tự (vd. đám cưới → Lễ nghĩa › Weddings; cả nhà đi ăn → Ăn tiệm; trả thẻ tín dụng không phải chi tiêu). legacyNames: tên cũ/hạng mục con còn trong sổ, KHÔNG dùng để ghi mới (tên → hạng mục cha đúng). group: nhóm hạng mục, chỉ nhóm "Chi phí sinh hoạt" tính vào chi phí sinh hoạt. Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn) không ghi bằng propose_transactions.'};
+}
+// Thành phần của hồ sơ nhóm: tài sản ròng riêng của từng thành viên và phần mỗi người đã góp vào tài sản chung.
+function groupBreakdownDigest(data){
+  return {asOf:data.asOf,members:(data.members||[]).map(item=>({name:item.name,label:item.label,common:item.common||undefined,netWorth:num(item.netWorth)})),
+    contributedToCommon:data.people,commonTotal:num(data.commonTotal),unattributed:num(data.unattributed),total:num(data.total),
+    commonAccounts:(data.accounts||[]).slice(0,40).map(item=>({name:text(item.name,60),profile:item.profile,balance:num(item.balance),contributors:item.contributors,other:num(item.other)})),
+    note:'contributedToCommon: mỗi người đã góp bao nhiêu vào tài sản chung (hồ sơ chung); unattributed: phần tài sản chung chưa rõ ai góp.'};
+}
+function capitalReportDigest(data){
+  return {start:data.start,end:data.end,people:data.people,totalAll:data.totalAll,totalPeriod:data.totalPeriod,monthly:(data.monthly||[]).slice(-24),
+    accounts:(data.accounts||[]).slice(0,40).map(item=>({name:text(item.name,60),balance:num(item.balance),contributors:item.contributors,other:num(item.other)})),
+    entries:(data.entries||[]).slice(0,40).map(item=>({date:item.date,who:text(item.who,40),toAccount:text(item.toAccount,60),amount:num(item.amount),description:text(item.description,80)})),entryCount:data.entryCount,
+    note:'Báo cáo góp vốn vào tài sản chung: theo tháng (monthly), theo tài sản (accounts) và từng khoản góp trong khoảng (entries, tối đa 40).'};
 }
 function cardAuditDigest(result,parsedWarnings){
   const audit=result.audit||{},line=item=>({date:item.date,postDate:item.postDate,description:text(item.description,70),amount:num(item.amount),status:item.status,...(item.ledger?{ledger:{id:item.ledger.id,date:item.ledger.date,amount:num(item.ledger.amount),description:text(item.ledger.description,50)}}:{}),...(item.diff?{diff:num(item.diff)}:{})});
@@ -329,6 +351,7 @@ const rate={type:'number',minimum:0,maximum:100,description:'Lãi suất/năm th
 
 // ---- Danh mục công cụ ----
 const scopeProp={type:'string',maxLength:80,description:'Tùy chọn. Tên hoặc id hồ sơ/nhóm cần xem (lấy từ list_scopes). Bỏ trống = hồ sơ/nhóm người dùng đang xem.'};
+const levelProp={type:'string',enum:goalsLib.LIFESTYLE_LEVELS.map(level=>level.key),description:'Mức tự do tài chính để tính kịch bản về hưu: security (An toàn), vitality (Tiện nghi), independence (Độc lập = mức sống hiện nay), freedom (Tự do), absolute (Tuyệt đối). Bỏ trống = mức của mốc dài hạn đã lưu, không có thì Độc lập.'};
 const monthProp={type:'string',pattern:'^\\d{4}-\\d{2}$',format:'YYYY-MM',description:'Tháng dạng YYYY-MM. Bỏ trống = tháng hiện tại.'};
 const dateProp=description=>({type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}$',format:'YYYY-MM-DD',description});
 const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
@@ -391,7 +414,11 @@ function goalPlanDigest(plan){
 const statementLineProps={type:'array',maxItems:400,items:{type:'object',properties:{date:dateProp('Ngày giao dịch trên sao kê.'),amount:{type:'number',minimum:-1e12,maximum:1e12,description:'Số dương = tiền vào tài khoản, số âm = tiền ra.'},description:{type:'string',maxLength:200}},required:['date','amount']}};
 const TOOLS=[
   {name:'list_scopes',description:'Liệt kê hồ sơ và nhóm mà người đang hỏi ĐƯỢC PHÉP xem, cùng hồ sơ đang xem và ngày hôm nay. Không trả số liệu tài chính.',input_schema:schema({}),
-    async run({reader,today}){const {currentId,list}=await reader.scopes();return {today,current:list.find(item=>item.id===currentId)||null,available:list,note:'Chỉ được dùng dữ liệu của các hồ sơ/nhóm trong danh sách này. Nhóm (kind=group) là số liệu gộp của các thành viên.'}}},
+    async run({reader,today}){
+      const {currentId,list,defaultId}=await reader.scopes(),pick=id=>{const item=list.find(entry=>entry.id===id);return item?{id:item.id,name:item.name,kind:item.kind}:null};
+      return {today,default:pick(defaultId||currentId),current:pick(currentId),available:list.map(({memberProfiles,members,...item})=>({...item,...(memberProfiles?{members:memberProfiles.map(member=>({name:member.name,...(member.fund?{privateFund:true}:{})}))}:members?{members}:{})})),
+        note:'Chỉ được dùng dữ liệu của các hồ sơ/nhóm trong danh sách này. default: phạm vi các công cụ đọc dùng khi bỏ trống scope; current: hồ sơ riêng dùng khi ghi sổ. Nhóm (kind=group) là số liệu gộp của các thành viên (privateFund = hồ sơ quỹ riêng).'};
+    }},
   {name:'get_financial_overview',description:'Bức tranh tài chính: tài sản ròng và cơ cấu, thu chi và tỷ lệ tiết kiệm các tháng gần đây (kèm chi theo nhóm hạng mục), số tháng sinh hoạt trang trải được (quỹ khẩn cấp), nợ và tỷ lệ trả nợ, ngân sách tháng, đầu tư, cùng các cảnh báo tính sẵn (findings). Nên gọi đầu tiên cho câu hỏi tổng quan.',
     input_schema:schema({scope:scopeProp,months:{type:'integer',minimum:1,maximum:12,description:'Số tháng thu chi gần nhất, mặc định 6.'}}),
     async run({input,health}){return overviewDigest(await health(input.scope),input.months||6)}},
@@ -444,7 +471,27 @@ const TOOLS=[
       return {operation:input.operation,inputs:input,...CALCULATORS[input.operation](input)};
     },local:true},
   {name:'get_categories',description:'Danh sách hạng mục thu/chi và hạng mục con hợp lệ của hồ sơ (dùng khi ghi sổ; không được tạo hạng mục mới).',input_schema:schema({scope:scopeProp}),
-    async run({reader,input}){const [categories,taxonomy]=await Promise.all([reader.get('/api/categories',{},input.scope),reader.get('/api/category-taxonomy',{},input.scope)]);return categoriesDigest(categories,taxonomy)}},
+    async run({reader,input,health}){
+      const [categories,taxonomy,rules,data]=await Promise.all([reader.get('/api/categories',{},input.scope),reader.get('/api/category-taxonomy',{},input.scope),reader.get('/api/category-rules',{},input.scope).catch(()=>null),health(input.scope).catch(()=>null)]);
+      const groupMap=data?.categories?{map:data.categories.map||{},labels:new Map((data.categories.groups||[]).map(item=>[item.key,item.label]))}:null;
+      return categoriesDigest(categories,taxonomy,rules,groupMap);
+    }},
+  {name:'get_financial_freedom',description:'Báo cáo Tự do tài chính: chi phí sinh hoạt (chi thường xuyên + chi lớn một lần bình quân 12 tháng, các khoản chi lớn), chi theo hạng mục cha kèm phân loại thiết yếu/hưởng thụ, chi phí 5 mức tự do tài chính (An toàn, Tiện nghi, Độc lập, Tự do, Tuyệt đối) và số tháng sống được của mỗi mức theo 3 nhóm tài sản, khoản mơ ước, mốc dài hạn, chi phí thay đổi theo thời gian, lương hưu ước tính, và kịch bản về hưu đã lưu kèm kết quả (đủ hay hết tiền từ tháng nào). Dùng cho câu hỏi về tự do tài chính, về hưu, sống được bao lâu.',
+    input_schema:schema({scope:scopeProp,level:levelProp,tier:{type:'string',enum:['tier1','tier2','tier3'],description:'Nhóm tài sản tính số tháng: tier1 thanh khoản + tiết kiệm, tier2 thêm đầu tư, tier3 toàn bộ tài sản ròng. Bỏ trống = theo mốc dài hạn, không có thì tier3.'}}),
+    async run({reader,input,health}){
+      const data=await health(input.scope),query=freedomLib.scenarioQuery(data.runwayPlan,data.asOf);
+      const [goals,scenario]=query?await Promise.all([reader.get('/api/goals',{},input.scope).catch(()=>null),reader.get('/api/health/runway-scenario',query,input.scope).catch(()=>null)]):[null,null];
+      return freedomLib.freedomReport({health:data,goals,scenarioPeople:scenario?.people||null,level:input.level,tier:input.tier});
+    }},
+  {name:'get_group_breakdown',description:'Chỉ cho NHÓM (vd. Cả nhà): tài sản ròng riêng của từng thành viên và phần mỗi người đã góp vào tài sản chung.',input_schema:schema({scope:scopeProp}),
+    async run({reader,input}){
+      const id=await reader.resolveScope(input.scope),kind=(await reader.scopes()).list.find(item=>item.id===id)?.kind;
+      if(kind!=='group')throw new ReaderError('get_group_breakdown chỉ dùng cho nhóm (kind=group trong list_scopes).',400,'bad_input');
+      return groupBreakdownDigest(await reader.get('/api/group/breakdown',{},id));
+    }},
+  {name:'get_capital_report',description:'Báo cáo góp vốn vào tài sản chung (hồ sơ chung hoặc nhóm): ai góp bao nhiêu theo tháng và theo tài sản, các khoản góp trong khoảng ngày.',
+    input_schema:schema({scope:scopeProp,start:dateProp('Từ ngày (YYYY-MM-DD). Bỏ trống = từ đầu.'),end:dateProp('Đến ngày (YYYY-MM-DD). Bỏ trống = hôm nay.')}),
+    async run({reader,input}){return capitalReportDigest(await reader.get('/api/capital-report',{start:input.start,end:input.end},input.scope))}},
   {name:'audit_card_statement',description:'Đối chiếu một sao kê thẻ tín dụng (số liệu bạn đọc từ tài liệu đính kèm) với sổ: dòng thiếu/lệch, khoản chỉ có trong sổ, dư nợ cuối kỳ, điểm thưởng so với quy tắc của thẻ. Chỉ đọc, không ghi gì. Công cụ tự kiểm các dòng có cộng ra đúng tổng và sao kê có cân không.',
     input_schema:schema({scope:scopeProp,...statementProps},['statementDate','endBalance']),
     async run({reader,input,today}){const {parsed,result}=await actions.auditCardStatement({reader,today,input});return cardAuditDigest(result,parsed.warnings)}},
@@ -457,10 +504,10 @@ const TOOLS=[
   {name:'propose_card_statement',description:'LẬP ĐỀ XUẤT cập nhật thẻ tín dụng theo sao kê: lưu sao kê thực tế (dư nợ, thanh toán tối thiểu), mốc điểm thưởng và các khoản phí còn thiếu trong sổ (chưa ghi gì; người dùng bấm "Ghi vào sổ"). Thẻ phải đã thiết lập trong app. Số liệu không khớp (các dòng không cộng ra tổng, sao kê không cân) sẽ bị từ chối để bạn đọc lại.',
     input_schema:schema({scope:scopeProp,...statementProps,acknowledge_mismatch:{type:'boolean',description:'Chỉ đặt true sau khi đã đọc lại và chắc số trên sao kê đúng như vậy dù không khớp.'}},['statementDate','endBalance']),
     async run({reader,input,today,proposals}){return propose(proposals,await actions.proposeCardStatement({reader,today,input,email:proposals?.email}))}},
-  {name:'propose_insurance_value',description:'LẬP ĐỀ XUẤT lưu sao kê giá trị tài khoản của một hợp đồng bảo hiểm (chưa ghi; chỉ chủ tài khoản mới ghi được). Kết quả kèm đối chiếu với điều khoản hợp đồng.',
+  {name:'propose_insurance_value',description:'LẬP ĐỀ XUẤT lưu sao kê giá trị tài khoản của một hợp đồng bảo hiểm (chưa ghi; người dùng chỉ ghi được hợp đồng ở hồ sơ của chính mình, tài khoản quản trị ghi được mọi hồ sơ). Kết quả kèm đối chiếu với điều khoản hợp đồng.',
     input_schema:schema({scope:scopeProp,...valueProps},['contract','asOf','value']),
     async run({reader,input,proposals}){return propose(proposals,await actions.proposeInsuranceValue({reader,input,email:proposals?.email}))}},
-  {name:'propose_insurance_claim',description:'LẬP ĐỀ XUẤT ghi một hồ sơ bồi thường bảo hiểm sức khỏe và tính hạn mức còn lại (chưa ghi; chỉ chủ tài khoản mới ghi được). Phân bổ số được duyệt vào quyền lợi qua lines.',
+  {name:'propose_insurance_claim',description:'LẬP ĐỀ XUẤT ghi một hồ sơ bồi thường bảo hiểm sức khỏe và tính hạn mức còn lại (chưa ghi; người dùng chỉ ghi được hợp đồng ở hồ sơ của chính mình, tài khoản quản trị ghi được mọi hồ sơ). Phân bổ số được duyệt vào quyền lợi qua lines.',
     input_schema:schema({scope:scopeProp,...claimProps},['contract','treatmentDate','approved']),
     async run({reader,input,proposals}){return propose(proposals,await actions.proposeInsuranceClaim({reader,input,email:proposals?.email}))}},
   {name:'propose_goal_entry',description:'LẬP ĐỀ XUẤT ghi một khoản góp tay (số dương) hoặc rút (số âm) vào mục tiêu tiết kiệm / cho vay (chưa ghi gì). Đây là sổ góp của mục tiêu, KHÔNG tạo giao dịch Firefly. Không dùng cho tiền đã chuyển vào tài khoản gắn với mục tiêu (đã tự tính) hay khoản góp tự động.',
@@ -498,7 +545,8 @@ async function executeTool(name,rawInput,{reader,today,proposals}){
   const health=scope=>reader.get('/api/health',{},scope);
   try{
     const result=await tool.run({reader,input:checked.value,today,health,proposals});
-    const scopeName=tool.local||name==='list_scopes'?undefined:await reader.scopeName(checked.value.scope);
+    // Công cụ ghi sổ và đối chiếu sao kê không truyền scope thì làm trên hồ sơ riêng (không phải nhóm mặc định của MCP): ghi đúng tên đó vào kết quả và nhật ký.
+    const scopeName=tool.local||name==='list_scopes'?undefined:await reader.scopeName(checked.value.scope,{write:/^(propose_|audit_)/.test(name)});
     const body=JSON.stringify(scopeName?{scope:scopeName,...result}:result).replace(/</g,'\\u003c');
     if(body.length>MAX_TOOL_CHARS)return {isError:true,content:`Kết quả quá lớn (${body.length} ký tự). Hãy thu hẹp khoảng thời gian, thêm bộ lọc hoặc giảm top.`};
     return {isError:false,content:`<ket_qua_cong_cu ten="${name}">\n${body}\n</ket_qua_cong_cu>`,scopeName};

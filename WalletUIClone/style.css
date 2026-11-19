@@ -1730,6 +1730,28 @@ html, body {
 .settings-toolbar input[type=search] { flex:1 1 220px; max-width:320px; }
 .settings-toolbar .muted { margin-left:auto; color:var(--text-faint); font-size:12px; }
 .settings-note { margin:0; color:var(--text-muted); font-size:12px; line-height:1.6; }
+.settings-note.warn { color:#b45309; margin-top:6px; }
+.runway-big { margin-top:6px; font-size:12px; color:var(--text-muted); }
+.runway-big summary { cursor:pointer; }
+.runway-big ul { margin:6px 0 0; padding-left:18px; }
+.runway-big li { margin:2px 0; }
+.runway-big li b { white-space:nowrap; }
+.txn-category-hint { margin:4px 0 0; font-size:12px; color:var(--text-muted); line-height:1.5; }
+/* Báo cáo › Ngân sách: ô "Cần xem lại" (rà soát hạng mục tháng trước). */
+.category-review { margin-bottom:12px; }
+.cr-card { border:1px solid var(--border,#e5e7eb); border-radius:12px; padding:10px 14px; background:var(--card-bg,transparent); }
+.cr-card summary { cursor:pointer; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.cr-card summary svg { width:16px; height:16px; }
+.cr-list { list-style:none; margin:8px 0 0; padding:0; }
+.cr-row { padding:8px 0; border-top:1px solid var(--border,#e5e7eb); display:flex; flex-direction:column; gap:4px; }
+.cr-main { display:flex; gap:8px; align-items:baseline; min-width:0; }
+.cr-date { color:var(--text-muted); font-size:12px; white-space:nowrap; }
+.cr-desc { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.cr-amount { white-space:nowrap; }
+.cr-detail { display:flex; flex-direction:column; gap:2px; font-size:13px; }
+.cr-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.txn-category-hint.warn { color:#b45309; }
+.txn-category-hint button { margin-left:6px; }
 tr[hidden] { display:none; }
 .form-input.compact { min-height:34px; padding:5px 10px; font-size:13px; }
 
@@ -2130,7 +2152,13 @@ tr[hidden] { display:none; }
 .add-note-btn.capital-btn:hover{background:rgba(26,115,232,.08);filter:none}
 .group-readonly #openCapital,.group-readonly #openFund{display:none!important}
 /* Bảo hiểm: người không phải chủ Firefly chỉ xem; ẩn mọi nút thêm/sửa/xóa/gán (server cũng chặn ghi). */
-.not-owner #openAddInsurance,.not-owner [data-ins-action="link"],.not-owner [data-ins-action="value"],.not-owner [data-ins-action="edit"],.not-owner [data-ins-action="delete"],.not-owner [data-ins-action="unlink"],.not-owner [data-ins-action="del-value"],.not-owner [data-ins-action^="benefit-"],.not-owner [data-ins-action="claim-del"]{display:none!important}
+/* Bảo hiểm: người không phải quản trị ghi được hợp đồng ở hồ sơ của chính mình; ở hồ sơ nhóm hoặc hồ sơ thành viên khác (group-readonly) thì chỉ xem. */
+.not-owner.group-readonly #openAddInsurance,.not-owner.group-readonly [data-ins-action="link"],.not-owner.group-readonly [data-ins-action="value"],.not-owner.group-readonly [data-ins-action="edit"],.not-owner.group-readonly [data-ins-action="delete"],.not-owner.group-readonly [data-ins-action="unlink"],.not-owner.group-readonly [data-ins-action="del-value"],.not-owner.group-readonly [data-ins-action^="benefit-"],.not-owner.group-readonly [data-ins-action="claim-del"]{display:none!important}
+/* Cài đặt › Ngân sách nhóm ở chế độ chỉ đọc (không phải quản trị). */
+.bs-readonly [data-bs-save],.bs-readonly [data-bs-suggest],.bs-readonly [data-bs-delete],.bs-readonly .bs-actions,.bs-readonly [data-bs-keyword-remove],.bs-readonly .gb-keyword-add{display:none!important}
+.bs-readonly .amount-input:has(input[disabled]){background:transparent;border-color:transparent;box-shadow:none}
+.bs-readonly input[disabled]{background:transparent;border-color:transparent;color:inherit;font-weight:600;padding-left:0}
+.bs-value{min-height:0}
 
 /* Nhãn thành viên ở hồ sơ tổng hợp (Boss / Madam / Gia đình) */
 .member-chip{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;vertical-align:middle;background:rgba(100,116,139,.15);color:#475569;white-space:nowrap}

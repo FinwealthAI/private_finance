@@ -17,6 +17,11 @@ import urllib.request
 
 DEFAULT_PROFILES = "/home/tinphan/workspace/private_finance/firefly-iii/import/profiles.json"
 DEFAULT_TAXONOMY = "/home/tinphan/workspace/private_finance/WalletUIClone/category-taxonomy.json"
+# Luật chọn hạng mục theo diễn giải dùng CHUNG với app (gợi ý khi nhập tay, rà soát hằng tháng, cố vấn/MCP).
+# Sửa luật ở file JSON này, không viết cứng ở đây. Ghi đè đường dẫn bằng biến môi trường FINWEALTH_CATEGORY_RULES.
+DEFAULT_RULES = os.environ.get("FINWEALTH_CATEGORY_RULES") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "WalletUIClone", "category-rules.json"
+)
 IMPORT_TAG = "Finwealth sync Quỹ gia đình"
 SUBCATEGORY_TAG_PREFIX = "finwealth-subcategory:"
 OBSERVATION_YEARS = {2025, 2026}
@@ -142,24 +147,34 @@ def asset_id(api, name):
     raise RuntimeError(f"Không tìm thấy tài khoản tài sản {name!r}.")
 
 
-KEYWORD_RULES = [
-    ("Phụng dưỡng ba mẹ", r"\b(tay ninh|ba vinh|me anh|me thoa|ba the|ba me|bo me|ba me vo|cho ba|cho me)\b"),
-    ("Lễ nghĩa", r"\b(dai ca nha|ca nha an|dam tang|vieng|vong hoa|tho cung|cung|sinh nhat|thoi noi|dam cuoi|cuoi|qua|tang|bieu)\b"),
-    ("Phát triển bản thân", r"\b(team eco|dong nghiep|nhan vien|claude|chatgpt|openai|ai|hoc|khoa hoc|giao luu|quan he|sach)\b"),
-    ("Con cái", r"\b(sonic|chich ngua sonic|tiem ngua sonic|sua em be|bim|hoc phi|do choi|sach vo)\b"),
-    ("Sức khỏe", r"\b(thuoc|kham|vac ?xin|benh|nha khoa|cau long|the thao|gym|bao cao su)\b"),
-    ("Đi lại", r"\b(xang|grab|taxi|gui xe|giu xe|cau duong|duong bo|bao hiem (oto|xe)|sua xe|xe may|oto|o to|vinfast|ac quy)\b"),
-    ("Dịch vụ sinh hoạt", r"\b(dien thoai|internet|wifi|apple service|5g|tien dien|tien nuoc|truyen hinh)\b"),
-    # Trang phục đứng trước nhóm ăn: "quan ao" không được khớp chữ "quan" (quán) của Ăn tiệm.
-    ("Trang phục", r"\b(quan ao|giay dep|my pham|hot toc|cat toc)\b"),
-    # Từ chắc chắn là ăn ngoài, xét trước Ăn ở nhà vì "ca phe"/"lau ca" chứa chữ "ca" (cá).
-    ("Ăn tiệm", r"\b(cafe|ca phe|lau|dimsum|nha hang|buffet)\b"),
-    ("Ăn ở nhà", r"\b(cho|sieu thi|trai cay|ca|cua|hai san|thuc an|mua do an)\b"),
-    ("Ăn tiệm", r"\b(an|com|lau|dimsum|nha hang|quan|banh|bia|do uong|bun|pho|nuong|buffet|cafe|ca phe)\b"),
-    ("Nhà cửa", r"\b(thue nha|sua nha|gia dung|do dac|noi that)\b"),
-    ("Hưởng thụ", r"\b(du lich|di choi|khach san|xem phim|coi phim|resort|chup hinh)\b"),
-    ("Ngân hàng", r"\b(lai suat|ngan hang|bank)\b"),
-]
+def load_rules(filename=DEFAULT_RULES):
+    """Đọc category-rules.json: luật hạng mục cha (theo thứ tự, luật đầu tiên khớp thắng) và luật hạng mục con."""
+    with open(filename, encoding="utf-8") as handle:
+        data = json.load(handle)
+    keyword_rules = [
+        {
+            "category": rule["category"],
+            "pattern": re.compile(rule["pattern"]),
+            "subcategory": rule.get("subcategory", ""),
+            "not_expense": bool(rule.get("notExpense")),
+            "id": rule.get("id", ""),
+        }
+        for rule in data.get("rules", [])
+    ]
+    subcategory_rules = {
+        parent: [(name, pattern) for name, pattern in items]
+        for parent, items in data.get("subcategoryRules", {}).items()
+    }
+    return keyword_rules, subcategory_rules
+
+
+KEYWORD_RULES, SUBCATEGORY_RULES = load_rules()
+
+
+def matching_rule(description):
+    normalized = normalize(description)
+    return next((rule for rule in KEYWORD_RULES if rule["pattern"].search(normalized)), None)
+
 
 
 def training_rows(target_rows):
@@ -181,9 +196,12 @@ def infer_category(description, training):
         category, count = exact.most_common(1)[0]
         return category, "high", f"{count} mô tả trùng trong lịch sử 2025–2026"
 
-    for category, pattern in KEYWORD_RULES:
-        if re.search(pattern, normalized):
-            return category, "medium", "quy tắc từ khóa theo diễn giải"
+    rule = matching_rule(description)
+    if rule:
+        if rule["not_expense"]:
+            # Trả thẻ tín dụng không phải chi tiêu: buộc người duyệt xem lại (chuyển khoản sang thẻ, hoặc Trả nợ).
+            return rule["category"], "low", f"luật {rule['id']}: không phải chi tiêu, cần xem lại"
+        return rule["category"], "medium", f"luật hạng mục {rule['id'] or rule['category']} theo diễn giải"
 
     query_tokens = tokens(description)
     scores = collections.defaultdict(float)
@@ -205,66 +223,6 @@ def infer_category(description, training):
     return "Khác", "low", "không có mẫu lịch sử đủ gần"
 
 
-SUBCATEGORY_RULES = {
-    "Ăn tiệm": [
-        ("Cafe", r"\b(cafe|ca phe)\b"),
-    ],
-    "Ăn ở nhà": [
-        ("Đi chợ/siêu thị", r"\b(sieu thi|di cho|hai san|ca|cua|trai cay|thuc an|mua do an|mua do)\b"),
-        ("Ăn tối", r"\b(an toi)\b"),
-    ],
-    "Đi lại": [
-        ("Bảo hiểm xe", r"\b(bao hiem xe|bao hiem oto|bao hiem o to)\b"),
-        ("Gửi xe", r"\b(gui xe|giu xe)\b"),
-        ("Sửa chữa, bảo dưỡng xe", r"\b(sua xe|bao duong|thay vo|ac quy|pin xe|bien so|duong bo)\b"),
-        ("Taxi/thuê xe", r"\b(taxi|grab|thue xe|di lai)\b"),
-        ("Xăng xe", r"\b(xang|do xang)\b"),
-    ],
-    "Sức khỏe": [
-        ("Thuốc men", r"\b(thuoc|kem danh rang|ban chai|bao cao su)\b"),
-        ("Thể thao", r"\b(cau long|the thao|gym)\b"),
-        ("Khám  chữa bệnh", r"\b(kham|benh|vac ?xin|nha khoa|vet thuong)\b"),
-    ],
-    "Con cái": [
-        ("Học phí", r"\b(hoc phi)\b"),
-        ("Sách vở", r"\b(sach|vo)\b"),
-        ("Sữa", r"\b(sua|ta|bim)\b"),
-    ],
-    "Dịch vụ sinh hoạt": [
-        ("Internet", r"\b(internet|wifi)\b"),
-        ("Nước", r"\b(tien nuoc|nuoc sinh hoat)\b"),
-        ("Truyền hình", r"\b(truyen hinh)\b"),
-        ("Điện thoại cố định", r"\b(dien thoai co dinh)\b"),
-        ("Điện thoại di động", r"\b(dien thoai|nap tien|5g)\b"),
-        ("Điện", r"\b(tien dien(?! thoai)|dien sinh hoat)\b"),
-    ],
-    "Lễ nghĩa": [
-        ("Weddings", r"\b(dam cuoi|cuoi)\b"),
-        ("Thờ cúng", r"\b(cung|tho cung)\b"),
-        ("Thăm hỏi", r"\b(tham hoi|tham benh)\b"),
-        ("Biếu tặng", r"\b(bieu|tang|gui|cho|phung dieu|vieng|vong hoa)\b"),
-        ("Big Family", r"\b(big family|dai ca nha|ca nha|sinh nhat|thoi noi)\b"),
-    ],
-    "Hưởng thụ": [
-        ("Du lịch", r"\b(du lich|da lat|khach san|resort)\b"),
-        ("Phim ảnh ca nhạc", r"\b(phim|ca nhac)\b"),
-        ("Vui chơi giải trí", r"\b(vui choi|giai tri|di choi|chup hinh)\b"),
-    ],
-    "Nhà cửa": [
-        ("Thuê nhà", r"\b(thue nha)\b"),
-        ("Mua sắm đồ đạc", r"\b(mua|do dac|gia dung|noi that|tu|ban|ghe)\b"),
-    ],
-    "Phát triển bản thân": [
-        ("Giao lưu, quan hệ", r"\b(giao luu|quan he|team eco|nhan vien|dong nghiep)\b"),
-        ("Học hành", r"\b(hoc|khoa hoc|claude|chatgpt|openai|ai)\b"),
-    ],
-    "Trang phục": [
-        ("Giầy dép", r"\b(giay|dep)\b"),
-        ("Phụ kiện khác", r"\b(phu kien|cat toc|hot toc|ao mua)\b"),
-        ("Quần áo", r"\b(quan ao|ao|quan)\b"),
-    ],
-    "Ngân hàng": [("Lãi suất", r"\b(lai suat|tien lai)\b")],
-}
 
 
 def infer_subcategory(description, category, training, taxonomy):
@@ -282,6 +240,9 @@ def infer_subcategory(description, category, training, taxonomy):
     if exact:
         subcategory, count = exact.most_common(1)[0]
         return subcategory, "high", f"{count} mô tả trùng trong lịch sử 2025–2026"
+    rule = matching_rule(description)
+    if rule and rule["category"] == category and rule["subcategory"] in allowed:
+        return rule["subcategory"], "medium", f"luật hạng mục {rule['id']} theo diễn giải"
     for subcategory, pattern in SUBCATEGORY_RULES.get(category, []):
         if subcategory in allowed and re.search(pattern, normalized):
             return subcategory, "medium", "quy tắc từ khóa trong đúng hạng mục cha"

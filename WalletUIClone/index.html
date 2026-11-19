@@ -900,13 +900,14 @@
                                 <label class="w-select" id="budgetGroupWrap"><span>Nhóm:</span><select id="budgetGroupSelect" aria-label="Chọn nhóm xem ngân sách"></select></label>
                                 <button class="primary-action-btn" id="budgetOpenSettings" hidden title="Đặt hạn mức, thành viên, từ khóa ở Cài đặt"><i data-lucide="settings-2"></i> Thiết lập ngân sách</button>
                             </div>
+                            <div class="category-review" id="categoryReview" hidden></div>
                             <div class="group-budget" id="groupBudgetView"><div class="api-empty">Đang tải dữ liệu...</div></div>
                         </div>
 
                         <div class="report-section" data-report-panel="runway">
                             <div class="report-stack">
                                 <div id="healthRunwayLevels"></div>
-                                <p class="report-lead" id="healthRunwayLiving"></p>
+                                <div class="report-lead" id="healthRunwayLiving"></div>
                                 <div class="report-metric-grid runway-grid" id="healthRunwayCards"><div class="api-empty">Đang tải dữ liệu...</div></div>
                                 <div id="healthRunwayPlan" class="report-stack"></div>
                                 <div class="report-chart-card">
@@ -1114,6 +1115,7 @@
                         <div class="form-row" id="txnNoteRow">
                             <label>Diễn giải</label>
                             <textarea class="form-input" id="txnNote" placeholder="Nhập diễn giải"></textarea>
+                            <p class="txn-category-hint" id="txnCategoryHint" role="status" aria-live="polite" hidden></p>
                         </div>
                         <div class="txn-advanced" id="txnAdvanced" hidden>
                             <div class="form-row" id="txnBudgetRow">

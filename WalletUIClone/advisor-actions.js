@@ -38,7 +38,7 @@ const publicView=proposal=>({id:proposal.id,kind:proposal.kind,title:proposal.ti
 // ---- Tiện ích chung ----
 // Hồ sơ đích phải ghi được: không phải nhóm tổng hợp, không phải hồ sơ của thành viên khác chỉ xem.
 async function writableScope(reader,requested){
-  const id=await reader.resolveScope(requested),found=(await reader.scopes()).list.find(item=>item.id===id);
+  const id=await reader.resolveScope(requested,{write:true}),found=(await reader.scopes()).list.find(item=>item.id===id);
   if(!found||found.kind==='group'||found.readOnly)throw new ReaderError(`Đang chọn "${found?.name||requested}" ở chế độ chỉ xem (nhóm tổng hợp hoặc hồ sơ thành viên khác), không ghi được. Hãy chuyển sang hồ sơ cụ thể của bạn rồi hỏi lại.`,403,'read_only_scope');
   return found;
 }
@@ -58,12 +58,16 @@ async function proposeTransactions({reader,today,input,email}){
   const entries=Array.isArray(input.entries)?input.entries:[];
   if(!entries.length)throw bad('Danh sách entries trống.');
   if(entries.length>MAX_ITEMS)throw bad(`Tối đa ${MAX_ITEMS} khoản mỗi đề xuất; hãy chia nhỏ.`);
-  const [assets,liabilities,categories,taxonomy]=await Promise.all([reader.get('/api/accounts',{},scope.id),reader.get('/api/accounts',{type:'liabilities'},scope.id),reader.get('/api/categories',{},scope.id),reader.get('/api/category-taxonomy',{},scope.id)]);
+  const [assets,liabilities,categories,taxonomy,rules]=await Promise.all([reader.get('/api/accounts',{},scope.id),reader.get('/api/accounts',{type:'liabilities'},scope.id),reader.get('/api/categories',{},scope.id),reader.get('/api/category-taxonomy',{},scope.id),reader.get('/api/category-rules',{},scope.id)]);
   const assetList=assets.filter(item=>item.active!==false),debtList=liabilities.filter(item=>item.active!==false);
   // Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn...) chỉ làm bằng nút riêng của app: không cho ghi bằng đề xuất thông thường.
   const capital=new Set([...categories.filter(item=>item.capital).map(item=>plain(item.name)),'chuyen noi bo','gop von']);
-  const categoryNames=[...new Set([...categories.map(item=>item.name),...(taxonomy.categories||[]).map(item=>item.name)])].filter(name=>!capital.has(plain(name)));
+  // Chỉ hạng mục cha HỢP LỆ (máy chủ quyết, /api/category-rules: cây hạng mục + hạng mục đặc biệt như Bảo hiểm, Khấu hao...), không phải mọi tên đang có trong Firefly.
+  // Tên hạng mục con gửi làm hạng mục chính ("Thờ cúng") được đổi thành hạng mục cha + hạng mục con, tên cũ (aliases) thành tên đúng; kèm cảnh báo trong đề xuất.
+  const categoryNames=[...new Set([...(rules.parents||[]),...(rules.special||[])])].filter(name=>!capital.has(plain(name)));
   const children=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),new Set((item.children||[]).map(child=>child.name))]));
+  const childParent=new Map((taxonomy.categories||[]).flatMap(item=>(item.children||[]).map(child=>[plain(child.name),{parent:item.name,child:child.name}])));
+  const aliasOf=new Map(Object.entries(rules.aliases||{}).map(([alias,target])=>[plain(alias),target]));
   const dates=entries.map(entry=>String(entry?.date||'')).filter(isDay).sort();
   const existing=dates.length?await reader.get('/api/transactions',{start:addDays(dates[0],-1),end:addDays(dates.at(-1),1)},scope.id):[];
   const items=[],seen=new Map(),warnings=[];
@@ -90,11 +94,17 @@ async function proposeTransactions({reader,today,input,email}){
     let category='',subcategory='';
     if(['expense','income'].includes(uiType)&&clip(entry.category,80)){
       if(capital.has(plain(entry.category)))throw bad(`${at}: hạng mục "${clip(entry.category,40)}" dành cho chuyển nội bộ/góp vốn: hãy dùng nút "Chuyển nội bộ" hoặc "Góp vốn" của app, không ghi bằng đề xuất này.`);
-      category=categoryNames.find(name=>plain(name)===plain(entry.category))||'';
-      if(!category)throw bad(`${at}: hạng mục "${clip(entry.category,40)}" không có sẵn. Chọn một trong get_categories (không tạo hạng mục mới).`);
-      if(clip(entry.subcategory,80)){
-        subcategory=[...(children.get(plain(category))||[])].find(name=>plain(name)===plain(entry.subcategory))||'';
-        if(!subcategory)throw bad(`${at}: hạng mục con "${clip(entry.subcategory,40)}" không thuộc "${category}".`);
+      let wanted=clip(entry.category,80),wantedSub=clip(entry.subcategory,80);
+      const asChild=categoryNames.some(name=>plain(name)===plain(wanted))?null:childParent.get(plain(wanted));
+      if(asChild){
+        if(wantedSub&&plain(wantedSub)!==plain(asChild.child))throw bad(`${at}: "${asChild.child}" là hạng mục con của "${asChild.parent}", không đi kèm hạng mục con "${clip(wantedSub,40)}".`);
+        warnings.push(`${at}: "${asChild.child}" là hạng mục con nên ghi thành "${asChild.parent} › ${asChild.child}".`);wanted=asChild.parent;wantedSub=asChild.child;
+      }else if(aliasOf.has(plain(wanted))){warnings.push(`${at}: hạng mục cũ "${wanted}" ghi thành "${aliasOf.get(plain(wanted))}".`);wanted=aliasOf.get(plain(wanted))}
+      category=categoryNames.find(name=>plain(name)===plain(wanted))||'';
+      if(!category)throw bad(`${at}: hạng mục "${clip(entry.category,40)}" không có sẵn trong danh sách hạng mục cha hợp lệ. Chọn một hạng mục cha trong get_categories (không tạo hạng mục mới, không dùng tên hạng mục cũ).`);
+      if(wantedSub){
+        subcategory=[...(children.get(plain(category))||[])].find(name=>plain(name)===plain(wantedSub))||'';
+        if(!subcategory)throw bad(`${at}: hạng mục con "${clip(wantedSub,40)}" không thuộc "${category}".`);
       }
     }
     // Nghi trùng: cùng ngày, cùng số tiền, cùng loại (và cùng tài khoản nếu sổ ghi rõ).
@@ -114,7 +124,8 @@ async function proposeTransactions({reader,today,input,email}){
   const flagged=items.filter(item=>!item.checked).length;
   if(flagged)warnings.push(`${flagged} khoản nghi trùng đã được bỏ chọn sẵn; người dùng quyết định.`);
   const proposal={email,kind:'transactions',title:`Ghi ${items.length} giao dịch vào "${scope.name}"`,scopeId:scope.id,scopeName:scope.name,items,warnings};
-  return {proposal,text:`Đã lập đề xuất ghi ${items.length} giao dịch (tổng ${money(items.reduce((total,item)=>total+item.amount,0))}) vào hồ sơ "${scope.name}". ${flagged?`${flagged} khoản nghi trùng sổ nên bỏ chọn sẵn: ${items.filter(item=>item.flags.length).map(item=>`${item.label} (${item.flags[0]})`).join('; ')}. `:''}Chưa ghi gì: người dùng phải xem bảng đề xuất và bấm "Ghi vào sổ".`};
+  const renamed=warnings.filter(text=>/ghi thành/.test(text));
+  return {proposal,text:`Đã lập đề xuất ghi ${items.length} giao dịch (tổng ${money(items.reduce((total,item)=>total+item.amount,0))}) vào hồ sơ "${scope.name}". ${renamed.length?`Đã chỉnh hạng mục: ${renamed.map(text=>text.replace(/\.$/,'')).join('; ')}. `:''}${flagged?`${flagged} khoản nghi trùng sổ nên bỏ chọn sẵn: ${items.filter(item=>item.flags.length).map(item=>`${item.label} (${item.flags[0]})`).join('; ')}. `:''}Chưa ghi gì: người dùng phải xem bảng đề xuất và bấm "Ghi vào sổ".`};
 }
 
 // ---- Sao kê thẻ tín dụng ----
@@ -130,7 +141,8 @@ async function locateCard({reader,scope,statement,ref}){
   return pick[0];
 }
 async function auditCardStatement({reader,today,input}){
-  const scope=await reader.resolveScope(input.scope).then(async id=>(await reader.scopes()).list.find(item=>item.id===id));
+  // Sao kê thuộc một tài khoản/thẻ cụ thể: không truyền scope thì dùng hồ sơ riêng (như khi ghi), không phải nhóm mặc định của MCP.
+  const scope=await reader.resolveScope(input.scope,{write:true}).then(async id=>(await reader.scopes()).list.find(item=>item.id===id));
   let parsed;try{parsed=cardLib.statementInput(input,today)}catch(error){throw apiError(error)}
   const card=await locateCard({reader,scope,statement:parsed.statement,ref:input.card});
   const result=await reader.post(`/api/cards/${card.id}/audit`,{statement:parsed.statement},scope.id);
@@ -326,7 +338,7 @@ async function goalBreakdownGuide({reader,input}){
 // Số dư cuối kỳ của sổ = số dư hiện tại − (tiền vào − tiền ra) sau ngày cuối kỳ, nên so được với số dư cuối kỳ trên sao kê dù sao kê đã cũ.
 const MAX_STATEMENT_LINES=400;
 async function auditAccountStatement({reader,today,input}){
-  const scopeId=await reader.resolveScope(input.scope);
+  const scopeId=await reader.resolveScope(input.scope,{write:true});
   const [assets,liabilities]=await Promise.all([reader.get('/api/accounts',{},scopeId),reader.get('/api/accounts',{type:'liabilities'},scopeId)]);
   const account=resolveByName([...assets,...liabilities],input.account,'Tài khoản');
   if(!account)throw bad('Thiếu tài khoản (tên hoặc id, xem get_accounts).');

@@ -67,12 +67,12 @@ test('hiện đại: server/discover và tools/list mang resultType, serverInfo,
     assert.match(discover.json.result.instructions,/list_scopes/);
     const read=(await rpc(env.base,token,'tools/list')).json.result;
     assert.equal(read.resultType,'complete');assert.equal(read.cacheScope,'private');assert.ok(read.ttlMs>0);
-    assert.equal(read.tools.length,22);
+    assert.equal(read.tools.length,25);
     assert.ok(!read.tools.some(item=>/^propose_|_proposal$/.test(item.name)),'kết nối chỉ đọc không thấy công cụ ghi');
     assert.ok(read.tools.every(item=>item.annotations.readOnlyHint===true&&item.title));
     assert.deepEqual((await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name),read.tools.map(item=>item.name),'thứ tự cố định');
     const {token:writeToken}=env.grant({canWrite:true}),write=(await rpc(env.base,writeToken,'tools/list')).json.result.tools;
-    assert.equal(write.length,30);
+    assert.equal(write.length,33);
     assert.equal(write.find(item=>item.name==='confirm_proposal').annotations.destructiveHint,true);
     // Schema công bố không còn "format" tự chế ("YYYY-MM") và không có required rỗng
     const schemas=JSON.stringify(write.map(item=>item.inputSchema));
@@ -123,7 +123,7 @@ test('cũ (2025): initialize thỏa thuận phiên bản, không cấp Mcp-Sessi
     const notified=await fetch(`${env.base}/mcp`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})});
     assert.equal(notified.status,202);assert.equal(await notified.text(),'');
     const listed=await rpc(env.base,token,'tools/list',{},{legacy:true});
-    assert.equal(listed.json.result.tools.length,22);assert.equal(listed.json.result.ttlMs,undefined);
+    assert.equal(listed.json.result.tools.length,25);assert.equal(listed.json.result.ttlMs,undefined);
     assert.deepEqual((await rpc(env.base,token,'ping',{},{legacy:true})).json.result,{});
     const call=await tool(env.base,token,'list_scopes',{},{legacy:true});
     assert.equal(call.isError,false);assert.equal(call.result.resultType,undefined);
@@ -199,7 +199,8 @@ test('công cụ: chạy bằng phiên của chủ kết nối, giới hạn h�
     // Phiên của kết nối thuộc Madam chỉ thấy phạm vi của Madam, kể cả khi hỏi Quỹ đen
     const {token:madam}=env.grant({email:MADAM_EMAIL,owner:false,profileIds:['madam']});
     assert.deepEqual(payload((await tool(env.base,madam,'list_scopes')).text).available.map(item=>item.name),['Madam','Cả nhà']);
-    const insurance=await tool(env.base,madam,'get_insurance');
+    // (Không truyền scope thì MCP đọc nhóm gia đình mặc định; ở đây hỏi đúng hồ sơ Madam mà API giả từ chối bảo hiểm.)
+    const insurance=await tool(env.base,madam,'get_insurance',{scope:'Madam'});
     assert.equal(insurance.isError,true);assert.match(insurance.text,/chủ tài khoản|quyền/i);
     // Tham số sai → isError (để model tự sửa), công cụ không có → lỗi giao thức -32602
     const missing=await tool(env.base,token,'get_insurance_contract',{});
@@ -413,7 +414,7 @@ test('OAuth: quyền ghi và giới hạn hồ sơ đi theo mã ghép nối; cli
     assert.equal(approved.status,302);
     const issued=await (await tokenRequest(env,{grant_type:'authorization_code',client_id:clientId,redirect_uri:REDIRECT,code:new URL(approved.headers.get('location')).searchParams.get('code'),code_verifier:pair.verifier})).json();
     assert.equal(issued.scope,'read write');
-    assert.equal((await rpc(env.base,issued.access_token,'tools/list')).json.result.tools.length,30);
+    assert.equal((await rpc(env.base,issued.access_token,'tools/list')).json.result.tools.length,33);
     assert.deepEqual(payload((await tool(env.base,issued.access_token,'list_scopes')).text).available.map(item=>item.name),['Boss']);
     // client_id URL ở máy chủ lạ bị từ chối
     assert.equal((await authorize(env,'https://evil.example/client.json',pair.challenge,'AAAAAAAAAA')).status,400);
@@ -503,7 +504,7 @@ test('stdio: cầu nối chạy được cả client cũ (initialize) lẫn clie
     ]);
     assert.equal(old.replies.length,3,'thông báo không có phản hồi');
     const byId=Object.fromEntries(old.replies.map(item=>[item.id,item]));
-    assert.equal(byId[1].result.protocolVersion,'2025-06-18');assert.equal(byId[2].result.tools.length,22);assert.equal(byId[3].result.isError,false);
+    assert.equal(byId[1].result.protocolVersion,'2025-06-18');assert.equal(byId[2].result.tools.length,25);assert.equal(byId[3].result.isError,false);
     const modern=await stdioSession(env,token,[
       {jsonrpc:'2.0',id:'d',method:'server/discover',params:{_meta:{[`${META}protocolVersion`]:MODERN,[`${META}clientInfo`]:{name:'new',version:'1'},[`${META}clientCapabilities`]:{}}}},
       {jsonrpc:'2.0',id:'c',method:'tools/call',params:{name:'list_scopes',arguments:{},_meta:{[`${META}protocolVersion`]:MODERN,[`${META}clientInfo`]:{name:'new',version:'1'},[`${META}clientCapabilities`]:{}}}}

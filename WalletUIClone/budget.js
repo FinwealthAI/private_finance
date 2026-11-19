@@ -39,6 +39,14 @@ const roundUp=value=>value>1?Math.ceil(value/STEP-1e-9)*STEP:0;
 // Gom chi sinh hoạt thường xuyên theo tháng: months = Map tháng -> {total, categories: Map hạng mục cha -> {amount, members:{nhãn: số tiền}}, members:{...}};
 // big = danh sách khoản chi từ ngưỡng trở lên (không nằm trong months).
 // regular = Set hạng mục cha luôn tính vào ngân sách tháng dù khoản lớn (vd. Con cái: chi cho con là sinh hoạt đều đặn, không phải "một lần"). Mỗi dòng kèm ids (mã giao dịch) để mở lại lịch sử đúng các khoản.
+// Lý do một khoản chi sinh hoạt là "chi lớn một lần" (không tính vào mức chi tháng), '' nếu là chi thường xuyên. Dùng chung cho ngân sách nhóm
+// và báo cáo Tự do tài chính (health.js) để hai nơi tách chi lớn giống hệt nhau: always = hạng mục thuộc BIG_GROUPS (bảo hiểm),
+// rồi từ khóa một lần/năm, rồi số tiền từ ngưỡng trở lên (trừ hạng mục cha luôn tính tháng, regular).
+function bigReason({item,name,amount,always=false,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>''}){
+  if(always)return 'bảo hiểm';
+  const keyword=annual(item);if(keyword)return `một lần/năm: ${keyword}`;
+  return amount>=threshold&&!regular.has(name)?'khoản lớn':'';
+}
 function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>''}){
   const months=new Map(),big=[];
   for(const item of transactions){
@@ -48,8 +56,8 @@ function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,reg
     const month=String(item.date||'').slice(0,7),amount=Number(item.amount)||0;if(!month||!(amount>0))continue;
     const name=parentOf(item.category)||'Chưa phân loại',label=item.profileLabel||item.profileName||'';
     const key=`${item.id}:${item.journalId}`;
-    const keyword=always?'':annual(item);
-    if(always||keyword||(amount>=threshold&&!regular.has(name))){big.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label,reason:always?'bảo hiểm':keyword?`một lần/năm: ${keyword}`:'khoản lớn'});continue}
+    const reason=bigReason({item,name,amount,always,threshold,regular,annual});
+    if(reason){big.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label,reason});continue}
     const row=months.get(month)||{total:0,categories:new Map(),members:{},memberIds:{},ids:[]};row.ids.push(key);(row.memberIds[label]=row.memberIds[label]||[]).push(key);
     row.total+=amount;row.members[label]=(row.members[label]||0)+amount;
     const category=row.categories.get(name)||{amount:0,members:{},ids:[]};category.ids.push(key);category.amount+=amount;category.members[label]=(category.members[label]||0)+amount;row.categories.set(name,category);
@@ -106,4 +114,4 @@ function status({limit,spent,current,day,days}){
 // Khoản chi mới (amount) làm trạng thái đổi thế nào: dùng cho cảnh báo lúc nhập.
 function after(base,amount,context){return {...status({...context,limit:base.limit,spent:base.spent+amount}),before:base.level,spentBefore:base.spent}}
 const worst=levels=>['over','warn','pace','ok','none'].find(level=>levels.includes(level))||'none';
-module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,BIG_GROUPS,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,memberAverages,WARN_PERCENT,catScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};
+module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,BIG_GROUPS,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,bigReason,memberAverages,WARN_PERCENT,catScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};

@@ -115,7 +115,8 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     const started=Date.now();
     let result;
     try{
-      const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant)});
+      // Kết nối MCP không có "hồ sơ đang xem": công cụ đọc không truyền scope dùng phạm vi mặc định của kết nối (đặt bằng mcp-admin --default), mặc định là nhóm gia đình.
+      const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
       result=await tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id}});
       if(result.code==='unauthenticated'&&sessions.wasKilled(grant)){
         store.revoke({id:grant.id},'session_killed');sessions.forget(grant.id);
