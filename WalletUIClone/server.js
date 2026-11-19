@@ -1111,8 +1111,10 @@ async function goalContributeContext(session,goalId,sharedEditor){
   const covered=scopeProfileIds(),mine=sharedEditor?visibleProfiles(session).map(profile=>profile.id):null;
   const foreign=[...new Set([...(mine||[]),...goal.links.map(link=>link.profileId)].filter(id=>!covered.has(id)))];
   if(foreign.length){const extra=await foreignLinkAccounts(foreign);accounts=new Map([...accounts,...extra])}
-  const overview=await goalsOverview();
-  const allocations=goalsLib.allocationsByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),goal.id);
+  // Phần các mục tiêu KHÁC đang giữ trên từng tài khoản: xét mọi mục tiêu đang theo đuổi ở mọi hồ sơ/nhóm (một tài khoản có thể gắn với mục tiêu
+  // của nhóm khác), tên mục tiêu chỉ hiện khi phiên thấy được mục tiêu đó.
+  const canSee=item=>Boolean(goalAccess(session,item))||visibleGroups(session).some(group=>group.id===item.scopeId)||visibleProfiles(session).some(profile=>profile.id===item.scopeId);
+  const allocations=goalsLib.allocationsByAccount(store.activeGoals().filter(item=>item.id!==goal.id).map(item=>({goal:{...item,name:canSee(item)?item.name:'một mục tiêu khác'},rows:goalsLib.resolveLinks(item.links,accounts,item.kind).rows})),goal.id);
   const list=[...accounts.entries()].map(([key,item])=>({...item,key,accountId:item.id}));
   const sources=goalsLib.contributeSources({goal,accounts:list,allocations,editorProfileIds:mine});
   const resolved=goalsLib.resolveLinks(goal.links,accounts,goal.kind);
@@ -1148,6 +1150,7 @@ async function goalContribute(session,goalId,input,{sharedEditor=false}={}){
   }
   // Chuyển tiền thật từ ví.
   if(source.way!=='move')throw badRequest(`“${source.name}” không phải ví / tài khoản dùng hằng ngày.`);
+  if(source.exhausted)throw badRequest(`“${source.name}” ${source.status}: chuyển tiền đi sẽ lấy bớt của mục tiêu đó. Chọn ví khác.`);
   const amount=Math.round(Number(input.amount));if(!Number.isFinite(amount)||amount<=0||amount>1e13)throw badRequest('Nhập số tiền chuyển (lớn hơn 0).');
   const date=validDate(input.date)?input.date:today;if(date>today)throw badRequest('Ngày chuyển không được ở tương lai.');
   const note=String(input.note||'').trim().slice(0,200),scope=goalScope(session,source.profileId);

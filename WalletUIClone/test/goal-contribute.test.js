@@ -145,3 +145,17 @@ test('Tiền góp tháng: khoản chuyển vào tài khoản gắn một phần 
   const rows=goals.monthlyInflows({links:[],transactionsByAccount:new Map(),today:'2026-11-19',months:3,extra:[{date:'2026-11-02',amount:10e6},{date:'2026-09-30',amount:9e6},{date:'2026-10-05',amount:4e6}]});
   assert.deepEqual(rows.map(row=>[row.month,row.amount,row.count]),[['2026-09',9e6,1],['2026-10',4e6,1],['2026-11',10e6,1]]);
 });
+
+test('Tài khoản đã dành hết cho mục tiêu khác (vd. đất gắn cả số dư với Mua nhà): xếp cuối, đánh dấu exhausted, không gắn được',()=>{
+  const land={key:`${HOUSE}:500`,profileId:HOUSE,accountId:'500',name:'Đất Tây Ninh',balance:1650e6,group:'realEstate',profileLabel:'Gia đình',active:true,type:'asset'};
+  const home={goal:{id:15,kind:'save',name:'Mua nhà',status:'active'},rows:goals.resolveLinks([{profileId:HOUSE,accountId:'500',mode:'all'},{profileId:BOSS,accountId:'10',mode:'all'}],new Map([[land.key,land],...accountMap]),'save').rows};
+  const rows=goals.contributeSources({goal,accounts:[...accounts,land],allocations:goals.allocationsByAccount([home],31)});
+  const row=rows.find(item=>item.name==='Đất Tây Ninh'),wallet=rows.find(item=>item.name==='Ví VPB');
+  assert.equal(row.exhausted,true);assert.equal(row.free,0);assert.equal(row.status,'đã dành 1,65 tỷ cho Mua nhà');
+  assert.equal(wallet.exhausted,true,'ví gắn cả số dư với mục tiêu khác cũng hết chỗ');
+  assert.deepEqual(rows.slice(-2).map(item=>item.name).sort(),['Ví VPB','Đất Tây Ninh'].sort(),'xếp cuối danh sách');
+  assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'all'}),/không gắn cả số dư được/);
+  assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'amount',amount:1e6}),/chỉ còn trống/);
+  assert.equal(rows.find(item=>item.name==='VPB_70').exhausted,false);
+});
+

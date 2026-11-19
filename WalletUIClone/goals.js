@@ -546,7 +546,8 @@ const CONTRIBUTE_SKIP_GROUPS=new Set(['card','provision','liability']);
 // Tài khoản đã gắn nhận được chuyển khoản VND (vàng, ngoại tệ cần số lượng và giá nên không nhận thẳng).
 const CONTRIBUTE_RECEIVER_GROUPS=['cash','earmarked','securities','realEstate','savings'];
 const CONTRIBUTE_ORDER={linked:0,link:1,move:2};
-const shortMoney=value=>{const amount=Math.round(num(value)),abs=Math.abs(amount);return abs>=1e9?`${+(amount/1e9).toFixed(2)} tỷ`:abs>=1e6?`${+(amount/1e6).toFixed(1)}tr`:`${amount.toLocaleString('vi-VN')}đ`};
+const viDecimal=(value,digits)=>(+value.toFixed(digits)).toLocaleString('vi-VN',{maximumFractionDigits:digits});
+const shortMoney=value=>{const amount=Math.round(num(value)),abs=Math.abs(amount);return abs>=1e9?`${viDecimal(amount/1e9,2)} tỷ`:abs>=1e6?`${viDecimal(amount/1e6,1)}tr`:`${amount.toLocaleString('vi-VN')}đ`};
 // accounts: [{key,profileId,accountId,name,balance,group,profileLabel,active,type,card}] (danh sách tài khoản của phạm vi mục tiêu, như /goals/options).
 // allocations: allocationsByAccount(..., goal.id) — phần các mục tiêu KHÁC đang giữ. editorProfileIds: chỉ các hồ sơ này (người được chia sẻ chỉ gắn tài khoản của mình); null = mọi hồ sơ.
 function contributeSources({goal,accounts,allocations=new Map(),editorProfileIds=null}){
@@ -566,10 +567,12 @@ function contributeSources({goal,accounts,allocations=new Map(),editorProfileIds
       linked:link?{mode:link.mode,amount:num(link.amount),counted:mineHere}:null,otherAllocated:otherAmount,otherGoals:other.goals,free,
       // Cả sổ chỉ khi không mục tiêu nào khác đang giữ phần nào của tài khoản (nếu không tổng phân bổ vượt số dư, cùng quy tắc allocationReport).
       canAll:otherAmount<=0.5&&link?.mode!=='all',defaultMode:otherAmount>0.5||link?.mode==='amount'?'amount':'all',status,
+      // Mục tiêu khác đã giữ hết số dư (vd. đất đã gắn cả số dư với Mua nhà): không còn gì để góp từ tài khoản này.
+      exhausted:!link&&otherAmount>0.5&&held-otherAmount<=0.5,
       receiver:Boolean(link)&&CONTRIBUTE_RECEIVER_GROUPS.includes(account.group),
       order:link?CONTRIBUTE_ORDER.linked:CONTRIBUTE_ORDER[way]});
   }
-  return rows.sort((a,b)=>a.order-b.order||(a.way===b.way?0:a.way==='link'?-1:1)||a.name.localeCompare(b.name,'vi'));
+  return rows.sort((a,b)=>Number(a.exhausted)-Number(b.exhausted)||a.order-b.order||(a.way===b.way?0:a.way==='link'?-1:1)||a.name.localeCompare(b.name,'vi'));
 }
 // Tài khoản đã gắn với mục tiêu nhận được tiền chuyển vào (loại 2a). linkRows: resolveLinks(...).rows.
 const contributeReceivers=linkRows=>(linkRows||[]).filter(row=>!row.missing&&!row.inactive&&CONTRIBUTE_RECEIVER_GROUPS.includes(row.group));

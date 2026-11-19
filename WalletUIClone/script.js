@@ -2114,10 +2114,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function goalRenderSources(){
     const entry=state.goalEntry,options=entry.options,prefill=entry.prefill||{};
-    const label=row=>`${row.name}${row.profileLabel?` · ${row.profileLabel}`:''} · ${money(row.balance)}`;
-    const group=(title,rows)=>rows.length?`<optgroup label="${esc(title)}">${rows.map(row=>`<option value="${esc(row.key)}">${esc(label(row))}</option>`).join('')}</optgroup>`:'';
-    const linked=options.sources.filter(row=>row.linked),links=options.sources.filter(row=>!row.linked&&row.way==='link'),moves=options.sources.filter(row=>!row.linked&&row.way==='move');
-    $('#goalSource').innerHTML='<option value="">— Chọn nơi đang giữ tiền —</option>'+group('Đã gắn với mục tiêu này',linked)+group('Sổ tiết kiệm, quỹ riêng, đầu tư',links)+group('Ví và tài khoản ngân hàng',moves)
+    // Nhãn trừ sẵn phần các mục tiêu khác đang giữ: "còn trống X / số dư Y". Tài khoản đã dành hết cho mục tiêu khác nằm nhóm riêng, không chọn được.
+    const name=row=>`${row.name}${row.profileLabel?` · ${row.profileLabel}`:''}`;
+    const label=row=>row.exhausted?`${name(row)} · ${money(row.balance)} — ${row.status}`
+      :row.linked?`${name(row)} · ${money(row.balance)} · ${row.linked.mode==='all'?'đã gắn cả số dư':`đã dành ${money(row.linked.amount)}`}${row.otherAllocated>0.5?` · còn trống ${money(row.free)}`:''}`
+      :row.otherAllocated>0.5?`${name(row)} · còn trống ${money(row.free)} / ${money(row.balance)}`:`${name(row)} · ${money(row.balance)}`;
+    const group=(title,rows,disabled=false)=>rows.length?`<optgroup label="${esc(title)}">${rows.map(row=>`<option value="${esc(row.key)}" ${disabled?'disabled':''}>${esc(label(row))}</option>`).join('')}</optgroup>`:'';
+    const open=options.sources.filter(row=>!row.exhausted),linked=open.filter(row=>row.linked),links=open.filter(row=>!row.linked&&row.way==='link'),moves=open.filter(row=>!row.linked&&row.way==='move');
+    $('#goalSource').innerHTML='<option value="">— Chọn nơi đang giữ tiền —</option>'+group('Đã gắn với mục tiêu này',linked)+group('Sổ tiết kiệm, quỹ riêng, đầu tư',links)+group('Ví và tài khoản ngân hàng',moves)+group('Đã dành hết cho mục tiêu khác',options.sources.filter(row=>row.exhausted),true)
       +(options.sharedEditor?'':'<optgroup label="Không có tài khoản nào giữ"><option value="manual">Ghi tay — chưa có tiền đối ứng trong sổ</option></optgroup>');
     // Điền sẵn: Rút bớt / ghi tay → dòng cuối; Bù lại → ví đầu tiên chuyển được vào tài khoản đang thiếu.
     let pick='';

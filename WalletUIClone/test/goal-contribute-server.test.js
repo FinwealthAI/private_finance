@@ -60,6 +60,9 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
     assert.equal(wallet.way,'move');
     assert.deepEqual(wallet.targets.map(item=>[item.name,item.route]),[['VIB 6 tháng','capital']],'Boss → hồ sơ chung đi bằng Góp vốn');
     assert.equal(res.body.data.current,60e6);
+    // Phần mục tiêu khác (Du lịch của hồ sơ Boss giữ 20tr trên Sổ VIB Boss 30tr) được trừ sẵn.
+    const book=sources.find(row=>row.name==='Sổ VIB Boss');
+    assert.equal(book.free,10e6);assert.equal(book.status,'đã dành 20tr cho Du lịch');assert.equal(book.exhausted,false);
   });
 
   await t.test('Case người dùng: gắn cả sổ VPB_70 (không tạo giao dịch), gắn lại bị chặn',async()=>{
