@@ -1800,6 +1800,10 @@ html, body {
 .gift-match-controls select { max-width:100%; }
 .gift-alias { font-size:12px; color:var(--text-muted); display:inline-flex; gap:4px; align-items:center; }
 .gift-tabs { margin:8px 0; flex-wrap:wrap; }
+/* Thanh nút ghép dính ở đáy: danh sách dài vẫn thấy nút lưu. */
+.gift-match-bar { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; padding:10px 0; margin-top:8px; background:var(--card-bg,#fff); border-top:1px solid var(--border,#e5e7eb); }
+.gift-match-bar .muted { margin-right:auto; }
+@media (max-width:860px){ .gift-match-bar { bottom:64px; } }
 .btn-cancel.danger { color:#b91c1c; }
 @media (max-width:860px){
   .gift-row-main { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }

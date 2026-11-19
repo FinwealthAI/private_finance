@@ -108,12 +108,17 @@ function namesInDescription(description){
   if(!match)return empty;
   // Vị trí từ ngay sau cụm từ khóa (đếm theo từ để lấy lại đúng chữ có dấu).
   const startWord=text.slice(0,match.index).split(' ').filter(Boolean).length,endWord=startWord+match[0].trim().split(' ').length;
-  let rest=original.slice(endWord);if(!rest.length)rest=original.slice(0,startWord);
+  // Tên nằm SAU từ khóa ("Đám cưới Tiên"). Không lấy chữ đứng trước ("Đi đám cưới", "Phụ đám giỗ" không có tên ai).
+  const rest=original.slice(endWord);
   const groups=[[]];for(const word of rest){if(['va','voi','&'].includes(plain(word))&&groups.at(-1).length)groups.push([]);else groups.at(-1).push(word)}
   const strip=list=>{const out=[...list];while(out.length>1&&FILLER.has(plain(out[0])))out.shift();return out};
-  const cleaned=groups.map(strip).filter(list=>list.length);
-  return {kind,parts:cleaned.map(list=>list.map(plain).join(' ')),exactParts:cleaned.map(list=>list.join(' ').toLowerCase()),originalParts:cleaned.map(list=>list.join(' ')),text};
+  // Phần chỉ còn một chữ xưng hô có dấu ("Dì", "chị", "bà") không phải tên; "Chi" gõ không dấu vẫn có thể là tên.
+  const cleaned=groups.map(strip).filter(list=>list.length&&!(list.length===1&&TITLE_WORDS.has(list[0].toLowerCase())));
+  // Cả câu gõ có dấu thì mọi tên trong câu coi là có dấu ("Đám giỗ nhà bác Hai": "Hai" là số thứ, không phải "Hải").
+  const accentedText=original.some(word=>word.toLowerCase()!==plain(word));
+  return {kind,parts:cleaned.map(list=>list.map(plain).join(' ')),exactParts:cleaned.map(list=>accentedText?list.join(' ').toLowerCase():''),originalParts:cleaned.map(list=>list.join(' ')),text};
 }
+const TITLE_WORDS=new Set(['anh','chị','em','bé','cô','chú','bác','cậu','mợ','dì','thím','dượng','ông','bà','ba','mẹ','vợ','chồng','nội','ngoại','cháu','con','bạn','nhà','gia','đình','gửi','mừng']);
 // Mức khớp của một phần tên với một người: 4 = trùng tên có dấu, 3 = trùng khi bỏ dấu (hoặc tên gọi khác), 2 = phần tên bắt đầu bằng tên đó ("long sn" ~ "Long"), 0 = không.
 function nameScore(part,person,exact=''){
   let best=0;
@@ -121,9 +126,13 @@ function nameScore(part,person,exact=''){
     const name=plain(candidate);if(!name)continue;
     const accented=lowerWords(candidate).join(' ');
     if(exact&&accented===exact)return 4;
-    // Cả diễn giải lẫn tên trong sổ đều gõ có dấu mà dấu khác nhau ("Phượng" ≠ "Phương", "Hải" ≠ "Hai" có dấu) thì không phải cùng người.
-    // Diễn giải gõ không dấu ("tan gia sy") thì vẫn so bỏ dấu.
-    if(exact&&exact!==part&&accented!==name&&part===name)continue;
+    // exact chỉ có khi câu diễn giải gõ có dấu: khi đó bắt buộc trùng dấu.
+    // Diễn giải gõ CÓ dấu thì tên phải trùng cả dấu ("Phượng" ≠ "Phương", "Hoà" ≠ "Hoa", "Phụ" ≠ "Phú"), kể cả khi so phần đầu tên.
+    // Diễn giải gõ không dấu ("tan gia sy") thì so bỏ dấu.
+    if(exact){
+      if(exact.startsWith(`${accented} `)||accented.startsWith(`${exact} `))best=Math.max(best,2);
+      continue;
+    }
     if(part===name)best=Math.max(best,3);
     else if(part.startsWith(`${name} `)||name.startsWith(`${part} `))best=Math.max(best,2);
   }
@@ -181,7 +190,9 @@ function bookView({people=[],events=[],received=[],links=[],transactions=[],toda
       const txn=txnByKey.get(`${link.profileId}:${link.journalId}`);
       if(!txn){missing.push({personId:person.id,name:person.name,profileId:link.profileId,journalId:link.journalId});return {profileId:link.profileId,journalId:link.journalId,kind:link.kind,missing:true}}
       const shared=links.filter(other=>other.profileId===link.profileId&&other.journalId===link.journalId&&other.personId!==person.id).map(other=>people.find(item=>item.id===other.personId)?.name).filter(Boolean);
-      return {profileId:link.profileId,journalId:link.journalId,transactionId:txn.id,kind:link.kind,date:String(txn.date).slice(0,10),amount:Number(txn.amount)||0,description:txn.description||'',profileName:txn.profileName||'',category:txn.category||'',subcategory:txn.subcategory||'',sharedWith:shared};
+      // Một khoản chung cho nhiều người (vd. "Quà cưới Veo BVy"): mỗi người được tính một phần bằng nhau.
+      const share=1+shared.length,full=Number(txn.amount)||0;
+      return {profileId:link.profileId,journalId:link.journalId,transactionId:txn.id,kind:link.kind,date:String(txn.date).slice(0,10),amount:Math.round(full/share),fullAmount:full,description:txn.description||'',profileName:txn.profileName||'',category:txn.category||'',subcategory:txn.subcategory||'',sharedWith:shared};
     }).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
     const gifts=given.filter(item=>!item.missing&&item.kind==='mung'),givenTotal=gifts.reduce((sum,item)=>sum+item.amount,0);
     const receivedValue=got.reduce((sum,item)=>sum+item.value,0),firstReceived=got.map(item=>item.date).filter(Boolean).sort()[0]||null;

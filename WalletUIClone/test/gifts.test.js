@@ -36,6 +36,13 @@ test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi 
   assert.deepEqual([match('Đám cưới Tiên').class,match('Đám cưới Tiên').personIds],['sure',[1]],'Tiên không lẫn với Tiến');
   assert.deepEqual(gifts.matchCandidates([txn('Tân gia c Phương')],[{id:1,name:'Chị Phương',aliases:['Phương']},{id:2,name:'Phượng',aliases:[]}])[0].personIds,[1],'khác dấu không ghép');
   assert.deepEqual(gifts.matchCandidates([txn('Tan gia sy')],[{id:3,name:'Sỹ',aliases:[]}])[0].personIds,[3],'gõ không dấu vẫn ghép');
+  const more=[{id:11,name:'Dì Thảo',aliases:[]},{id:12,name:'Phú (NTMK)',aliases:['Phú']},{id:13,name:'GĐ Chị Hoa',aliases:['Chị Hoa','Hoa']},{id:14,name:'Long',aliases:[]}];
+  assert.deepEqual(gifts.matchCandidates([txn('Đi đám cưới')],more)[0].personIds,[],'không lấy chữ đứng trước từ khóa làm tên');
+  assert.deepEqual(gifts.matchCandidates([txn('Phụ đám giỗ')],more)[0].personIds,[],'"Phụ" không phải "Phú"');
+  assert.deepEqual(gifts.matchCandidates([txn('Trả nợ đám cưới chú Hoà')],more)[0].personIds,[],'"Hoà" không phải "Hoa"');
+  assert.deepEqual(gifts.matchCandidates([txn('Sâm quà tân gia Dì')],more)[0].personIds,[],'một chữ xưng hô không phải tên');
+  assert.deepEqual(gifts.matchCandidates([txn('Tiền đám cưới Long SN')],more)[0].personIds,[14],'tên kèm chữ phụ phía sau vẫn ghép');
+  assert.deepEqual(gifts.matchCandidates([txn('Đám giỗ nhà bác Hai')],[{id:15,name:'Hải',aliases:[]}])[0].personIds,[],'câu có dấu: "Hai" không phải "Hải"');
   const couple=match('Đám cưới Phú và Phi');assert.equal(couple.class,'sure');assert.deepEqual(couple.personIds,[4]);assert.deepEqual(couple.parts.map(part=>part.name),['Phú','Phi']);
   assert.deepEqual(match('Đán cưới Đậu').personIds,[5],'lỗi gõ "Đán cưới"');
   assert.deepEqual(match('Đám cưới bạn Nhật').personIds,[6],'tên gọi khác của hộ');
@@ -80,6 +87,8 @@ test('trạng thái đáp lễ và gợi ý: tiền tính trượt giá làm tr�
   assert.equal(row('Dũng').status,'minh_di_truoc');
   assert.equal(row('Em').status,'chi_minh_di');
   assert.deepEqual(view.missingLinks.map(item=>item.name),['Phong']);
+  const shared=gifts.bookView({people,events,received,links:[{personId:1,profileId:'boss',journalId:'1',kind:'mung'},{personId:2,profileId:'boss',journalId:'1',kind:'mung'}],transactions,today:'2026-11-19',gold:null,inflationSteps:[]});
+  assert.deepEqual(shared.people.filter(row=>row.givenCount).map(row=>[row.name,row.givenTotal,row.given[0].sharedWith.length]),[['An',250_000,1],['Bình',250_000,1]],'khoản chung hai người: mỗi người một nửa');
   assert.equal(view.summary.chuaDapLe,2);
   const noGold=gifts.bookView({people,events,received,links:[],transactions:[],today:'2026-11-19',gold:null,inflationSteps:[]});
   assert.equal(noGold.people.find(item=>item.name==='Bình').suggestion.goldPriceMissing,true,'thiếu giá vàng: vẫn gợi ý số chỉ');
