@@ -56,7 +56,13 @@ const SAMPLES=[
   ['Đám hỏi Cường',['Lễ nghĩa','Weddings']],
   ['Cúng rằm tháng 7',['Nhà cửa','Thờ cúng']],
   ['Đồ cúng giỗ ông nội',['Nhà cửa','Thờ cúng']],
-  ['Cúng thôi nôi Sonic',['Con cái','']]
+  ['Cúng thôi nôi Sonic',['Con cái','']],
+  // Đám cưới của chính hai vợ chồng.
+  ['Nhẫn cưới',['Tình yêu','Đám cưới']],
+  ['Chuyển in thiệp cưới',['Tình yêu','Đám cưới']],
+  ['Nạp tài',['Tình yêu','Đám cưới']],
+  ['Trang trí xe hoa',['Tình yêu','Đám cưới']],
+  ['Đám cưới Tuyền',['Lễ nghĩa','Weddings']]
 ];
 
 test('luật dùng chung: mỗi mô tả mẫu ra đúng hạng mục cha › con; "kiểm tra thẻ" không bị hiểu là trả thẻ',()=>{

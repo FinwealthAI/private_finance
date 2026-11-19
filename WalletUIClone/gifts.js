@@ -161,8 +161,10 @@ const lowerTokens=value=>String(value??'').normalize('NFC').toLowerCase().replac
 const OWN_ANNIVERSARY=/\bk[iy] niem\b/;
 const mentionsWedding=description=>!OWN_ANNIVERSARY.test(plain(description))&&lowerTokens(description).some(isWeddingWord);
 // Khoản chi đi tiền hiếu hỉ (để đưa vào danh sách ghép): Lễ nghĩa › Weddings / Thăm hỏi, hoặc diễn giải nhắc một dịp (cưới, hỏi, thôi nôi, đầy tháng,
-// tân gia, mừng thọ, tang, viếng, giỗ...). Chi phí tổ chức dịp của chính nhà mình cũng có thể lọt vào: người dùng bấm "Bỏ qua".
-const isGiftTransaction=item=>item.type==='withdrawal'&&!OWN_ANNIVERSARY.test(plain(item.description))&&(Boolean(namesInDescription(item.description).kind)||(plain(item.category)==='le nghia'&&['weddings','tham hoi'].includes(plain(item.subcategory))));
+// tân gia, mừng thọ, tang, viếng, giỗ...) và nằm ở hạng mục của việc đi đám theo quy ước 19/11/2026: tiền mừng ở Lễ nghĩa, xe/đồ đi đám ở Đi lại /
+// Trang phục, hoặc chưa phân loại. Dịp của chính nhà mình nằm ở hạng mục theo đối tượng (Tình yêu › Đám cưới, Con cái, Phụng dưỡng ba mẹ...) nên không lọt vào.
+const GIFT_CATEGORIES=new Set(['le nghia','di lai','trang phuc','khac','']);
+const isGiftTransaction=item=>item.type==='withdrawal'&&GIFT_CATEGORIES.has(plain(item.category))&&!OWN_ANNIVERSARY.test(plain(item.description))&&(Boolean(namesInDescription(item.description).kind)||(plain(item.category)==='le nghia'&&['weddings','tham hoi'].includes(plain(item.subcategory))));
 
 // ---------- Trạng thái đáp lễ và gợi ý ----------
 const dayOf=value=>{const text=String(value||'');return /^\d{4}-\d{2}-\d{2}/.test(text)?text.slice(0,10):/^\d{4}-\d{2}$/.test(text)?`${text}-15`:/^\d{4}$/.test(text)?`${text}-07-01`:null};

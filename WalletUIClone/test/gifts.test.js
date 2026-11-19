@@ -54,6 +54,13 @@ test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi 
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Nhà vợ ăn cuối năm',category:'Lễ nghĩa'}),false,'"cuối" không phải "cưới"');
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'dam cuoi Tuan',category:'Khác'}),true,'gõ không dấu vẫn nhận');
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Ăn kỉ niệm ngày cưới',category:'Tình yêu'}),false,'kỉ niệm ngày cưới của mình');
+  // Dịp của chính nhà mình nằm ở hạng mục theo đối tượng: không phải tiền đi đám.
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Cọc chụp hình cưới',category:'Tình yêu',subcategory:'Đám cưới'}),false);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Đãi tiệc thôi nôi sonic',category:'Con cái'}),false);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Cho ba Thê đi đám cưới',category:'Phụng dưỡng ba mẹ'}),false);
+  // Xe, đồ đi đám người khác vẫn ghép được (chi phí đi).
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Grab đám cưới Duy',category:'Đi lại',subcategory:'Taxi/thuê xe'}),true);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Đầm đám cưới Duy',category:'Trang phục',subcategory:'Quần áo'}),true);
   // Mọi dịp hiếu hỉ, không chỉ đám cưới.
   for(const [description,kind] of [['Viếng đám tang ba anh Hùng','tang'],['Phúng điếu bác Tư','tang'],['Mừng thôi nôi bé Na','thoi_noi'],['Đầy tháng con chị Lan','day_thang'],['Tân gia nhà Bình','tan_gia'],['Mừng thọ ông Năm','mung_tho'],['Đám hỏi Cường','hoi'],['Đám giỗ bác Ba','gio']]){
     assert.equal(gifts.isGiftTransaction({type:'withdrawal',description,category:'Lễ nghĩa'}),true,description);

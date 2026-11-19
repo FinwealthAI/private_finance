@@ -72,7 +72,9 @@
     ]},
     {"name": "Đi vay", "usage": 2, "children": []},
     {"name": "Đồ công nghệ", "usage": 0, "children": []},
-    {"name": "Tình yêu", "usage": 0, "children": []},
+    {"name": "Tình yêu", "usage": 0, "children": [
+      {"name": "Đám cưới", "usage": 26}
+    ]},
     {"name": "Phát triển nhóm", "usage": 0, "children": []},
     {"name": "Từ thiện", "usage": 0, "children": []},
     {"name": "Mất tiền", "usage": 0, "children": []},
@@ -83,7 +85,7 @@
   "_notes": {
       "income": "Hạng mục thu hợp lệ ngoài các hạng mục cha (dùng khi kiểm hạng mục lúc ghi, xem categories.js).",
       "aliases": "Tên cũ → tên đúng: giao dịch MỚI ghi bằng tên cũ được đổi sang tên đúng. Giao dịch cũ giữ nguyên tới khi phiên dọn dữ liệu đổi tên trong Firefly.",
-      "hieu-hi": "19/11/2026 (người dùng chốt): tiền đi đám người khác theo dịp — Lễ nghĩa › Weddings (cưới, hỏi), › Thăm hỏi (tang, viếng, phúng, giỗ nhà người khác, thăm ốm), › Biếu tặng (thôi nôi, đầy tháng, tân gia, mừng thọ, quà). Thờ cúng là việc của nhà mình: chuyển từ Lễ nghĩa sang Nhà cửa › Thờ cúng. Chi phí tổ chức dịp nhà mình theo đối tượng (thôi nôi Sonic → Con cái). Xe, thuê đồ đi đám giữ ở Đi lại / Trang phục.",
+      "hieu-hi": "19/11/2026 (người dùng chốt): tiền đi đám người khác theo dịp — Lễ nghĩa › Weddings (cưới, hỏi), › Thăm hỏi (tang, viếng, phúng, giỗ nhà người khác, thăm ốm), › Biếu tặng (thôi nôi, đầy tháng, tân gia, mừng thọ, quà). Thờ cúng là việc của nhà mình: chuyển từ Lễ nghĩa sang Nhà cửa › Thờ cúng. Chi phí tổ chức dịp nhà mình theo đối tượng (thôi nôi Sonic → Con cái). Xe, thuê đồ đi đám giữ ở Đi lại / Trang phục. Đám cưới của chính hai vợ chồng (nhà hàng, nhẫn, quả cưới, nạp tài, chụp ảnh, thiệp…) → Tình yêu › Đám cưới; vest, trang điểm, xăng xe, khám tiền hôn nhân của đám cưới đó theo tính chất (Trang phục, Đi lại, Sức khỏe).",
       "2026-11-19": "Thêm hạng mục cha Đồ công nghệ, Tình yêu, Phát triển nhóm, Từ thiện, Mất tiền, Phát triển aladin (phương án Y, khớp dữ liệu Firefly); bỏ Ăn tối khỏi Ăn ở nhà; thêm Làm đẹp vào Trang phục."
   }
 }

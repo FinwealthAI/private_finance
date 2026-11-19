@@ -12,6 +12,7 @@
     {"id": "tho-cung", "category": "Nhà cửa", "subcategory": "Thờ cúng", "pattern": "(^cung\\b|\\b(tho cung|cung ram|cung mung|cung gio|do cung|vang ma|nhang|huong den)\\b)", "example": "Cúng rằm, mùng một, giỗ nhà mình, đồ cúng", "hint": "Thờ cúng là việc của nhà mình: để ở Nhà cửa › Thờ cúng (không phải Lễ nghĩa)."},
     {"id": "dai-ca-nha", "category": "Lễ nghĩa", "subcategory": "Big Family", "pattern": "\\b(dai ca nha|dai dai gia dinh)\\b", "example": "Đãi cả nhà ngày giỗ", "hint": "Mời đãi đại gia đình để ở Lễ nghĩa › Big Family."},
     {"id": "ca-nha-an-ngoai", "category": "Ăn tiệm", "pattern": "\\b(ca nha an|an\\b.*\\bca nha|an\\b.*\\bcung gia dinh)\\b", "example": "Cả nhà ăn dimsum, ăn chay cả nhà", "hint": "Cả nhà đi ăn ngoài để ở Ăn tiệm (chỉ đãi đại gia đình mới vào Lễ nghĩa)."},
+    {"id": "cuoi-nha-minh", "category": "Tình yêu", "subcategory": "Đám cưới", "pattern": "\\b(nap tai|nhan cuoi|nhan dinh hon|thiep cuoi|hinh cuoi|anh cuoi|xe hoa|phong tan hon|le gia tien|ruoc dau|le vu quy)\\b", "example": "Nhẫn cưới, nạp tài, in thiệp cưới, xe hoa", "hint": "Chi phí đám cưới của chính hai vợ chồng để ở Tình yêu › Đám cưới (không phải Lễ nghĩa)."},
     {"id": "dam-cuoi", "category": "Lễ nghĩa", "subcategory": "Weddings", "pattern": "\\b(?:dam cuoi|dam hoi|an hoi|cuoi(?! (?:nam|tuan|thang|ky|cung|ngay|gio|doi|nhom|tet|ca)\\b))\\b", "example": "Đám cưới bạn Huy, đám hỏi", "hint": "Đi đám cưới, đám hỏi để ở Lễ nghĩa › Weddings."},
     {"id": "tham-hoi", "category": "Lễ nghĩa", "subcategory": "Thăm hỏi", "pattern": "\\b(dam tang|dam ma|ma chay|phung dieu|phung|vieng|vong hoa|dam gio|di gio|tham om|tham benh|tham hoi)\\b", "example": "Phúng điếu, viếng đám tang, đi giỗ, thăm ốm", "hint": "Đi tang, viếng, phúng điếu, giỗ nhà người khác, thăm ốm để ở Lễ nghĩa › Thăm hỏi."},
     {"id": "bieu-tang", "category": "Lễ nghĩa", "subcategory": "Biếu tặng", "pattern": "\\b(thoi noi|day thang|tan gia|mung tho)\\b", "example": "Mừng thôi nôi, đầy tháng, tân gia, mừng thọ", "hint": "Đi thôi nôi, đầy tháng, tân gia, mừng thọ nhà người khác để ở Lễ nghĩa › Biếu tặng."},
@@ -56,6 +57,9 @@
       ["Điện thoại di động", "\\b(dien thoai|nap tien|5g)\\b"],
       ["Điện", "\\b(tien dien(?! thoai)|dien sinh hoat)\\b"]
     ],
+    "Tình yêu": [
+      ["Đám cưới", "\\b(nap tai|nhan cuoi|nhan dinh hon|thiep cuoi|hinh cuoi|anh cuoi|xe hoa|phong tan hon|le gia tien|ruoc dau|le vu quy)\\b"]
+    ],
     "Lễ nghĩa": [
       ["Weddings", "\\b(?:dam cuoi|dam hoi|an hoi|cuoi(?! (?:nam|tuan|thang|ky|cung|ngay|gio|doi|nhom|tet|ca)\\b))\\b"],
       ["Thăm hỏi", "\\b(dam tang|dam ma|ma chay|phung dieu|phung|vieng|vong hoa|dam gio|di gio|tham om|tham benh|tham hoi)\\b"],
@@ -98,7 +102,7 @@
     "Hưởng thụ": "Du lịch, xem phim, concert, vui chơi",
     "Phát triển bản thân": "Học, sách, AI, giao lưu bạn bè",
     "Đồ công nghệ": "Điện thoại, laptop, màn hình, tai nghe",
-    "Tình yêu": "Hẹn hò, quà và kỉ niệm của hai vợ chồng",
+    "Tình yêu": "Hẹn hò, quà, kỉ niệm và đám cưới của hai vợ chồng",
     "Từ thiện": "Từ thiện, cúng dường, vé số, việc tốt",
     "Phát triển nhóm": "Chi cho nhóm, đội làm việc",
     "Phát triển aladin": "Chi cho dự án Aladin",
