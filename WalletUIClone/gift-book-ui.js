@@ -77,11 +77,13 @@
       const list=rows.map(row=>{
         const [label,cls]=STATUS[row.status]||STATUS.chua_co,open=st.open===row.id;
         const mine=row.givenCount?`${money(row.givenTotal)}${row.givenCount>1?` (${row.givenCount} lần)`:''}`:'—';
-        return `<li class="gift-row${open?' open':''}"><button type="button" class="gift-row-main" data-gift-open="${row.id}"><span class="gift-name"><b>${esc(row.name)}</b><small class="muted">${esc([row.group,row.org].filter(Boolean).join(' · '))}</small></span>`
-          +`<span class="gift-cell"><small>Họ đi nhà mình</small>${esc(receivedText(row))}</span><span class="gift-cell"><small>Mình đi lại</small>${esc(mine)}</span>`
+        const bal=row.balance,balText=bal?(bal.level==='equal'?'ngang số họ đi':`${bal.level==='more'?'nhiều':'ít'} hơn ${money(Math.abs(bal.diff))}`):'';
+        return `<li class="gift-row${open?' open':''}${bal?` bal-${bal.level}`:''}"><button type="button" class="gift-row-main" data-gift-open="${row.id}"><span class="gift-name"><b>${esc(row.name)}</b><small class="muted">${esc([row.group,row.org].filter(Boolean).join(' · '))}</small></span>`
+          +`<span class="gift-cell"><small>Họ đi nhà mình</small>${esc(receivedText(row))}</span><span class="gift-cell gift-mine"><small>Mình đi lại</small>${esc(mine)}${balText?`<em class="gift-bal">${esc(balText)}</em>`:''}</span>`
           +`<span class="gift-status ${cls}">${label}${row.compare?`<small>${COMPARE[row.compare]}</small>`:''}</span>${row.suggestion?`<span class="gift-cell gift-suggest"><small>Gợi ý lần tới</small>${esc(suggestText(row))}</span>`:''}</button>${open?detailHtml(row):''}</li>`;
       }).join('');
-      return `${statusBar}<p class="muted gift-count">${rows.length}/${data.people.length} người</p><ul class="gift-list">${list||'<li class="api-empty">Không có ai khớp bộ lọc.</li>'}</ul>`;
+      const legend=`<span class="gift-legend"><i class="bal-more"></i>mình đi nhiều hơn họ <i class="bal-equal"></i>ngang nhau (lệch ≤10%) <i class="bal-less"></i>mình đi ít hơn</span>`;
+      return `${statusBar}<p class="muted gift-count">${rows.length}/${data.people.length} người ${legend}</p><ul class="gift-list">${list||'<li class="api-empty">Không có ai khớp bộ lọc.</li>'}</ul>`;
     }
     // Người đã có trong sổ trùng/gần trùng tên đang gõ (bỏ dấu, tính cả tên gọi khác): hiện ngay dưới form để biết trùng với ai.
     // Trùng tên trong CÙNG nhóm thì không lưu được (server chặn): đánh dấu đỏ và chỉ cách phân biệt.

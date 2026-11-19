@@ -3398,3 +3398,16 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 @media (max-width:860px){ .gift-person-actions input[type=search],.gift-person-actions select { flex:1 1 100%; } }
 .gift-txn-link { display:inline; padding:0; font:inherit; font-weight:600; text-align:left; white-space:normal; }
 .gift-txn-link svg { width:12px; height:12px; vertical-align:-1px; }
+/* Sổ hiếu hỉ: cán cân mình đi so với họ đi (viền trái + chữ dưới số "Mình đi lại") */
+.gift-row.bal-more { border-left:4px solid #059669; }
+.gift-row.bal-less { border-left:4px solid #ea580c; }
+.gift-row.bal-equal { border-left:4px solid #94a3b8; }
+.gift-bal { display:block; font-style:normal; font-size:12px; font-weight:600; margin-top:2px; }
+.bal-more .gift-mine .gift-bal { color:#047857; }
+.bal-less .gift-mine .gift-bal { color:#c2410c; }
+.bal-equal .gift-mine .gift-bal { color:#64748b; }
+.gift-legend { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-left:10px; font-size:12px; }
+.gift-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-left:6px; }
+.gift-legend i.bal-more { background:#059669; } .gift-legend i.bal-less { background:#ea580c; } .gift-legend i.bal-equal { background:#94a3b8; }
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .bal-more .gift-mine .gift-bal { color:#34d399; } :root:not([data-theme="light"]) .bal-less .gift-mine .gift-bal { color:#fb923c; } }
+:root[data-theme="dark"] .bal-more .gift-mine .gift-bal { color:#34d399; } :root[data-theme="dark"] .bal-less .gift-mine .gift-bal { color:#fb923c; }

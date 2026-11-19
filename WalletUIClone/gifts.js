@@ -208,6 +208,9 @@ function bookView({people=[],events=[],received=[],links=[],transactions=[],toda
         compare=target>0?(answer.amount<target*(1-TOLERANCE)?'thap_hon':answer.amount>target*(1+TOLERANCE)?'cao_hon':'tuong_duong'):null;
       }
     }else if(gifts.length)status='chi_minh_di';
+    // Cán cân hai chiều (để tô màu nhận diện): tổng mình đã đi so với tổng họ đã đi nhà mình (vàng quy theo giá lúc nhận); lệch trong 10% là ngang nhau.
+    const balance=got.length&&gifts.length&&receivedValue>0?{diff:givenTotal-receivedValue,
+      level:givenTotal>receivedValue*(1+TOLERANCE)?'more':givenTotal<receivedValue*(1-TOLERANCE)?'less':'equal'}:null;
     // Gợi ý (chỉ là thông tin): theo khoản họ mừng gần nhất. Tiền: từ đúng số đó tới số đã tính trượt giá (làm tròn lên 100.000); vàng: cùng số chỉ.
     let suggestion=null;const last=got.at(-1);
     if(last){
@@ -218,7 +221,7 @@ function bookView({people=[],events=[],received=[],links=[],transactions=[],toda
     }
     return {id:person.id,name:person.name,group:person.groupLabel,org:person.org,side:person.side,plusOne:person.plusOne,household:person.household,aliases:person.aliases,note:person.note,
       received:got,receivedCash:got.reduce((sum,item)=>sum+item.cash,0),receivedGold:Math.round(got.reduce((sum,item)=>sum+item.gold,0)*100)/100,receivedValue,
-      given,givenTotal,givenCount:gifts.length,status,compare,suggestion};
+      given,givenTotal,givenCount:gifts.length,status,compare,balance,suggestion};
   });
   const count=key=>rows.filter(row=>row.status===key).length;
   return {today,events:events.map(event=>({...event,kindLabel:KINDS[event.kind]||event.kind})),people:rows,

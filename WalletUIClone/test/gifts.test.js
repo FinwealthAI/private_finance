@@ -93,6 +93,14 @@ test('trạng thái đáp lễ và gợi ý: tiền tính trượt giá làm tr�
   assert.equal(row('Bình').suggestion.gold,1);assert.equal(row('Bình').suggestion.goldValueToday,9_000_000);
   assert.deepEqual([row('Cường').status,row('Cường').compare,row('Cường').givenTotal],['da_dap_le','tuong_duong',500_000],'khoản đi xe không cộng vào số đã mừng');
   assert.equal(row('Dũng').status,'minh_di_truoc');
+  // Cán cân hai chiều cho mọi trạng thái có cả hai chiều (kể cả mình đi trước).
+  assert.deepEqual(row('Dũng').balance,{diff:0,level:'equal'});
+  assert.deepEqual(row('Cường').balance,{diff:0,level:'equal'});
+  assert.equal(row('An').balance,null,'chưa đi lại thì không có cán cân');
+  assert.equal(row('Em').balance,null,'họ chưa đi nhà mình thì không có cán cân');
+  const more=gifts.bookView({people,events,received,links:[{personId:4,profileId:'boss',journalId:'2',kind:'mung'},{personId:4,profileId:'boss',journalId:'1',kind:'mung'},{personId:1,profileId:'madam',journalId:'3',kind:'mung'}],transactions:transactions.map(item=>item.id==='t3'?{...item,profileId:'madam',amount:200_000}:item),today:'2026-11-19',gold:null,inflationSteps:[]});
+  assert.deepEqual(more.people.find(item=>item.name==='Dũng').balance,{diff:500_000,level:'more'});
+  assert.deepEqual(more.people.find(item=>item.name==='An').balance,{diff:-300_000,level:'less'});
   assert.equal(row('Em').status,'chi_minh_di');
   assert.deepEqual(view.missingLinks.map(item=>item.name),['Phong']);
   const shared=gifts.bookView({people,events,received,links:[{personId:1,profileId:'boss',journalId:'1',kind:'mung'},{personId:2,profileId:'boss',journalId:'1',kind:'mung'}],transactions,today:'2026-11-19',gold:null,inflationSteps:[]});
