@@ -508,7 +508,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const picked=state.txns.filter(item=>filter.ids.has(`${item.id}:${item.journalId}`)),total=picked.reduce((sum,item)=>sum+Number(item.amount||0),0),groups=new Map();
     for(const item of picked){const name=transactionCategoryPath(item).category;groups.set(name,(groups.get(name)||0)+Number(item.amount||0))}
     const chips=filter.groupBy?[...groups].sort((a,b)=>b[1]-a[1]).map(([name,amount])=>`<span class="budget-chip">${esc(name)} <b>${money(amount)}</b></span>`).join(''):'';
-    bar.innerHTML=`<div class="txn-budget-head"><i data-lucide="wallet-cards"></i><span>Đang xem theo ngân sách: <b>${esc(filter.label)}</b> · ${picked.length} khoản · ${money(total)}</span><button type="button" data-clear-budget-filter>Bỏ lọc</button></div>${chips?`<div class="txn-budget-chips">${chips}</div>`:''}`;bar.hidden=false;
+    bar.innerHTML=`<div class="txn-budget-head"><i data-lucide="${filter.source==='report'?'chart-column':'wallet-cards'}"></i><span>${filter.source==='report'?'Đang xem từ báo cáo':'Đang xem theo ngân sách'}: <b>${esc(filter.label)}</b> · ${picked.length} khoản · ${money(total)}</span><button type="button" data-clear-budget-filter>Bỏ lọc</button></div>${chips?`<div class="txn-budget-chips">${chips}</div>`:''}`;bar.hidden=false;
   }
   function clearBudgetFilter(){if(!state.txnBudgetFilter)return false;state.txnBudgetFilter=null;const bar=$('#txnBudgetBar');if(bar){bar.hidden=true;bar.innerHTML=''}return true}
   async function openBudgetHistory(scope){
@@ -519,7 +519,12 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(scope==='big'){line=data.big;start=`${data.big.year}-01-01`;end=`${data.big.year}-12-31`;label=line.name;groupBy=true}
     else{line=[...data.categories,...data.members].find(item=>item.scope===scope);if(!line)return;label=`${line.name} ${monthShort(data.month)}`}
     if(!(line.ids||[]).length)return toast('Ngân sách này chưa có giao dịch nào trong kỳ.',true);
-    state.txnBudgetFilter={label,ids:new Set(line.ids),start,end,groupBy};
+    await openScopedHistory({source:'budget',label,ids:new Set(line.ids),start,end,groupBy});
+  }
+  // Mở Ghi chép thu chi chỉ với một tập khoản cho sẵn (ids "id:journalId") trong khoảng ngày [start, end]: dùng cho ngân sách và các biểu đồ báo cáo.
+  // Thanh trên đầu danh sách ghi nguồn (ngân sách / báo cáo), số khoản, tổng và (groupBy) chia theo hạng mục; đổi bộ lọc bất kỳ hoặc bấm "Bỏ lọc" là thôi.
+  async function openScopedHistory(filter){
+    state.txnBudgetFilter=filter;
     $('#txnSearch').value='';state.searchResults=null;state.searchMeta=null;$('#txnAccountFilter').value='';$('#txnTypeFilter').value='';const category=$('#txnCategoryFilter');category.value='';delete category.dataset.pending;const member=$('#txnMemberFilter');if(member)member.value='';
     state.txnPageSize=50;if($('#txnPageSize'))$('#txnPageSize').value='50';state.loadedAt.transactions=Date.now();
     $('#nav-transactions').click();await loadHistory();syncTransactionHash();
@@ -803,36 +808,19 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#reportExpenseGroupTotal').textContent=money(expenseTotal);
     $('#reportExpenseGroups').innerHTML=groups.map(group=>`<div class="health-composition-row"><span>${esc(group.label)}${exempt.has(group.key)?'<small>không trừ khi tính tỷ lệ tiết kiệm</small>':''}</span><div class="health-bar thin"><span style="width:${expenseTotal?group.amount/expenseTotal*100:0}%"></span></div><strong>${money(group.amount)}</strong><em>${pctText(expenseTotal?group.amount/expenseTotal:null)}</em></div>`).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
     if(state.reportView!=='expense'||typeof Chart==='undefined')return;
-    renderExpenseMonthly(expense,expenseCategories);
-    if(state.reportOverviewChart)state.reportOverviewChart.destroy();
-    // 7 hạng mục lớn nhất mang màu riêng (cùng màu với biểu đồ theo tháng), phần còn lại gộp "Khác" để vòng ngoài cộng đúng tổng chi.
-    const named=expenseCategories.slice(0,EXPENSE_COLORS.length),rest=expenseCategories.slice(EXPENSE_COLORS.length).reduce((sum,item)=>sum+item.amount,0);
-    const colorOf=expenseColorMap(named.map(item=>item.name));
-    const top=[...named,...(rest>0.5?[{name:EXPENSE_OTHER,amount:rest,children:[],other:true}]:[])],colors=top.map(item=>item.other?EXPENSE_OTHER_COLOR:colorOf(item.name)),rgba=(hex,alpha)=>{const value=parseInt(hex.slice(1),16);return `rgba(${value>>16},${value>>8&255},${value&255},${alpha})`},children=[];
-    top.forEach((parent,parentIndex)=>{if(parent.other){children.push({parent:EXPENSE_OTHER,name:'',amount:parent.amount,color:rgba(EXPENSE_OTHER_COLOR,.55),other:true});return}const childTotal=parent.children.reduce((sum,item)=>sum+item.amount,0);parent.children.forEach((child,childIndex)=>children.push({parent:parent.name,name:child.name,amount:child.amount,color:rgba(colors[parentIndex],Math.max(.5,.88-childIndex*.08))}));const unclassified=Math.max(0,parent.amount-childTotal);if(unclassified>.001)children.push({parent:parent.name,name:'Chưa phân loại',amount:unclassified,color:rgba(colors[parentIndex],.3)})});
-    $('#reportNestedLegend').innerHTML=`<div class="report-legend-section"><div class="report-legend-title">Vòng ngoài · Hạng mục cha</div>${top.map((item,index)=>`<button class="report-legend-item" ${item.other?`disabled title="${expenseCategories.length-named.length} hạng mục nhỏ hơn"`:`data-report-category-filter="${esc(transactionCategoryValue(item.name))}"`}><span class="report-legend-dot" style="background:${colors[index]}"></span><span class="report-legend-name">${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div><div class="report-legend-section"><div class="report-legend-title">Vòng trong · Hạng mục con</div>${children.filter(item=>!item.other).map(item=>`<button class="report-legend-item report-legend-child" data-report-category-filter="${esc(transactionCategoryValue(item.parent,item.name==='Chưa phân loại'?'':item.name))}"><span class="report-legend-dot" style="background:${item.color}"></span><span class="report-legend-name">${esc(item.parent)} › ${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div>`;
-    state.reportOverviewChart=new Chart($('#reportOverviewChart'),{
-      type:'doughnut',
-      data:{labels:[],datasets:[
-        {label:'Hạng mục cha',data:top.map(item=>item.amount),backgroundColor:colors.slice(0,top.length),borderColor:'#fff',borderWidth:2,weight:.9},
-        {label:'Hạng mục con',data:children.map(item=>item.amount),backgroundColor:children.map(item=>item.color),borderColor:'#fff',borderWidth:1,weight:1.1}
-      ]},
-      options:{
-        responsive:true,maintainAspectRatio:false,cutout:'34%',
-        onClick:(_,elements)=>{const element=elements[0];if(!element)return;if(element.datasetIndex===0){const parent=top[element.index];if(parent&&!parent.other)openReportHistory(parent.name)}else{const child=children[element.index];if(child&&!child.other)openReportHistory(child.parent,child.name==='Chưa phân loại'?'':child.name)}},
-        onHover:(event,elements)=>{if(event.native?.target)event.native.target.style.cursor=elements.length?'pointer':'default'},
-        plugins:{
-          legend:{display:false},
-          tooltip:{callbacks:{title:items=>{const context=items[0];if(!context)return '';const item=context.datasetIndex===0?top[context.dataIndex]:children[context.dataIndex];return context.datasetIndex===0||item.other?(item.other?`${EXPENSE_OTHER} (${expenseCategories.length-named.length} hạng mục)`:item.name):`${item.parent} › ${item.name}`},label:context=>money(context.raw)}}
-        }
-      }
-    });
+    const model=expenseChartModel(expense);state.expenseModel=model;
+    syncExpenseScopeButtons();
+    renderExpenseMonthly(model,expense);
+    renderExpenseNested(model);
   }
-  // ----- Chi tiêu theo tháng: cột chồng theo hạng mục cha (hoặc theo nhóm) -----
-  // Màu theo THỰC THỂ, dùng chung với biểu đồ cha – con: 7 hạng mục lớn nhất của kỳ có màu riêng, còn lại gộp "Khác" (xám). Màu của một hạng mục giữ nguyên
-  // trong phiên khi đổi kỳ (đổi bộ lọc không tô lại hạng mục còn trên biểu đồ). Đã kiểm bằng validate_palette (dataviz): 7 màu qua ngưỡng phân biệt kể cả mù màu
-  // cho hai đoạn kề nhau theo thứ tự này; xám "Khác" tách được khỏi cả 7. Ba màu nhạt dưới 3:1 so với nền nên luôn có bảng số đi kèm ("Xem bảng").
-  const EXPENSE_COLORS=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#6250d6'],EXPENSE_OTHER_COLOR='#c3c2b7',EXPENSE_OTHER='Khác';
+  // ----- Hai biểu đồ chi tiêu (theo tháng, cha – con) dùng chung một bộ chuỗi -----
+  // Màu theo THỰC THỂ: 7 hạng mục SINH HOẠT lớn nhất của kỳ có màu riêng (giữ nguyên màu trong phiên khi đổi kỳ). Các hạng mục sinh hoạt còn lại gộp
+  // "Hạng mục nhỏ (n)" (xám nhạt). Khi xem "Tất cả", khoản ngoài sinh hoạt (khấu hao, bảo hiểm, phí tài chính...) thành MỘT phần riêng "Ngoài sinh hoạt"
+  // (xám đậm), không tranh 7 ô màu với hạng mục sinh hoạt. "Sinh hoạt" = nhóm living của expenseGroupOf, cùng định nghĩa với Tự do tài chính.
+  // Đã kiểm bằng validate_palette (dataviz): 7 màu qua ngưỡng phân biệt kể cả mù màu cho hai đoạn kề nhau theo thứ tự này; xám nhạt tách được khỏi cả 7.
+  // Ba màu nhạt dưới 3:1 so với nền nên luôn có bảng số đi kèm ("Xem bảng").
+  const EXPENSE_COLORS=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#6250d6'],EXPENSE_OTHER_COLOR='#c3c2b7',EXPENSE_NONLIVING_COLOR='#5b6472';
+  const EXPENSE_SMALL='__small__',EXPENSE_NONLIVING='__nonliving__',EXPENSE_OTHER_GROUPS='__groups__';
   const expenseColorSlots=new Map();
   // names: các hạng mục được tô màu lần này (tối đa 7). Hạng mục đã có ô màu giữ ô đó; hạng mục mới lấy ô trống đầu tiên. Trả hàm tên → màu và ô (để xếp chồng theo thứ tự ô).
   function expenseColorMap(names){
@@ -841,48 +829,69 @@ document.addEventListener('DOMContentLoaded', () => {
     for(const name of names){if(slots.has(name))continue;const slot=EXPENSE_COLORS.findIndex((_,index)=>!used.has(index));slots.set(name,slot);used.add(slot);expenseColorSlots.set(name,slot)}
     const colorOf=name=>EXPENSE_COLORS[slots.get(name)];colorOf.slot=name=>slots.get(name);return colorOf;
   }
+  state.expenseScope='living';
+  const sumAmount=list=>list.reduce((total,item)=>total+Number(item.amount||0),0);
+  // parts: các phần theo thứ tự ô màu (từ đáy cột / đầu vòng): hạng mục có màu, rồi "Hạng mục nhỏ", rồi "Ngoài sinh hoạt". members: các hạng mục bị gộp trong phần đó.
+  function expenseChartModel(expense){
+    const scopeAll=state.expenseScope==='all',isLiving=item=>expenseGroupOf(item)==='living';
+    const living=expense.filter(isLiving),nonLiving=scopeAll?expense.filter(item=>!isLiving(item)):[];
+    const livingCats=reportCategories(living,'withdrawal'),named=livingCats.slice(0,EXPENSE_COLORS.length),small=livingCats.slice(EXPENSE_COLORS.length);
+    const nonLivingCats=reportCategories(nonLiving,'withdrawal',expenseGroupOf);
+    const namedSet=new Set(named.map(item=>item.name)),colorOf=expenseColorMap(named.map(item=>item.name));
+    const parts=named.map(item=>({key:item.name,label:item.name,amount:item.amount,color:colorOf(item.name),slot:colorOf.slot(item.name),children:item.children})).sort((a,b)=>a.slot-b.slot);
+    if(small.length)parts.push({key:EXPENSE_SMALL,label:`Hạng mục nhỏ (${small.length})`,amount:sumAmount(small),color:EXPENSE_OTHER_COLOR,other:true,members:small});
+    if(nonLivingCats.length)parts.push({key:EXPENSE_NONLIVING,label:'Ngoài sinh hoạt',amount:sumAmount(nonLivingCats),color:EXPENSE_NONLIVING_COLOR,other:true,members:nonLivingCats});
+    const keyOf=item=>{if(!isLiving(item))return EXPENSE_NONLIVING;const name=transactionCategoryPath(item).category;return namedSet.has(name)?name:EXPENSE_SMALL};
+    const items=scopeAll?expense:living;
+    return {items,parts,keyOf,scopeAll,total:sumAmount(items),excluded:scopeAll?0:sumAmount(expense)-sumAmount(living)};
+  }
+  function syncExpenseScopeButtons(){
+    $$('[data-expense-scope]').forEach(button=>{button.classList.toggle('active',button.dataset.expenseScope===state.expenseScope);button.setAttribute('aria-pressed',String(button.dataset.expenseScope===state.expenseScope))});
+    // Chia theo nhóm luôn hiện mọi nhóm: bộ chọn phạm vi của biểu đồ theo tháng không áp dụng.
+    $$('#reportExpenseMonthlyScope [data-expense-scope]').forEach(button=>{button.disabled=state.expenseBreakdown==='group';button.title=state.expenseBreakdown==='group'?'Chia theo nhóm luôn gồm mọi nhóm':''});
+  }
+  const monthRange=month=>{const [year,value]=month.split('-').map(Number);return {start:`${month}-01`,end:isoDate(new Date(year,value,0))}};
+  // Mở Ghi chép thu chi với đúng các khoản đã chọn trên biểu đồ (một đoạn cột của một tháng, phần gộp, nhiều hạng mục...).
+  function openReportSelection(label,items,range=generalReportRange(),groupBy=false){
+    if(!items.length){toast('Không có khoản nào trong phần này.',true);return}
+    openScopedHistory({source:'report',label,ids:new Set(items.map(item=>`${item.id}:${item.journalId}`)),start:range.start,end:range.end,groupBy});
+  }
   const monthKey=date=>String(date||'').slice(0,7);
   function monthSpan(from,to){const out=[];let [year,month]=from.split('-').map(Number);const [endYear,endMonth]=to.split('-').map(Number);while(year<endYear||(year===endYear&&month<=endMonth)){out.push(`${year}-${String(month).padStart(2,'0')}`);month++;if(month>12){month=1;year++}}return out}
   state.expenseBreakdown='category';
-  // Số liệu cho biểu đồ và bảng: các tháng liên tục trong kỳ (tháng không chi vẫn có cột 0), mỗi chuỗi một hạng mục cha hoặc một nhóm.
-  function expenseMonthlyData(expense,expenseCategories){
+  // Số liệu cho biểu đồ và bảng: các tháng liên tục trong kỳ (tháng không chi vẫn có cột 0), mỗi chuỗi một phần của model (hoặc một nhóm khi chia theo nhóm).
+  function expenseMonthlyData(model,expense){
     const range=generalReportRange(),period=$('#reportPeriod')?.value||'year',today=range.end;
-    const firstSpent=expense.reduce((min,item)=>{const key=monthKey(item.date);return key&&(!min||key<min)?key:min},null);
+    const byGroup=state.expenseBreakdown==='group',items=byGroup?expense:model.items;
+    const firstSpent=items.reduce((min,item)=>{const key=monthKey(item.date);return key&&(!min||key<min)?key:min},null);
     const startMonth=period==='all'?(firstSpent||monthKey(today)):monthKey(range.start),months=monthSpan(startMonth,monthKey(today));
-    const byGroup=state.expenseBreakdown==='group';
-    let series;
+    let series,keyOf;
     if(byGroup){
       // Nhóm theo thứ tự trong Cài đặt (ổn định giữa các kỳ), mỗi nhóm một ô màu cố định theo thứ tự đó.
       const totals=new Map();for(const item of expense){const key=expenseGroupOf(item);totals.set(key,(totals.get(key)||0)+Number(item.amount||0))}
       const groups=(state.health?.categories?.groups||[{key:'living',label:'Chi phí sinh hoạt'}]).filter(group=>totals.get(group.key)>0);
-      series=groups.slice(0,EXPENSE_COLORS.length).map((group,index)=>({key:group.key,label:group.label,color:EXPENSE_COLORS[index],slot:index}));
+      series=groups.slice(0,EXPENSE_COLORS.length).map((group,index)=>({key:group.key,label:group.label,color:EXPENSE_COLORS[index]}));
       const named=new Set(series.map(item=>item.key));
-      series.keyOf=item=>{const key=expenseGroupOf(item);return named.has(key)?key:EXPENSE_OTHER};
-      if(groups.length>series.length)series.push({key:EXPENSE_OTHER,label:EXPENSE_OTHER,color:EXPENSE_OTHER_COLOR,slot:99,other:true});
-    }else{
-      const named=expenseCategories.slice(0,EXPENSE_COLORS.length).map(item=>item.name),colorOf=expenseColorMap(named),set=new Set(named);
-      series=named.map(name=>({key:name,label:name,color:colorOf(name),slot:colorOf.slot(name)}));
-      series.keyOf=item=>{const name=transactionCategoryPath(item).category;return set.has(name)?name:EXPENSE_OTHER};
-      if(expenseCategories.length>named.length)series.push({key:EXPENSE_OTHER,label:EXPENSE_OTHER,color:EXPENSE_OTHER_COLOR,slot:99,other:true});
-    }
-    // Xếp chồng theo thứ tự ô màu (từ đáy lên), "Khác" trên cùng: hai đoạn kề nhau luôn là cặp màu đã kiểm.
-    const keyOf=series.keyOf;series=[...series].sort((a,b)=>a.slot-b.slot);
+      keyOf=item=>{const key=expenseGroupOf(item);return named.has(key)?key:EXPENSE_OTHER_GROUPS};
+      if(groups.length>series.length)series.push({key:EXPENSE_OTHER_GROUPS,label:`Nhóm khác (${groups.length-series.length})`,color:EXPENSE_OTHER_COLOR,other:true});
+    }else{series=model.parts;keyOf=model.keyOf}
     const index=new Map(months.map((month,position)=>[month,position])),values=new Map(series.map(item=>[item.key,months.map(()=>0)]));
-    for(const item of expense){const position=index.get(monthKey(item.date));if(position===undefined)continue;const row=values.get(keyOf(item));if(row)row[position]+=Number(item.amount||0)}
+    for(const item of items){const position=index.get(monthKey(item.date));if(position===undefined)continue;const row=values.get(keyOf(item));if(row)row[position]+=Number(item.amount||0)}
     const totals=months.map((_,position)=>series.reduce((sum,item)=>sum+values.get(item.key)[position],0));
     // Tháng dở: tháng đầu khi kỳ bắt đầu giữa tháng, và tháng hiện tại (tính đến hôm nay). Không đưa vào trung bình tháng.
     const partialFirst=period!=='all'&&period!=='year'&&range.start.slice(8)!=='01',partialLast=true;
     const full=months.map((_,position)=>!(position===0&&partialFirst)&&!(position===months.length-1&&partialLast));
     const fullTotals=totals.filter((_,position)=>full[position]);
-    return {months,series,values,totals,full,today,average:fullTotals.length?fullTotals.reduce((a,b)=>a+b,0)/fullTotals.length:null,fullCount:fullTotals.length,byGroup};
+    return {months,series,values,totals,full,today,items,keyOf,average:fullTotals.length?fullTotals.reduce((a,b)=>a+b,0)/fullTotals.length:null,fullCount:fullTotals.length,byGroup};
   }
   const monthTitle=month=>{const [year,value]=month.split('-');return `Tháng ${Number(value)}/${year}`};
-  function renderExpenseMonthly(expense,expenseCategories){
+  function renderExpenseMonthly(model,expense){
     const canvas=$('#reportExpenseMonthlyChart');if(!canvas)return;
-    const data=expenseMonthlyData(expense,expenseCategories),{months,series,values,totals,full,today}=data;
+    const data=expenseMonthlyData(model,expense),{months,series,values,totals,full,today}=data;
     $$('[data-expense-breakdown]').forEach(button=>button.classList.toggle('active',button.dataset.expenseBreakdown===state.expenseBreakdown));
     const partialNote=`tháng ${monthLabel(months.at(-1))} tính đến ${formatDay(today)}${!full[0]&&months.length>1?`, tháng ${monthLabel(months[0])} chỉ tính từ đầu kỳ`:''}`;
-    $('#reportExpenseMonthlyNote').textContent=`Cột chồng theo ${data.byGroup?'nhóm':'hạng mục cha (7 hạng mục lớn nhất, còn lại gộp “Khác”)'}${data.average!==null?` · trung bình ${money(Math.round(data.average))}/tháng (${data.fullCount} tháng đủ)`:''} · ${partialNote}${data.byGroup?'':' · bấm một đoạn cột để xem ghi chép'}`;
+    const scopeNote=data.byGroup?'mọi nhóm':model.scopeAll?'tất cả khoản chi (ngoài sinh hoạt gộp một phần)':`chỉ chi sinh hoạt${model.excluded>0.5?` (bỏ ${money(model.excluded)} ngoài sinh hoạt)`:''}`;
+    $('#reportExpenseMonthlyNote').textContent=`Cột chồng theo ${data.byGroup?'nhóm':'hạng mục cha (7 hạng mục lớn nhất có màu riêng)'} · ${scopeNote}${data.average!==null?` · trung bình ${money(Math.round(data.average))}/tháng (${data.fullCount} tháng đủ)`:''} · ${partialNote} · bấm một đoạn cột để xem các khoản của tháng đó`;
     canvas.setAttribute('aria-label',`Chi tiêu theo tháng, cột chồng theo ${data.byGroup?'nhóm':'hạng mục'}; xem số liệu ở nút Xem bảng`);
     // Bảng số (luôn có, vì vài màu nhạt dưới 3:1 so với nền): tháng × chuỗi + tổng.
     const cell=value=>value>0.5?money(value):'<span class="muted">—</span>';
@@ -891,15 +900,73 @@ document.addEventListener('DOMContentLoaded', () => {
     state.reportExpenseMonthlyChart?.destroy();
     // Bo góc 4px chỉ ở đầu cột (đoạn trên cùng có số liệu của tháng đó); các đoạn cách nhau 2px màu nền.
     const topOf=months.map((_,position)=>{for(let index=series.length-1;index>=0;index--)if(values.get(series[index].key)[position]>0.5)return index;return -1});
+    // Đoạn đúng dưới con trỏ (tooltip vẫn theo cả cột): mode 'index' của biểu đồ trả MỌI đoạn của cột, nên không dùng `elements` của onClick.
+    const hit=(event,chart)=>chart.getElementsAtEventForMode(event,'nearest',{intersect:true},false).find(item=>item.element?.$context?.raw>0.5)||null;
     state.reportExpenseMonthlyChart=new Chart(canvas,{type:'bar',
       data:{labels:months.map(monthLabel),datasets:series.map((item,datasetIndex)=>({label:item.label,data:values.get(item.key),backgroundColor:item.color,hoverBackgroundColor:item.color,borderColor:'#ffffff',borderWidth:{top:2,right:0,bottom:0,left:0},borderSkipped:'start',
         borderRadius:context=>context.dataIndex!==undefined&&topOf[context.dataIndex]===datasetIndex?{topLeft:4,topRight:4,bottomLeft:0,bottomRight:0}:0,maxBarThickness:46,categoryPercentage:.72,barPercentage:.9}))},
       options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-        onClick:(_,elements)=>{if(data.byGroup)return;const element=elements.find(item=>item.element&&item.element.$context?.raw>0)||elements[0];const item=element&&series[element.datasetIndex];if(item&&!item.other)openReportHistory(item.key)},
-        onHover:(event,elements)=>{if(event.native?.target)event.native.target.style.cursor=!data.byGroup&&elements.length?'pointer':'default'},
+        onClick:(event,_,chart)=>{
+          const element=hit(event,chart);if(!element)return;
+          const part=series[element.datasetIndex],month=months[element.index];if(!part||!month)return;
+          const items=data.items.filter(item=>monthKey(item.date)===month&&data.keyOf(item)===part.key);
+          openReportSelection(`${part.label} · ${monthTitle(month)}`,items,monthRange(month),Boolean(part.other)||data.byGroup);
+        },
+        onHover:(event,_,chart)=>{if(event.native?.target)event.native.target.style.cursor=hit(event,chart)?'pointer':'default'},
         plugins:{legend:{position:'bottom',labels:{boxWidth:12,boxHeight:12,useBorderRadius:true,borderRadius:3,color:'#374151',font:{size:11}}},
           tooltip:{itemSort:(a,b)=>b.raw-a.raw,filter:item=>item.raw>0.5,callbacks:{title:items=>{const position=items[0]?.dataIndex;return position===undefined?'':`${monthTitle(months[position])}${full[position]?'':` (chưa đủ tháng)`}`},label:context=>`${context.dataset.label}: ${money(context.raw)} · ${pctText(totals[context.dataIndex]?context.raw/totals[context.dataIndex]:null)}`,footer:items=>{const position=items[0]?.dataIndex;return position===undefined?'':`Tổng: ${money(totals[position])}`}}}},
         scales:{x:{stacked:true,grid:{display:false},ticks:{color:'#6b7280'}},y:{stacked:true,...moneyAxis(totals),grid:{color:'#eef0f3'},ticks:{callback:axisMillions,maxTicksLimit:7,color:'#6b7280'}}}}});
+  }
+  // ----- Cơ cấu chi tiêu cha – con: vòng ngoài là các phần của model; vòng trong là hạng mục con, riêng phần gộp thì chia theo từng hạng mục bị gộp. -----
+  const rgbaOf=(hex,alpha)=>{const value=parseInt(hex.slice(1),16);return `rgba(${value>>16},${value>>8&255},${value&255},${alpha})`};
+  function renderExpenseNested(model){
+    const {parts,total}=model,children=[];
+    parts.forEach(part=>{
+      // Phần gộp: mỗi hạng mục bị gộp một miếng, cùng màu xám, đậm nhạt xen kẽ để đọc được từng miếng trong tooltip.
+      if(part.other){part.members.forEach((member,index)=>children.push({parent:part.label,partKey:part.key,name:member.name,member:member.name,amount:member.amount,color:rgbaOf(part.color,[.85,.55,.7,.4][index%4])}));return}
+      const childTotal=part.children.reduce((sum,item)=>sum+item.amount,0);
+      part.children.forEach((child,childIndex)=>children.push({parent:part.key,name:child.name,amount:child.amount,color:rgbaOf(part.color,Math.max(.5,.88-childIndex*.08))}));
+      const unclassified=Math.max(0,part.amount-childTotal);if(unclassified>.001)children.push({parent:part.key,name:'Chưa phân loại',amount:unclassified,color:rgbaOf(part.color,.3)});
+    });
+    const note=$('#reportNestedNote');if(note)note.textContent=`${model.scopeAll?'Tất cả khoản chi':'Chỉ chi sinh hoạt (cùng định nghĩa với Tự do tài chính)'} · ${money(total)} · vòng ngoài: hạng mục cha, vòng trong: hạng mục con · bấm một phần để xem ghi chép, bấm phần gộp để xem các hạng mục bên trong`;
+    const legendItem=part=>part.other?`<button class="report-legend-item report-legend-group${state.expenseMoreKey===part.key?' active':''}" data-report-expand="${part.key}" aria-expanded="${state.expenseMoreKey===part.key}"><span class="report-legend-dot" style="background:${part.color}"></span><span class="report-legend-name">${esc(part.label)} <small>▾ xem</small></span><span class="report-legend-amount">${money(part.amount)}</span></button>`
+      :`<button class="report-legend-item" data-report-category-filter="${esc(transactionCategoryValue(part.key))}"><span class="report-legend-dot" style="background:${part.color}"></span><span class="report-legend-name">${esc(part.label)}</span><span class="report-legend-amount">${money(part.amount)}</span></button>`;
+    $('#reportNestedLegend').innerHTML=`<div class="report-legend-section"><div class="report-legend-title">Vòng ngoài · Hạng mục cha</div>${parts.map(legendItem).join('')}</div><div class="report-legend-section"><div class="report-legend-title">Vòng trong · Hạng mục con</div>${children.filter(item=>!item.member).map(item=>`<button class="report-legend-item report-legend-child" data-report-category-filter="${esc(transactionCategoryValue(item.parent,item.name==='Chưa phân loại'?'':item.name))}"><span class="report-legend-dot" style="background:${item.color}"></span><span class="report-legend-name">${esc(item.parent)} › ${esc(item.name)}</span><span class="report-legend-amount">${money(item.amount)}</span></button>`).join('')}</div>`;
+    renderExpenseMore();
+    state.reportOverviewChart?.destroy();
+    state.reportOverviewChart=new Chart($('#reportOverviewChart'),{
+      type:'doughnut',
+      data:{labels:[],datasets:[
+        {label:'Hạng mục cha',data:parts.map(item=>item.amount),backgroundColor:parts.map(item=>item.color),borderColor:'#fff',borderWidth:2,weight:.9},
+        {label:'Hạng mục con',data:children.map(item=>item.amount),backgroundColor:children.map(item=>item.color),borderColor:'#fff',borderWidth:1,weight:1.1}
+      ]},
+      options:{
+        responsive:true,maintainAspectRatio:false,cutout:'34%',
+        onClick:(_,elements)=>{const element=elements[0];if(!element)return;
+          if(element.datasetIndex===0){const part=parts[element.index];if(!part)return;if(part.other)toggleExpenseMore(part.key);else openReportHistory(part.key);return}
+          const child=children[element.index];if(!child)return;if(child.member)openExpenseMember(child.partKey,child.member);else openReportHistory(child.parent,child.name==='Chưa phân loại'?'':child.name)},
+        onHover:(event,elements)=>{if(event.native?.target)event.native.target.style.cursor=elements.length?'pointer':'default'},
+        plugins:{
+          legend:{display:false},
+          tooltip:{callbacks:{title:items=>{const context=items[0];if(!context)return '';if(context.datasetIndex===0)return parts[context.dataIndex]?.label||'';const item=children[context.dataIndex];return item?`${item.parent} › ${item.name}`:''},label:context=>`${money(context.raw)} · ${pctText(total?context.raw/total:null)}`}}
+        }
+      }
+    });
+  }
+  // Một hạng mục bên trong phần gộp: chỉ các khoản của hạng mục đó NẰM TRONG phần gộp (vd. "Đi lại" trong "Ngoài sinh hoạt" chỉ gồm bảo hiểm xe).
+  function openExpenseMember(partKey,name){
+    const model=state.expenseModel,part=model?.parts.find(item=>item.key===partKey);if(!part)return;
+    openReportSelection(`${name} (trong ${part.label})`,model.items.filter(item=>model.keyOf(item)===partKey&&transactionCategoryPath(item).category===name),generalReportRange(),false);
+  }
+  // Bảng bung ra dưới biểu đồ khi bấm phần gộp: từng hạng mục bị gộp (số tiền, % của phần, % tổng) + nút xem tất cả các khoản của phần đó.
+  function toggleExpenseMore(key){state.expenseMoreKey=state.expenseMoreKey===key?null:key;if(state.expenseModel)renderExpenseNested(state.expenseModel);if(state.expenseMoreKey)$('#reportNestedMore')?.scrollIntoView({block:'nearest',behavior:'smooth'})}
+  function renderExpenseMore(){
+    const host=$('#reportNestedMore'),model=state.expenseModel;if(!host)return;
+    const part=model?.parts.find(item=>item.key===state.expenseMoreKey&&item.other);
+    if(!part){host.hidden=true;host.innerHTML='';return}
+    const rows=part.members.map(member=>`<li><button type="button" class="report-more-row" data-report-more-member="${esc(member.name)}" data-part="${part.key}"><span class="report-more-name">${esc(member.name)}${part.key===EXPENSE_NONLIVING&&member.group&&reportGroupLabel(member.group)!==member.name?`<em class="report-group-badge">${esc(reportGroupLabel(member.group))}</em>`:''}</span><span class="report-more-amount">${money(member.amount)}</span><span class="report-more-pct">${pctText(part.amount?member.amount/part.amount:null)} phần này · ${pctText(model.total?member.amount/model.total:null)} tổng</span></button></li>`).join('');
+    host.innerHTML=`<div class="report-more-head"><span><span class="report-legend-dot" style="background:${part.color}"></span><b>${esc(part.label)}</b> · ${money(part.amount)} · ${pctText(model.total?part.amount/model.total:null)} tổng chi đang xem</span><span class="report-more-actions"><button type="button" class="chart-btn" data-report-more-all="${part.key}">Xem tất cả ${part.members.length} hạng mục trong ghi chép</button><button type="button" class="chart-btn" data-report-more-close>Đóng</button></span></div><ul class="report-more-list">${rows}</ul>`;
+    host.hidden=false;
   }
   // Báo cáo con (tổng quan sức khỏe tài chính nằm ở Trang chủ, mỗi thẻ ở đó mở một báo cáo con). period: dùng bộ lọc thời gian; health: cần số liệu /api/health.
   const REPORT_VIEWS={
@@ -4599,11 +4666,17 @@ document.addEventListener('DOMContentLoaded', () => {
   $$('.debt-subtab').forEach(t=>t.addEventListener('click',()=>{const p=t.closest('.wallet-panel');$$('.debt-subtab',p).forEach(x=>x.classList.remove('active'));$$('.debt-subtab-content',p).forEach(x=>x.classList.remove('active'));t.classList.add('active');$(`#debt-${t.dataset.debttarget}`,p)?.classList.add('active')}));
   $('#nav-reports').addEventListener('click',()=>openReportView(state.reportView));
   $$('[data-expense-breakdown]').forEach(button=>button.addEventListener('click',()=>{state.expenseBreakdown=button.dataset.expenseBreakdown;if(state.reportView==='expense')renderReportView()}));
+  $$('[data-expense-scope]').forEach(button=>button.addEventListener('click',()=>{if(state.expenseScope===button.dataset.expenseScope)return;state.expenseScope=button.dataset.expenseScope;state.expenseMoreKey=null;if(state.reportView==='expense')renderReportView()}));
+  // Bảng bung của phần gộp: bấm một hạng mục mở ghi chép hạng mục đó; "Xem tất cả" mở mọi khoản của phần gộp trong kỳ.
+  $('#reportNestedMore').addEventListener('click',event=>{
+    if(event.target.closest('[data-report-more-close]')){toggleExpenseMore(state.expenseMoreKey);return}
+    const all=event.target.closest('[data-report-more-all]');if(all){const model=state.expenseModel,part=model?.parts.find(item=>item.key===all.dataset.reportMoreAll);if(part)openReportSelection(part.label,model.items.filter(item=>model.keyOf(item)===part.key),generalReportRange(),true);return}
+    const member=event.target.closest('[data-report-more-member]');if(member)openExpenseMember(member.dataset.part,member.dataset.reportMoreMember)});
   $('#reportExpenseMonthlyTableToggle').addEventListener('click',event=>{const table=$('#reportExpenseMonthlyTable'),open=table.hidden;table.hidden=!open;event.currentTarget.classList.toggle('active',open);event.currentTarget.setAttribute('aria-expanded',String(open));event.currentTarget.textContent=open?'Ẩn bảng':'Xem bảng'});
   $$('.report-subitem').forEach(item=>item.addEventListener('click',()=>{state.reportView=item.dataset.reportView;$('#nav-reports').click()}));
   // Đặt nhóm thu hồi thủ công (hoặc trở về tự động) cho một khách nợ: lưu ở máy chủ, bút toán dự phòng được cân lại, rồi tải lại báo cáo nợ và chỉ số sức khỏe.
   $('#lendingDebtList').addEventListener('change',async event=>{const select=event.target.closest('[data-debt-level]');if(!select)return;select.disabled=true;$('#healthDebt').innerHTML='<div class="api-empty">Đang tính lại...</div>';try{await api(`/debt-levels/${select.dataset.debtLevel}`,{method:'PUT',body:JSON.stringify({level:select.value==='auto'?null:Number(select.value)})});state.loadedAt.health=0;state.health=null;await loadReportView(true);toast('Đã cập nhật nhóm thu hồi.')}catch(error){toast(error.message,true);await loadReportView(true)}});
-  $('#reportNestedLegend').addEventListener('click',event=>{const item=event.target.closest('[data-report-category-filter]');if(!item)return;const filter=parseTransactionCategoryValue(item.dataset.reportCategoryFilter);if(filter.category)openReportHistory(filter.category,filter.subcategory)});
+  $('#reportNestedLegend').addEventListener('click',event=>{const expand=event.target.closest('[data-report-expand]');if(expand){toggleExpenseMore(expand.dataset.reportExpand);return}const item=event.target.closest('[data-report-category-filter]');if(!item)return;const filter=parseTransactionCategoryValue(item.dataset.reportCategoryFilter);if(filter.category)openReportHistory(filter.category,filter.subcategory)});
   $('#reportPeriod').addEventListener('change',()=>loadReportView());$('#debtPeriod').addEventListener('change',()=>loadDebtReport());$('#refreshReport').addEventListener('click',refreshCurrentReport);
   ['lendingDebtList','owingDebtList','lendingDoneList','owingDoneList'].forEach(id=>$('#'+id).addEventListener('click',async event=>{const history=event.target.closest('[data-debt-history]');if(history){await openAccountHistory(history.dataset.debtHistory);return}const action=event.target.closest('[data-debt-action]');if(!action)return;state.prefillAccountId=action.dataset.id;resetTransactionEdit();selectType(action.dataset.debtAction);$('#addTxnModal').classList.add('open');$('#txnAmount').focus()}));
   $$('.debt-list-header').forEach(header=>header.addEventListener('click',()=>{const list=header.nextElementSibling;list.classList.toggle('collapsed');const icon=header.querySelector('i');icon.setAttribute('data-lucide',list.classList.contains('collapsed')?'chevron-down':'chevron-up');lucide.createIcons()}));

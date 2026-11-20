@@ -872,6 +872,7 @@
                                     <div class="report-card-heading">
                                         <div><h3>Chi tiêu theo tháng</h3><p id="reportExpenseMonthlyNote">Cột chồng theo hạng mục cha · bấm một đoạn cột để xem ghi chép</p></div>
                                         <div class="report-card-tools">
+                                            <div class="chart-filter" role="group" aria-label="Phạm vi chi tiêu" id="reportExpenseMonthlyScope"><button type="button" class="chart-btn active" data-expense-scope="living" aria-pressed="true">Chi sinh hoạt</button><button type="button" class="chart-btn" data-expense-scope="all" aria-pressed="false">Tất cả</button></div>
                                             <div class="chart-filter" role="group" aria-label="Chia cột theo"><button type="button" class="chart-btn active" data-expense-breakdown="category">Hạng mục</button><button type="button" class="chart-btn" data-expense-breakdown="group">Nhóm</button></div>
                                             <button type="button" class="chart-btn" id="reportExpenseMonthlyTableToggle" aria-expanded="false" aria-controls="reportExpenseMonthlyTable">Xem bảng</button>
                                         </div>
@@ -881,12 +882,14 @@
                                 </div>
                                 <div class="report-chart-card report-nested-chart-card">
                                     <div class="report-card-heading">
-                                        <div><h3>Cơ cấu chi tiêu cha – con</h3><p>Vòng ngoài: hạng mục cha · Vòng trong: hạng mục con · Bấm vào một phần để xem ghi chép</p></div>
+                                        <div><h3>Cơ cấu chi tiêu cha – con</h3><p id="reportNestedNote">Vòng ngoài: hạng mục cha · Vòng trong: hạng mục con · Bấm vào một phần để xem ghi chép</p></div>
+                                        <div class="report-card-tools"><div class="chart-filter" role="group" aria-label="Phạm vi chi tiêu"><button type="button" class="chart-btn active" data-expense-scope="living" aria-pressed="true">Chi sinh hoạt</button><button type="button" class="chart-btn" data-expense-scope="all" aria-pressed="false">Tất cả</button></div></div>
                                     </div>
                                     <div class="report-nested-layout">
                                         <div class="report-chart-box nested"><canvas id="reportOverviewChart"></canvas></div>
                                         <div class="report-nested-legend" id="reportNestedLegend"></div>
                                     </div>
+                                    <div class="report-nested-more" id="reportNestedMore" hidden></div>
                                 </div>
                                 <div class="report-ranking-card"><div class="report-card-heading"><div><h3>Chi tiêu theo hạng mục</h3><p>Xếp hạng theo tổng số tiền đã chi</p></div><strong class="neg" id="reportExpenseCategoryTotal">—</strong></div><div class="report-category-list" id="reportExpenseCategories"><div class="api-empty">Đang tải dữ liệu...</div></div></div>
                             </div>
