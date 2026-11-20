@@ -819,7 +819,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const groupTotals=new Map();for(const item of expense){const group=expenseGroupOf(item);groupTotals.set(group,(groupTotals.get(group)||0)+Number(item.amount||0))}
     const groups=(state.health?.categories?.groups||[{key:'living',label:'Chi phí sinh hoạt'}]).map(group=>({...group,amount:groupTotals.get(group.key)||0})).filter(group=>group.amount>0);
     $('#reportExpenseGroupTotal').textContent=money(expenseTotal);
-    $('#reportExpenseGroups').innerHTML=groups.map(group=>`<div class="health-composition-row"><span>${esc(group.label)}${exempt.has(group.key)?'<small>không trừ khi tính tỷ lệ tiết kiệm</small>':''}</span><div class="health-bar thin"><span style="width:${expenseTotal?group.amount/expenseTotal*100:0}%"></span></div><strong>${money(group.amount)}</strong><em>${pctText(expenseTotal?group.amount/expenseTotal:null)}</em></div>`).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
+    state.reportExpenseItems=expense;
+    $('#reportExpenseGroups').innerHTML=groups.map(group=>`<div class="health-composition-row report-row-link" role="button" tabindex="0" data-expense-group="${esc(group.key)}" title="Xem ghi chép nhóm ${esc(group.label)}"><span>${esc(group.label)}${exempt.has(group.key)?'<small>không trừ khi tính tỷ lệ tiết kiệm</small>':''}</span><div class="health-bar thin"><span style="width:${expenseTotal?group.amount/expenseTotal*100:0}%"></span></div><strong>${money(group.amount)}</strong><em>${pctText(expenseTotal?group.amount/expenseTotal:null)}</em></div>`).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>';
     if(state.reportView!=='expense'||typeof Chart==='undefined')return;
     const model=expenseChartModel(expense);state.expenseModel=model;
     syncExpenseScopeButtons();
@@ -4731,6 +4732,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $$('.debt-subtab').forEach(t=>t.addEventListener('click',()=>{const p=t.closest('.wallet-panel');$$('.debt-subtab',p).forEach(x=>x.classList.remove('active'));$$('.debt-subtab-content',p).forEach(x=>x.classList.remove('active'));t.classList.add('active');$(`#debt-${t.dataset.debttarget}`,p)?.classList.add('active')}));
   $('#nav-reports').addEventListener('click',()=>openReportView(state.reportView));
   $$('[data-expense-breakdown]').forEach(button=>button.addEventListener('click',()=>{state.expenseBreakdown=button.dataset.expenseBreakdown;if(state.reportView==='expense')renderReportView()}));
+  // Chi tiêu theo nhóm: bấm một nhóm mở Ghi chép thu chi với đúng các khoản chi của nhóm đó trong kỳ báo cáo (nhóm gồm nhiều hạng mục nên chia theo hạng mục).
+  const openExpenseGroup=event=>{
+    const row=event.target.closest('[data-expense-group]');if(!row)return;
+    const key=row.dataset.expenseGroup,items=(state.reportExpenseItems||[]).filter(item=>expenseGroupOf(item)===key);
+    openReportSelection(`Nhóm ${reportGroupLabel(key)}`,items,generalReportRange(),true);
+  };
+  $('#reportExpenseGroups').addEventListener('click',openExpenseGroup);
+  $('#reportExpenseGroups').addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openExpenseGroup(event)}});
   // Bảng xếp hạng hạng mục (chi và thu): bấm dòng cha / dòng con để mở Ghi chép thu chi của hạng mục đó trong cùng kỳ báo cáo.
   [['reportExpenseCategories','withdrawal'],['reportIncomeCategories','deposit']].forEach(([id,type])=>{
     const open=event=>{const row=event.target.closest('[data-ranking-category]');if(row)openReportHistory(row.dataset.rankingCategory,row.dataset.rankingSub||'',type)};

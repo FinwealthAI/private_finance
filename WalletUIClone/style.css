@@ -1077,6 +1077,8 @@ html, body {
 .cr-subhead { margin:10px 0 2px; font-size:14px; }
 .report-row-link { cursor:pointer; border-radius:8px; transition:background .15s; }
 .report-row-link:hover,.report-row-link:focus-visible { background:var(--primary-light); outline:none; }
+.health-composition-row.report-row-link { padding-left:8px; padding-right:8px; margin:0 -8px; }
+.health-composition-row.report-row-link:hover > span { color:var(--primary); }
 .report-row-link:hover .report-category-name span:last-of-type,.report-subcategory-row.report-row-link:hover span:first-child { color:var(--primary); }
 .report-subcategory-row { display:grid; grid-template-columns:minmax(160px,1fr) 150px 65px; gap:16px; align-items:center; color:var(--text-muted); font-size:12px; }
 .report-subcategory-row span:nth-child(2),.report-subcategory-row span:nth-child(3) { text-align:right; white-space:nowrap; }
