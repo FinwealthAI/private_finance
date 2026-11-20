@@ -1001,7 +1001,8 @@ html, body {
 #page-reports { background:#f2f5f8; min-height:100%; padding:22px 20px 32px; }
 #page-reports .page-header { margin-bottom:30px; }
 #page-reports .page-header h1 { font-size:24px; }
-#page-reports > .wallet-panel { border:1px solid #dce3ea; border-radius:18px; background:#fff; overflow:hidden; box-shadow:var(--shadow-xs); }
+/* clip (không phải hidden): vẫn cắt góc bo nhưng không thành khung cuộn riêng, để thanh nút dính đáy (Sổ hiếu hỉ) dính theo trang. Trình duyệt cũ không hiểu clip thì dùng hidden. */
+#page-reports > .wallet-panel { border:1px solid #dce3ea; border-radius:18px; background:#fff; overflow:hidden; overflow:clip; box-shadow:var(--shadow-xs); }
 #page-reports > .wallet-panel > .wallet-tabs { padding:0 18px; }
 #page-reports > .wallet-panel > .w-tab-content.active { padding:24px 22px 30px; gap:22px; }
 .report-workspace { padding:26px 24px 30px; }
@@ -1820,8 +1821,31 @@ html, body {
 /* Thanh nút ghép dính ở đáy: danh sách dài vẫn thấy nút lưu. */
 .gift-match-bar { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; padding:10px 0; margin-top:8px; background:var(--card-bg,#fff); border-top:1px solid var(--border,#e5e7eb); }
 .gift-match-bar .muted { margin-right:auto; }
-@media (max-width:860px){ .gift-match-bar { bottom:64px; } }
+/* Khung cuộn là #pages (đã chừa chỗ cho thanh tab dưới cùng) nên bottom:0 là nằm ngay trên thanh tab. */
 .btn-cancel.danger { color:#b91c1c; }
+/* Khoản mình đã đi ghi tay (không có trong sổ thu chi) và chế độ chọn nhiều người. */
+.gift-status-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 10px; }
+.gift-status-row > .chart-btn { display:inline-flex; align-items:center; gap:6px; }
+.gift-status-row > .chart-btn svg,.gift-add-manual svg { width:15px; height:15px; }
+.gift-add-manual { display:inline-flex; align-items:center; gap:6px; margin-top:6px; }
+.gift-manual > span:first-child b { font-weight:600; }
+.gift-manual-form { margin:8px 0; padding:10px 12px; border:1px dashed var(--border,#e2e8f0); border-radius:10px; background:var(--surface-2,#f8fafc); }
+.gift-manual-form > p { margin:0; font-size:12px; }
+.gift-form label.gift-check { flex-direction:row; align-items:center; gap:6px; }
+.gift-pick-panel button.card-link { border:0; background:none; padding:0; font:inherit; font-size:13px; }
+.gift-form input:disabled { opacity:.5; }
+.gift-pick-panel { margin:4px 0 8px; padding:12px 14px; border:1px solid var(--border,#e5e7eb); border-radius:12px; background:var(--card-bg,#fff); font-size:13px; }
+.gift-pick-panel p { margin:0; }
+.gift-pick-panel .gift-form { margin:8px 0; }
+.gift-row-head { display:flex; align-items:stretch; }
+.gift-row-head .gift-row-main { flex:1 1 auto; min-width:0; width:auto; }
+.gift-pick { display:flex; align-items:center; padding-left:12px; cursor:pointer; }
+.gift-pick input { width:18px; height:18px; cursor:pointer; }
+.gift-tag { display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; vertical-align:1px; }
+.gift-tag.ledger { background:#e9f8f1; color:#047857; }
+.gift-tag.manual { background:#f1f5f9; color:#475569; border:1px dashed #94a3b8; }
+.gift-src { display:block; font-style:normal; font-size:11.5px; color:var(--text-muted); margin-top:2px; }
+.gift-pick-bar { padding:10px 12px; border:1px solid var(--border,#e5e7eb); border-radius:12px; }
 @media (max-width:860px){
   .gift-row-main { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .gift-name { grid-column:1 / -1; }

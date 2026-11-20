@@ -4,6 +4,8 @@
 // Firefly với người trong sổ, tính trạng thái đáp lễ và số gợi ý. server.js lo phân quyền, lưu trữ (db.js) và đọc giao dịch.
 //   - Khoản mình NHẬN chỉ lưu trong app (gift_received), không tạo giao dịch Firefly.
 //   - Khoản mình CHO là liên kết tới giao dịch Firefly có sẵn (thường là Lễ nghĩa › Weddings); số tiền, ngày luôn đọc lại từ Firefly.
+//     Khoản đã đi mà sổ thu chi không có (trước khi bắt đầu ghi chép, đi bằng vàng/tiền chưa ghi trước khi chốt số dư) thì ghi tay (gift_given_manual):
+//     chỉ lưu trong app, không tạo giao dịch; được tính như khoản đã đi. Không nhớ số thì vẫn tính là đã đáp lễ nhưng không so số.
 const goalsLib=require('./goals');
 
 // Chuẩn hóa để so: chữ thường, bỏ dấu, đ→d, ký tự khác chữ/số thành khoảng trắng.
@@ -176,9 +178,10 @@ function goldPriceAt(history,date){
 }
 const roundUp=(value,step=100_000)=>value>0?Math.ceil(value/step-1e-9)*step:0;
 const TOLERANCE=0.1;
-// people, events, received, links (db.js); transactions: mọi khoản chi của nhóm (để đọc số tiền/ngày của khoản đã liên kết);
+const MANUAL_REASONS={truoc_so:'trước khi bắt đầu ghi chép',ngoai_so:'tiền/vàng chưa ghi vào sổ thu chi',khac:'ghi tay'};
+// people, events, received, links, manual (db.js); transactions: mọi khoản chi của nhóm (để đọc số tiền/ngày của khoản đã liên kết);
 // gold: {price (1 lượng hôm nay), history [[ngày, giá 1 lượng]]}; inflationSteps: mốc lạm phát chung (Cài đặt › Lạm phát), cùng tham số với mục tiêu.
-function bookView({people=[],events=[],received=[],links=[],transactions=[],today,gold=null,inflationSteps=[]}){
+function bookView({people=[],events=[],received=[],links=[],manual=[],transactions=[],today,gold=null,inflationSteps=[]}){
   const eventById=new Map(events.map(event=>[event.id,event])),txnByKey=new Map(transactions.map(item=>[`${item.profileId}:${item.journalId}`,item]));
   const goldToday=gold?.price>0?gold.price/CHI_PER_LUONG:null,missing=[];
   const rows=people.map(person=>{
@@ -195,21 +198,32 @@ function bookView({people=[],events=[],received=[],links=[],transactions=[],toda
       // Một khoản chung cho nhiều người (vd. "Quà cưới Veo BVy"): mỗi người được tính một phần bằng nhau.
       const share=1+shared.length,full=Number(txn.amount)||0;
       return {profileId:link.profileId,journalId:link.journalId,transactionId:txn.id,kind:link.kind,date:String(txn.date).slice(0,10),amount:Math.round(full/share),fullAmount:full,description:txn.description||'',profileName:txn.profileName||'',category:txn.category||'',subcategory:txn.subcategory||'',sharedWith:shared};
-    }).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
-    const gifts=given.filter(item=>!item.missing&&item.kind==='mung'),givenTotal=gifts.reduce((sum,item)=>sum+item.amount,0);
+    });
+    // Khoản ghi tay: vàng quy theo giá lúc đi (không có lịch sử giá thì giá hôm nay), như khoản họ mừng.
+    for(const item of manual.filter(entry=>entry.personId===person.id)){
+      const date=dayOf(item.date),thenPrice=item.known&&item.gold>0?goldPriceAt(gold?.history,date):null;
+      given.push({manual:true,id:item.id,kind:'mung',date,dateText:item.date||null,known:item.known,cash:item.cash,gold:item.gold,reason:item.reason,reasonLabel:MANUAL_REASONS[item.reason]||MANUAL_REASONS.khac,note:item.note,
+        goldValueThen:thenPrice===null?null:Math.round(item.gold*thenPrice),goldValueToday:item.gold>0&&goldToday?Math.round(item.gold*goldToday):null,
+        amount:item.known?item.cash+(item.gold>0?Math.round(item.gold*(thenPrice??goldToday??0)):0):0});
+    }
+    // Theo ngày; khoản ghi tay không nhớ ngày xếp sau cùng.
+    given.sort((a,b)=>(a.date?0:1)-(b.date?0:1)||String(a.date||'').localeCompare(String(b.date||'')));
+    const gifts=given.filter(item=>!item.missing&&item.kind==='mung'),givenTotal=gifts.reduce((sum,item)=>sum+item.amount,0),unknown=gifts.filter(item=>item.manual&&!item.known).length;
+    const givenGold=Math.round(gifts.reduce((sum,item)=>sum+(item.manual&&item.known?item.gold:0),0)*100)/100,givenCash=gifts.reduce((sum,item)=>sum+(item.manual?(item.known?item.cash:0):item.amount),0);
     const receivedValue=got.reduce((sum,item)=>sum+item.value,0),firstReceived=got.map(item=>item.date).filter(Boolean).sort()[0]||null;
     let status='chua_co',compare=null;
     if(got.length&&!gifts.length)status='chua_dap_le';
     else if(got.length&&gifts.length){
-      if(firstReceived&&gifts[0].date<firstReceived)status='minh_di_truoc';
+      if(firstReceived&&gifts[0].date&&gifts[0].date<firstReceived)status='minh_di_truoc';
       else{
         status='da_dap_le';
-        const answer=gifts.filter(item=>!firstReceived||item.date>=firstReceived).at(-1)||gifts.at(-1),target=got.at(-1).value;
-        compare=target>0?(answer.amount<target*(1-TOLERANCE)?'thap_hon':answer.amount>target*(1+TOLERANCE)?'cao_hon':'tuong_duong'):null;
+        const answer=gifts.filter(item=>!firstReceived||!item.date||item.date>=firstReceived).at(-1)||gifts.at(-1),target=got.at(-1).value;
+        compare=target>0&&!(answer.manual&&!answer.known)?(answer.amount<target*(1-TOLERANCE)?'thap_hon':answer.amount>target*(1+TOLERANCE)?'cao_hon':'tuong_duong'):null;
       }
     }else if(gifts.length)status='chi_minh_di';
     // Cán cân hai chiều (để tô màu nhận diện): tổng mình đã đi so với tổng họ đã đi nhà mình (vàng quy theo giá lúc nhận); lệch trong 10% là ngang nhau.
-    const balance=got.length&&gifts.length&&receivedValue>0?{diff:givenTotal-receivedValue,
+    // Có khoản không nhớ số thì không so được.
+    const balance=got.length&&gifts.length&&receivedValue>0&&!unknown?{diff:givenTotal-receivedValue,
       level:givenTotal>receivedValue*(1+TOLERANCE)?'more':givenTotal<receivedValue*(1-TOLERANCE)?'less':'equal'}:null;
     // Gợi ý (chỉ là thông tin): theo khoản họ mừng gần nhất. Tiền: từ đúng số đó tới số đã tính trượt giá (làm tròn lên 100.000); vàng: cùng số chỉ.
     let suggestion=null;const last=got.at(-1);
@@ -221,12 +235,14 @@ function bookView({people=[],events=[],received=[],links=[],transactions=[],toda
     }
     return {id:person.id,name:person.name,group:person.groupLabel,org:person.org,side:person.side,plusOne:person.plusOne,household:person.household,aliases:person.aliases,note:person.note,
       received:got,receivedCash:got.reduce((sum,item)=>sum+item.cash,0),receivedGold:Math.round(got.reduce((sum,item)=>sum+item.gold,0)*100)/100,receivedValue,
-      given,givenTotal,givenCount:gifts.length,status,compare,balance,suggestion};
+      given,givenTotal,givenCash,givenGold,givenUnknown:unknown,givenCount:gifts.length,manualCount:gifts.filter(item=>item.manual).length,
+      // Tách theo căn cứ: khoản có trong sổ thu chi (giao dịch đã liên kết) và khoản ghi tay (không có chứng từ thu chi).
+      givenLedger:gifts.reduce((sum,item)=>sum+(item.manual?0:item.amount),0),givenManual:gifts.reduce((sum,item)=>sum+(item.manual?item.amount:0),0),status,compare,balance,suggestion};
   });
   const count=key=>rows.filter(row=>row.status===key).length;
   return {today,events:events.map(event=>({...event,kindLabel:KINDS[event.kind]||event.kind})),people:rows,
     summary:{people:rows.length,givers:rows.filter(row=>row.received.length).length,receivedCash:rows.reduce((sum,row)=>sum+row.receivedCash,0),receivedGold:Math.round(rows.reduce((sum,row)=>sum+row.receivedGold,0)*100)/100,
-      givenTotal:rows.reduce((sum,row)=>sum+row.givenTotal,0),chuaDapLe:count('chua_dap_le'),daDapLe:count('da_dap_le'),minhDiTruoc:count('minh_di_truoc'),chiMinhDi:count('chi_minh_di')},
+      givenTotal:rows.reduce((sum,row)=>sum+row.givenTotal,0),manualCount:rows.reduce((sum,row)=>sum+row.manualCount,0),givenLedger:rows.reduce((sum,row)=>sum+row.givenLedger,0),givenManual:rows.reduce((sum,row)=>sum+row.givenManual,0),chuaDapLe:count('chua_dap_le'),daDapLe:count('da_dap_le'),minhDiTruoc:count('minh_di_truoc'),chiMinhDi:count('chi_minh_di')},
     gold:{priceToday:goldToday?Math.round(goldToday):null},missingLinks:missing};
 }
 // Tìm người theo tên (bỏ dấu, có dùng tên gọi khác) cho ô tìm kiếm, gợi ý lúc nhập và công cụ MCP. group (tùy chọn) để phân biệt người trùng tên.
@@ -247,4 +263,4 @@ function lookupDescription(rows,description){
   return [...found.values()];
 }
 
-module.exports={plain,KINDS,TEMPLATE_COLUMNS,AI_PROMPT,templateCsv,parseNumber,parseGuestSheets,namesInDescription,matchCandidates,isGiftTransaction,bookView,goldPriceAt,findPeople,lookupDescription,dayOf,roundUp,CHI_PER_LUONG};
+module.exports={plain,KINDS,MANUAL_REASONS,TEMPLATE_COLUMNS,AI_PROMPT,templateCsv,parseNumber,parseGuestSheets,namesInDescription,matchCandidates,isGiftTransaction,bookView,goldPriceAt,findPeople,lookupDescription,dayOf,roundUp,CHI_PER_LUONG};

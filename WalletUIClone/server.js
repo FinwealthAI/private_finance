@@ -2016,7 +2016,7 @@ function requireGiftBook(session){const book=giftBook(session);if(!book)throw no
 const giftTransactions=async book=>(await inGroup(book,()=>getTransactions('2000-01-01',todayLocal()))).filter(item=>item.type==='withdrawal');
 async function giftBookData(book){
   const [transactions,gold]=await Promise.all([giftTransactions(book),getGoldPrice().catch(()=>null)]);
-  const view=giftsLib.bookView({people:store.giftPeople(book.id),events:store.giftEvents(book.id),received:store.giftReceived(book.id),links:store.giftLinks(book.id),transactions,today:todayLocal(),
+  const view=giftsLib.bookView({people:store.giftPeople(book.id),events:store.giftEvents(book.id),received:store.giftReceived(book.id),links:store.giftLinks(book.id),manual:store.giftManual(book.id),transactions,today:todayLocal(),
     gold:gold?.price?{price:gold.price,history:store.priceHistory('gold','SJC')}:null,inflationSteps:inflationSteps()});
   return {view,transactions};
 }
@@ -2035,6 +2035,16 @@ function giftPersonInput(input,existing={}){
     plusOne:Number(existing.plusOne)||0,household:Boolean(existing.household),aliases:input.aliases===undefined?existing.aliases||[]:aliases,note:String(input.note??existing.note??'').trim().slice(0,300)};
 }
 const giftMoney=(value,label)=>{const number=Number(value??0);if(!Number.isFinite(number)||number<0||number>1e11)throw badRequest(`${label} không hợp lệ.`);return number};
+// Khoản mình đã đi ghi tay (không có trong sổ thu chi): ngày tùy chọn, nhớ tới đâu ghi tới đó (năm, tháng/năm, ngày/tháng/năm); known=false: không nhớ số.
+function giftManualInput(input){
+  const text=String(input.date??'').trim();let date=null;
+  if(/^\d{4}$/.test(text))date=text;else if(text){try{date=giftEventDate(text)}catch{throw badRequest('Ngày mình đi ghi dạng năm (2019), tháng/năm (12/2019) hoặc ngày/tháng/năm; không nhớ thì để trống.')}}
+  if(date&&(date.slice(0,4)<'1950'||date>todayLocal()))throw badRequest('Ngày mình đi không hợp lệ (không được sau hôm nay).');
+  const known=input.known!==false,cash=known?Math.round(giftMoney(input.cash,'Tiền')):0,gold=known?Math.round(giftMoney(input.gold,'Số chỉ vàng')*100)/100:0;
+  if(known&&!(cash>0||gold>0))throw badRequest('Nhập số tiền hoặc số chỉ vàng đã đi, hoặc chọn “Không nhớ số”.');
+  const reason=giftsLib.MANUAL_REASONS[input.reason]?input.reason:'khac';
+  return {date,cash,gold,known,reason,note:String(input.note??'').replace(/\s+/g,' ').trim().slice(0,200)};
+}
 async function handleApi(req, res, url) {
   const session=requestContext.getStore().session;
   // Mục tiêu của hồ sơ/nhóm khác (?scope=<id>: popup nhắc hạn hiện ở mọi hồ sơ): chạy lại cả yêu cầu trong ngữ cảnh phạm vi đích TRƯỚC mọi kiểm tra quyền ghi bên dưới,
@@ -2058,7 +2068,7 @@ async function handleApi(req, res, url) {
   // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
   if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
-  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/contribute|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|people(\/\d+(\/merge)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
+  if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/contribute|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|given|people(\/\d+(\/merge|\/given(\/\d+)?)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   // Luật chọn hạng mục dùng chung (gợi ý khi nhập, cố vấn/MCP biết chọn đúng hạng mục) và gợi ý cho một diễn giải.
   if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),aliases:categoryTaxonomy.aliases||{}}})}
@@ -2131,6 +2141,23 @@ async function handleApi(req, res, url) {
       if(store.giftPeople(book.id).some(item=>item.groupLabel===person.groupLabel&&giftsLib.plain(item.name)===giftsLib.plain(person.name)))throw badRequest('Nhóm này đã có người cùng tên. Thêm nơi quen hoặc ký hiệu vào tên để phân biệt.');
       const id=store.upsertGiftPerson(book.id,person);store.updateGiftPerson(id,person);
       return json(res,201,{data:{id}});
+    }
+    // Khoản mình đã đi ghi tay: một người (thêm/sửa/xóa) hoặc cả loạt người cùng một khoản (vd. đánh dấu nhiều người “đã đáp lễ, không nhớ số”).
+    if(req.method==='POST'&&url.pathname==='/api/gifts/given'){
+      const input=await readJsonBody(req,100_000),entry=giftManualInput(input),ids=[...new Set((Array.isArray(input.personIds)?input.personIds:[]).map(Number))].slice(0,500);
+      if(!ids.length)throw badRequest('Chưa chọn người nào.');
+      const people=ids.map(id=>store.giftPerson(id));if(people.some(person=>!person||person.ownerId!==book.id))throw notFound('Không tìm thấy người này trong sổ.');
+      for(const person of people)store.saveGiftManual(person.id,entry);
+      return json(res,201,{data:{saved:people.length}});
+    }
+    const manualRoute=url.pathname.match(/^\/api\/gifts\/people\/(\d+)\/given(?:\/(\d+))?$/);
+    if(manualRoute&&((req.method==='POST'&&!manualRoute[2])||(['PUT','DELETE'].includes(req.method)&&manualRoute[2]))){
+      const person=store.giftPerson(Number(manualRoute[1]));if(!person||person.ownerId!==book.id)throw notFound('Không tìm thấy người này trong sổ.');
+      const id=Number(manualRoute[2])||null;
+      if(id&&!store.giftManual(book.id).some(item=>item.id===id&&item.personId===person.id))throw notFound('Không tìm thấy khoản ghi tay này.');
+      if(req.method==='DELETE')return json(res,200,{data:{deleted:store.deleteGiftManual(person.id,id)}});
+      const saved=store.saveGiftManual(person.id,giftManualInput(await readJsonBody(req)),id);
+      return json(res,id?200:201,{data:{id:saved}});
     }
     const mergeRoute=url.pathname.match(/^\/api\/gifts\/people\/(\d+)\/merge$/);
     if(mergeRoute&&req.method==='POST'){

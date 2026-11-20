@@ -160,6 +160,13 @@ function openDatabase(file){
       person_id INTEGER NOT NULL, profile_id TEXT NOT NULL, journal_id TEXT NOT NULL, transaction_id TEXT, kind TEXT NOT NULL DEFAULT 'mung', linked_at TEXT NOT NULL,
       PRIMARY KEY(profile_id,journal_id,person_id)
     );
+    -- Khoản mình đã đi KHÔNG có trong sổ thu chi (trước khi bắt đầu ghi chép, hoặc đi bằng vàng/tiền chưa ghi trước khi chốt số dư): chỉ lưu ở đây, không tạo giao dịch
+    -- nên không làm lệch số dư. amount_known=0: nhớ là đã đi nhưng không nhớ bao nhiêu. date: YYYY-MM-DD, YYYY-MM, YYYY hoặc NULL. reason: truoc_so | ngoai_so | khac.
+    CREATE TABLE IF NOT EXISTS gift_given_manual(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, date TEXT, cash REAL NOT NULL DEFAULT 0, gold_chi REAL NOT NULL DEFAULT 0,
+      amount_known INTEGER NOT NULL DEFAULT 1, reason TEXT NOT NULL DEFAULT 'khac', note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS gift_given_manual_person ON gift_given_manual(person_id);
   `);
   // Bảng debt_overrides cũ chỉ cho nhóm 1/2/3: dựng lại để cho phép nhóm 5 (không thể thu hồi), giữ nguyên dữ liệu.
   const overridesSql=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='debt_overrides'").get()?.sql||'';
@@ -410,13 +417,13 @@ function openDatabase(file){
       return Number(db.prepare('UPDATE gift_people SET name=?,group_label=?,org=?,side=?,plus_one=?,household=?,aliases=?,note=?,updated_at=? WHERE id=?')
         .run(person.name,person.groupLabel||'',person.org||null,person.side||null,Number(person.plusOne)||0,person.household?1:0,JSON.stringify(person.aliases||[]),person.note||null,new Date().toISOString(),id).changes);
     },
-    deleteGiftPerson(id){let removed=0;transaction(()=>{db.prepare('DELETE FROM gift_received WHERE person_id=?').run(id);db.prepare('DELETE FROM gift_given_links WHERE person_id=?').run(id);removed=Number(db.prepare('DELETE FROM gift_people WHERE id=?').run(id).changes)});return removed},
+    deleteGiftPerson(id){let removed=0;transaction(()=>{db.prepare('DELETE FROM gift_received WHERE person_id=?').run(id);db.prepare('DELETE FROM gift_given_links WHERE person_id=?').run(id);db.prepare('DELETE FROM gift_given_manual WHERE person_id=?').run(id);removed=Number(db.prepare('DELETE FROM gift_people WHERE id=?').run(id).changes)});return removed},
     // Gộp người trùng (fromId) vào người đúng (intoId) cùng sổ: chuyển khoản họ mừng (cùng dịp thì cộng dồn), liên kết khoản mình đi,
     // tên + tên gọi khác của người trùng thành tên gọi khác của người đúng, rồi xóa người trùng. Trả số mục đã chuyển.
     mergeGiftPerson(fromId,intoId){
       const from=db.prepare('SELECT * FROM gift_people WHERE id=?').get(fromId),into=db.prepare('SELECT * FROM gift_people WHERE id=?').get(intoId);
       if(!from||!into||from.owner_id!==into.owner_id||from.id===into.id)throw new Error('Không gộp được hai người này.');
-      const result={received:0,links:0};
+      const result={received:0,links:0,manual:0};
       transaction(()=>{
         for(const row of db.prepare('SELECT * FROM gift_received WHERE person_id=?').all(fromId)){
           const target=db.prepare('SELECT * FROM gift_received WHERE person_id=? AND event_id=?').get(intoId,row.event_id);
@@ -429,6 +436,7 @@ function openDatabase(file){
           db.prepare('INSERT OR IGNORE INTO gift_given_links(person_id,profile_id,journal_id,transaction_id,kind,linked_at) VALUES(?,?,?,?,?,?)').run(intoId,row.profile_id,row.journal_id,row.transaction_id,row.kind,row.linked_at);
           result.links++;
         }
+        result.manual=Number(db.prepare('UPDATE gift_given_manual SET person_id=? WHERE person_id=?').run(intoId,fromId).changes);
         const parse=text=>{try{return JSON.parse(text||'[]')}catch{return []}};
         const key=value=>String(value).normalize('NFC').toLowerCase().trim();
         const seen=new Set([key(into.name)]),aliases=[];
@@ -458,6 +466,14 @@ function openDatabase(file){
       db.prepare('INSERT INTO gift_given_links(person_id,profile_id,journal_id,transaction_id,kind,linked_at) VALUES(?,?,?,?,?,?) ON CONFLICT(profile_id,journal_id,person_id) DO UPDATE SET kind=excluded.kind,transaction_id=COALESCE(excluded.transaction_id,gift_given_links.transaction_id)')
         .run(personId,String(profileId),String(journalId),transactionId?String(transactionId):null,kind,new Date().toISOString());
     },
+    giftManual(ownerId){return db.prepare('SELECT m.* FROM gift_given_manual m JOIN gift_people p ON p.id=m.person_id WHERE p.owner_id=? ORDER BY m.id').all(ownerId).map(row=>({id:Number(row.id),personId:Number(row.person_id),date:row.date||null,cash:Number(row.cash)||0,gold:Number(row.gold_chi)||0,known:Boolean(row.amount_known),reason:row.reason||'khac',note:row.note||''}))},
+    // Thêm (id rỗng) hoặc sửa một khoản ghi tay của một người. Trả id.
+    saveGiftManual(personId,{date,cash,gold,known,reason,note},id=null){
+      const now=new Date().toISOString(),values=[date||null,known?Number(cash)||0:0,known?Number(gold)||0:0,known?1:0,reason||'khac',note||null];
+      if(id)return Number(db.prepare('UPDATE gift_given_manual SET date=?,cash=?,gold_chi=?,amount_known=?,reason=?,note=?,updated_at=? WHERE id=? AND person_id=?').run(...values,now,id,personId).changes)?Number(id):0;
+      return Number(db.prepare('INSERT INTO gift_given_manual(person_id,date,cash,gold_chi,amount_known,reason,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(personId,...values,now,now).lastInsertRowid);
+    },
+    deleteGiftManual(personId,id){return Number(db.prepare('DELETE FROM gift_given_manual WHERE id=? AND person_id=?').run(id,personId).changes)},
     unlinkGift({personId,profileId,journalId}){return Number(db.prepare('DELETE FROM gift_given_links WHERE person_id=? AND profile_id=? AND journal_id=?').run(personId,String(profileId),String(journalId)).changes)},
     close(){db.close()}
   };
