@@ -156,8 +156,9 @@ test('allocationReport: tài khoản chia vượt số dư giữa nhiều mục 
   assert.equal(over[0].over,10_000_000);
   // hai mục tiêu cùng lấy toàn bộ số dư là tính trùng
   assert.equal(goals.allocationReport([item(1,'A','all',0),item(2,'B','all',0)]).length,1);
-  // mục tiêu tạm dừng không tính
-  assert.equal(goals.allocationReport([item(1,'A','all',0),item(2,'B','all',0,'paused')]).length,0);
+  // mục tiêu tạm dừng vẫn giữ tiền (tính); đã hoàn thành / lưu trữ thì không
+  assert.equal(goals.allocationReport([item(1,'A','all',0),item(2,'B','all',0,'paused')]).length,1);
+  assert.equal(goals.allocationReport([item(1,'A','all',0),item(2,'B','all',0,'done')]).length,0);
   const free=goals.allocatedByAccount([item(1,'A','amount',30_000_000),item(2,'B','amount',10_000_000)],2);
   assert.equal(free.get('p:1'),30_000_000);
 });

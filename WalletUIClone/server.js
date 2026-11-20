@@ -1007,6 +1007,61 @@ function goalAccess(session,goal){
   if(scopeEditable(session,goal.scopeId))return 'owner';
   return session.email&&(goal.sharedWith||[]).includes(String(session.email).toLowerCase())?'shared':null;
 }
+// Người xem thấy được mục tiêu này không (phạm vi họ xem/sửa được, hoặc được chia sẻ). Không thấy thì mọi chỗ báo phân bổ chỉ ghi "một mục tiêu khác": không tên, không hồ sơ.
+function goalVisible(session,goal){return Boolean(goalAccess(session,goal))||visibleGroups(session).some(group=>group.id===goal.scopeId)||visibleProfiles(session).some(profile=>profile.id===goal.scopeId)}
+const goalScopeLabel=scopeId=>profiles.find(item=>item.id===scopeId)?.name||groups.find(item=>item.id===scopeId)?.name||'';
+// Các mục tiêu đang theo đuổi ở MỌI hồ sơ/nhóm (SQLite) có gắn tài khoản nằm trong `accounts` (Map khóa → tài khoản có số dư), trừ `exclude` (id):
+// dạng [{goal,rows}] cho goals.allocationsByAccount / allocationReport. Phạm vi người xem không thấy vẫn được tính tiền, nhưng tên bị ẩn.
+function otherGoalItems(session,accounts,exclude=new Set()){
+  return store.followingGoals().filter(goal=>!exclude.has(goal.id)&&goalsLib.isSaving(goal.kind)&&goal.links.some(link=>accounts.has(goalsLib.linkKey(link)))).map(goal=>{
+    const visible=Boolean(session)&&goalVisible(session,goal);
+    return {goal:{...goal,hidden:!visible,scopeLabel:visible?goalScopeLabel(goal.scopeId):''},rows:goalsLib.resolveLinks(goal.links,accounts,goal.kind).rows};
+  });
+}
+const otherAllocations=(session,accounts,exclude)=>goalsLib.allocationsByAccount(otherGoalItems(session,accounts,exclude));
+// Số dư (phần tính cho mục tiêu) của các tài khoản đang gắn với những dòng mục tiêu đã tính: để cộng thêm phần mục tiêu ở phạm vi khác dành trên cùng tài khoản.
+function heldOfRows(rows){
+  const held=new Map();
+  for(const row of rows)if(goalsLib.isSaving(row.goal.kind))for(const link of row.links||[])if(!link.missing)held.set(link.key,{name:link.name,balance:link.held,profileLabel:link.profileLabel});
+  return held;
+}
+// Cảnh báo chia vượt số dư của trang mục tiêu: các mục tiêu đang hiện + mục tiêu ở mọi phạm vi khác đang dành trên cùng tài khoản.
+function goalAllocation(rows){
+  const session=requestContext.getStore()?.session,mine=rows.map(row=>({goal:{...row.goal,scopeLabel:row.owner?.label||''},rows:row.links}));
+  return goalsLib.allocationReport([...mine,...otherGoalItems(session,heldOfRows(rows),new Set(rows.map(row=>row.goal.id)))]);
+}
+// Ghi vào từng dòng tài khoản gắn của mỗi mục tiêu: các mục tiêu KHÁC (mọi phạm vi) đang dành trên tài khoản đó (others, theo quy tắc ẩn tên), có bị chia vượt/trùng không (over);
+// và với tài khoản không còn: tên lúc gắn (lostName: link.name đã lưu, không có thì lấy từ lịch sử gắn/chuyển của mục tiêu).
+function annotateGoalLinks(rows){
+  const session=requestContext.getStore()?.session,mine=rows.map(row=>({goal:{...row.goal,scopeLabel:row.owner?.label||''},rows:row.links}));
+  const map=goalsLib.allocationsByAccount([...mine,...otherGoalItems(session,heldOfRows(rows),new Set(rows.map(row=>row.goal.id)))]);
+  for(const row of rows){
+    const events=row.events||[];
+    row.links=(row.links||[]).map(link=>{
+      if(link.missing){const event=[...events].reverse().find(item=>item.profileId===link.profileId&&String(item.accountId)===String(link.accountId)&&item.accountName);return {...link,lostName:link.lostName||event?.accountName||''}}
+      if(!goalsLib.holdsLinks(row.goal))return link;
+      const others=(map.get(link.key)?.goals||[]).filter(item=>item.hidden||item.id!==row.goal.id);if(!others.length)return link;
+      const otherAmount=others.reduce((total,item)=>total+item.amount,0),mine=link.mode==='all'?link.held:Number(link.amount)||0;
+      return {...link,others,otherAmount,othersText:goalsLib.allocationText(others),over:link.mode==='all'||others.some(item=>item.mode==='all')||mine+otherAmount>link.held+0.5};
+    });
+  }
+  return rows;
+}
+// Link tới tài khoản không còn của MỌI mục tiêu đang theo đuổi (mọi hồ sơ/nhóm), cho ô "Cần xem lại" của chủ. Đọc danh sách tài khoản (không giá) của từng hồ sơ có link;
+// hồ sơ đọc lỗi thì bỏ qua (không báo nhầm), hồ sơ đã bị xóa khỏi app thì mọi link vào đó đều là mất.
+async function missingGoalLinks(){
+  const goals=store.followingGoals().filter(goal=>!['networth','runway'].includes(goal.kind)&&goal.links.length);
+  const ids=[...new Set(goals.flatMap(goal=>goal.links.map(link=>link.profileId)))],byProfile=new Map();
+  await Promise.all(ids.map(async id=>{
+    const scope=scopeById(id);
+    if(!scope||scope.group){if(!profiles.some(item=>item.id===id))byProfile.set(id,new Set());return}
+    try{const [assets,liabilities]=await scope.run(()=>Promise.all([getAccounts('asset'),getAccounts('liabilities')]));byProfile.set(id,new Set([...assets,...liabilities].map(item=>String(item.id))))}
+    catch(error){console.error(`Không đọc được tài khoản của hồ sơ ${scope.name} (kiểm link mục tiêu): ${error.message}`)}
+  }));
+  const eventName=(goal,link)=>{const event=store.goalEvents(goal.scopeId).filter(item=>item.goalId===goal.id&&item.profileId===link.profileId&&String(item.accountId)===String(link.accountId)&&item.accountName).at(-1);return event?.accountName||''};
+  return goalsLib.missingLinks(goals,byProfile).map(({goal,link,key})=>({goalId:goal.id,goalName:goal.name,scopeId:goal.scopeId,scopeLabel:goalScopeLabel(goal.scopeId),scopeGroup:groups.some(item=>item.id===goal.scopeId),
+    key,profileId:link.profileId,profileLabel:goalScopeLabel(link.profileId)||'(hồ sơ đã xóa)',accountId:String(link.accountId),accountName:link.name||eventName(goal,link),mode:link.mode,amount:Number(link.amount)||0}));
+}
 // Bất kỳ hồ sơ/nhóm nào theo id, KHÔNG xét phiên: chỉ dùng nội bộ để tính mục tiêu/tài khoản gắn nằm ngoài phạm vi đang xem, SAU khi đã kiểm quyền bằng goalAccess.
 function scopeById(id){
   const profile=profiles.find(item=>item.id===id);
@@ -1065,10 +1120,20 @@ async function updateGoal({session,scopeId,existing,input,today,sharedEditor=fal
   const covered=scopeProfileIds(),foreign=[...new Set([...added,...removed].map(link=>link.profileId).filter(id=>!covered.has(id)))];
   if(foreign.length&&(sharedEditor||removed.some(link=>!covered.has(link.profileId))))accounts=new Map([...accounts,...await foreignLinkAccounts(foreign)]);
   if(added.length)goalCheckLinks(data.kind,added,accounts);
+  // Kiểm trùng trên MỌI mục tiêu đang theo đuổi (mọi hồ sơ/nhóm), không chỉ phạm vi đang xem: link mới, đổi sang cả số dư hoặc tăng phần chia không được vượt phần còn trống.
+  if(goalsLib.holdsLinks(data)){
+    const changed=goalsLib.allocationChanges(existing.links,data.links,!goalsLib.holdsLinks(existing));
+    if(changed.some(link=>!accounts.has(goalsLib.linkKey(link)))){
+      const outside=[...new Set(changed.map(link=>link.profileId).filter(id=>!covered.has(id)))];
+      accounts=new Map([...await goalAccounts(),...(outside.length?await foreignLinkAccounts(outside):[]),...accounts]);
+    }
+    if(changed.length)goalsLib.checkAllocations({links:changed,accounts,allocations:otherAllocations(session,accounts,new Set([existing.id]))});
+  }
+  data={...data,links:goalsLib.nameLinks(data.links,accounts,existing.links)};
   const startKept=input.startValue===undefined||input.startValue===null||input.startValue===''||Number(input.startValue)===existing.startValue;
   const runwayNow=startKept&&data.kind==='runway'&&data.tier!==(existing.tier||'tier1')?(await getHealth()).runway.now||null:null;
   const startValue=goalsLib.rebasedStart({existing,data,startKept,added,removed,accounts,runwayNow});
-  if(startValue!==data.startValue)data=goalsLib.clean({...input,startValue,links:data.links},{existing,today,inflationSteps:steps,priceIndices:indices});
+  if(startValue!==data.startValue)data={...goalsLib.clean({...input,startValue,links:data.links},{existing,today,inflationSteps:steps,priceIndices:indices}),links:data.links};
   store.saveGoal(scopeId,existing.id,{...data,completedAt:data.status==='done'?(existing.status==='done'&&existing.completedAt?existing.completedAt:today):null});
   if(existing.contribution?.mode==='auto'&&data.status!==existing.status)await setContributionBillActive(session,existing.contribution,data.status==='active');
   dropDataCacheEverywhere('upcoming:');
@@ -1113,8 +1178,7 @@ async function goalContributeContext(session,goalId,sharedEditor){
   if(foreign.length){const extra=await foreignLinkAccounts(foreign);accounts=new Map([...accounts,...extra])}
   // Phần các mục tiêu KHÁC đang giữ trên từng tài khoản: xét mọi mục tiêu đang theo đuổi ở mọi hồ sơ/nhóm (một tài khoản có thể gắn với mục tiêu
   // của nhóm khác), tên mục tiêu chỉ hiện khi phiên thấy được mục tiêu đó.
-  const canSee=item=>Boolean(goalAccess(session,item))||visibleGroups(session).some(group=>group.id===item.scopeId)||visibleProfiles(session).some(profile=>profile.id===item.scopeId);
-  const allocations=goalsLib.allocationsByAccount(store.activeGoals().filter(item=>item.id!==goal.id).map(item=>({goal:{...item,name:canSee(item)?item.name:'một mục tiêu khác'},rows:goalsLib.resolveLinks(item.links,accounts,item.kind).rows})),goal.id);
+  const allocations=otherAllocations(session,accounts,new Set([goal.id]));
   const list=[...accounts.entries()].map(([key,item])=>({...item,key,accountId:item.id}));
   const sources=goalsLib.contributeSources({goal,accounts:list,allocations,editorProfileIds:mine});
   const resolved=goalsLib.resolveLinks(goal.links,accounts,goal.kind);
@@ -1135,14 +1199,14 @@ async function goalContribute(session,goalId,input,{sharedEditor=false}={}){
   const way=String(input.way||'');
   if(!['link','move'].includes(way))throw badRequest('Cách góp không hợp lệ.');
   if(sharedEditor&&way!=='link')throw Object.assign(new Error('Mục tiêu được chia sẻ: bạn góp bằng cách gắn tài khoản của bạn.'),{status:403});
-  const {scopeId,goal,sources,resolved}=await goalContributeContext(session,goalId,sharedEditor);
+  const {scopeId,goal,sources,resolved,accounts}=await goalContributeContext(session,goalId,sharedEditor);
   const source=sources.find(row=>row.key===String(input.source||''));
   if(!source)throw badRequest('Tài khoản giữ tiền không hợp lệ hoặc không thuộc phạm vi mục tiêu.');
   const today=todayLocal(),who=session?.email||'',save=links=>store.saveGoal(scopeId,goal.id,{...goal,links});
   const done=result=>{dropDataCacheEverywhere('upcoming:');return result};
   if(way==='link'){
     if(source.way!=='link')throw badRequest(`“${source.name}” là ví / tài khoản dùng hằng ngày: chuyển tiền vào tài khoản của mục tiêu hoặc tách quỹ riêng.`);
-    const mode=input.mode==='amount'?'amount':'all',links=goalsLib.planLink({links:goal.links,source,mode,amount:input.amount});
+    const mode=input.mode==='amount'?'amount':'all',links=goalsLib.nameLinks(goalsLib.planLink({links:goal.links,source,mode,amount:input.amount}),accounts,goal.links);
     save(links);
     const amount=mode==='all'?source.held:Math.round(Number(input.amount));
     store.addGoalEvent(goal.id,{date:today,kind:'link',mode,amount,profileId:source.profileId,accountId:source.accountId,accountName:source.name,note:String(input.note||'').slice(0,200),createdBy:who});
@@ -1186,8 +1250,7 @@ async function goalContribute(session,goalId,input,{sharedEditor=false}={}){
 }
 // Phần đang giữ chỗ (link một phần) cho các mục tiêu trên tài khoản của hồ sơ `profileId`, ở mọi phạm vi. Tên mục tiêu chỉ hiện khi phiên thấy được mục tiêu đó.
 function goalReservations(session,profileId){
-  const canSee=goal=>Boolean(goalAccess(session,goal))||visibleGroups(session).some(group=>group.id===goal.scopeId)||visibleProfiles(session).some(profile=>profile.id===goal.scopeId);
-  const items=store.activeGoals().map(goal=>({goal:{...goal,name:canSee(goal)?goal.name:'một mục tiêu khác'},links:goal.links.filter(link=>link.profileId===profileId)}));
+  const items=store.followingGoals().map(goal=>({goal:{...goal,name:goalVisible(session,goal)?goal.name:'một mục tiêu khác'},links:goal.links.filter(link=>link.profileId===profileId)}));
   return [...goalsLib.reservedByAccount(items).values()].map(entry=>({accountId:entry.accountId,amount:entry.amount,goals:entry.goals.map(item=>({name:item.name,amount:item.amount}))}));
 }
 // Phạm vi (hồ sơ hoặc nhóm) mà phiên được thấy, để thao tác một mục tiêu nằm ngoài hồ sơ đang xem (popup nhắc hạn): run() chạy việc trong ngữ cảnh phạm vi đó và giữ nguyên phiên.
@@ -1247,8 +1310,13 @@ async function goalsOverviewOwn(){
   try{if(record.length)store.recordGoalSnapshots(record)}catch(error){console.error(`Không ghi được ảnh chụp mục tiêu: ${error.message}`)}
   return {rows:goalsLib.sortRows(rows),today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
 }
-// Hồ sơ tổng hợp (Cả nhà...): gồm mục tiêu chung của chính nhóm (chủ ghi được) và mục tiêu của từng thành viên, chỉ xem, kèm owner để biết của ai. Sửa mục tiêu của thành viên phải chuyển sang hồ sơ đó.
+// Danh sách mục tiêu của phạm vi đang xem; cảnh báo phân bổ và ghi chú từng tài khoản gắn tính trên MỌI mục tiêu đang theo đuổi ở mọi phạm vi (goalAllocation, annotateGoalLinks).
 async function goalsOverview(){
+  const result=await goalsOverviewRows();
+  return {...result,rows:annotateGoalLinks(result.rows),allocation:goalAllocation(result.rows)};
+}
+// Hồ sơ tổng hợp (Cả nhà...): gồm mục tiêu chung của chính nhóm (chủ ghi được) và mục tiêu của từng thành viên, chỉ xem, kèm owner để biết của ai. Sửa mục tiêu của thành viên phải chuyển sang hồ sơ đó.
+async function goalsOverviewRows(){
   const own=await goalsOverviewOwn(),members=groupMembers();
   if(!members){
     const shared=await sharedGoalRows(new Set([profileKey()]));
@@ -1271,7 +1339,8 @@ async function goalsOverview(){
   return {rows,today:own.today,allocation:goalsLib.allocationReport(rows.map(row=>({goal:row.goal,rows:row.links})))};
 }
 // Một mục tiêu theo id (trang chi tiết): chỉ tính phạm vi chứa nó (hồ sơ/nhóm đang xem, một thành viên, hoặc một nhóm con), không tính lại mọi phạm vi như danh sách.
-async function goalRowById(goalId){
+async function goalRowById(goalId){const row=await goalRowFind(goalId);if(row)annotateGoalLinks([row]);return row}
+async function goalRowFind(goalId){
   const pick=result=>result.rows.find(row=>row.goal.id===goalId)||null;
   if(store.goal(profileKey(),goalId))return pick(await goalsOverviewOwn());
   for(const member of groupMembers()||[])if(store.goal(member.id,goalId)){const row=await inMember(member,async()=>pick(await goalsOverviewOwn()));return row&&{...row,owner:{id:member.id,label:contributorOf(member)}}}
@@ -2175,13 +2244,15 @@ async function handleApi(req, res, url) {
     return json(res,200,{data:{steps,indices:withUsage(indices)}});
   }
   // Mục tiêu tài chính: mỗi hồ sơ/nhóm có danh sách riêng. Ở hồ sơ tổng hợp chỉ chủ được ghi (giống ngân sách chung), thành viên chỉ xem.
-  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates|import|reservations)|\/(\d+)(\/entries|\/contribution|\/contribute|\/share)?(?:\/(\d+))?)?$/);
+  const goalRoute=url.pathname.match(/^\/api\/goals(?:\/(options|capacity|due|plan|share-candidates|import|reservations|missing-links)|\/(\d+)(\/entries|\/contribution|\/contribute|\/share)?(?:\/(\d+))?)?$/);
   if(goalRoute){
     // (?scope=<id> đã được chuyển sang phạm vi đích ở đầu handleApi.)
     const [,special,idText,partText,entryIdText]=goalRoute,entriesPart=partText==='/entries'?partText:'',contributionPart=partText==='/contribution',contributePart=partText==='/contribute',sharePart=partText==='/share',scopeId=profileKey(),today=todayLocal(),canEdit=goalsCanEdit(session);
     if(req.method==='GET'&&special==='share-candidates'){if(!canEdit)throw Object.assign(new Error('Hồ sơ này chỉ để xem.'),{status:403});return json(res,200,{data:await shareCandidates(session)})}
     // Phần đang giữ chỗ cho mục tiêu trên các tài khoản của hồ sơ đang ghi (cảnh báo ở form giao dịch). Chỉ đọc SQLite.
     if(req.method==='GET'&&special==='reservations')return json(res,200,{data:goalReservations(session,scopeId)});
+    // Ô "Cần xem lại" (trang Ngân sách) của chủ: mục tiêu có tài khoản gắn đã mất, trên mọi hồ sơ/nhóm. Người khác nhận danh sách rỗng.
+    if(req.method==='GET'&&special==='missing-links')return json(res,200,{data:{items:session.owner?await missingGoalLinks():[]}});
     if(req.method!=='GET'&&!canEdit)throw Object.assign(new Error(groupMembers()?OWNER_ONLY:'Hồ sơ này chỉ để xem.'),{status:403});
     if(entryIdText&&!entriesPart)throw notFound('Không tìm thấy.');
     if(contributionPart&&req.method!=='PUT')throw Object.assign(new Error('Không hỗ trợ.'),{status:405});
@@ -2238,11 +2309,19 @@ async function handleApi(req, res, url) {
     if(req.method==='GET'&&special==='due')return json(res,200,{data:await goalsDue(session,dueDays(url.searchParams.get('days')))});
     if(req.method==='GET'&&special==='plan')return json(res,200,{data:await goalsPlan()});
     if(req.method==='GET'&&special==='options'){
-      const exclude=Number(url.searchParams.get('exclude'))||null,overview=await goalsOverview(),accounts=await goalAccounts();
-      const allocated=goalsLib.allocatedByAccount(overview.rows.map(row=>({goal:row.goal,rows:row.links})),exclude);
-      const pick=type=>[...accounts.entries()].filter(([,item])=>item.type===type&&item.active&&!(type==='asset'&&(item.card||item.group==='provision'))).map(([key,item])=>({key,profileId:item.profileId,accountId:item.id,name:item.name,balance:item.balance,group:item.group,profileLabel:item.profileLabel,allocated:allocated.get(key)||0,market:Boolean(item.market),maturityDate:item.saving?.maturityDate||null}))
+      // allocated / allocatedTo: phần MỌI mục tiêu khác (mọi hồ sơ/nhóm, kể cả tạm dừng) đang dành trên tài khoản; mục tiêu người xem không thấy chỉ ghi "một mục tiêu khác".
+      const exclude=Number(url.searchParams.get('exclude'))||null,accounts=await goalAccounts(),allocations=otherAllocations(session,accounts,new Set(exclude?[exclude]:[]));
+      const share=key=>{const entry=allocations.get(key);return {allocated:entry?.amount||0,allocatedAll:Boolean(entry?.all),allocatedTo:entry?goalsLib.allocationText(entry.goals):''}};
+      const pick=type=>[...accounts.entries()].filter(([,item])=>item.type===type&&item.active&&!(type==='asset'&&(item.card||item.group==='provision'))).map(([key,item])=>({key,profileId:item.profileId,accountId:item.id,name:item.name,balance:item.balance,group:item.group,profileLabel:item.profileLabel,...share(key),market:Boolean(item.market),maturityDate:item.saving?.maturityDate||null}))
         .sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name,'vi'));
-      return json(res,200,{data:{assets:pick('asset'),liabilities:pick('liability').filter(item=>item.balance<0),meta:{kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,presets:goalsLib.PRESETS,colors:goalsLib.COLORS,icons:goalsLib.ICONS,inflation:goalGrowth()}}});
+      // Thay link hỏng (?lost=tên sổ cũ): tài khoản cùng tên ở các hồ sơ KHÁC mà người xem thấy được, kèm tình trạng phân bổ. Chỉ để biết (vd. sổ đã chuyển sang hồ sơ khác):
+      // mục tiêu chỉ gắn được tài khoản trong phạm vi của nó.
+      const lost=String(url.searchParams.get('lost')||'').trim().slice(0,120);let elsewhere=[];
+      if(lost){
+        const covered=scopeProfileIds(),others=visibleProfiles(session).map(profile=>profile.id).filter(id=>!covered.has(id)),extra=others.length?await foreignLinkAccounts(others):new Map(),spread=otherAllocations(session,extra,new Set(exclude?[exclude]:[]));
+        elsewhere=[...extra.entries()].filter(([,item])=>item.type==='asset'&&goalsLib.plainLabel(item.name)===goalsLib.plainLabel(lost)).map(([key,item])=>{const entry=spread.get(key);return {key,profileId:item.profileId,accountId:item.id,name:item.name,profileLabel:item.profileLabel||goalScopeLabel(item.profileId),balance:item.balance,active:item.active!==false,allocated:entry?.amount||0,allocatedAll:Boolean(entry?.all),allocatedTo:entry?goalsLib.allocationText(entry.goals):''}});
+      }
+      return json(res,200,{data:{assets:pick('asset'),liabilities:pick('liability').filter(item=>item.balance<0),elsewhere,meta:{kinds:goalsLib.KINDS,tiers:goalsLib.TIERS,presets:goalsLib.PRESETS,colors:goalsLib.COLORS,icons:goalsLib.ICONS,inflation:goalGrowth()}}});
     }
     if(req.method==='GET'&&!goalId){
       const overview=await goalsOverview();
@@ -2260,6 +2339,8 @@ async function handleApi(req, res, url) {
       if(goalsLib.KINDS[data.kind]?.retired)throw badRequest('Số tháng sống được nay là báo cáo, không tạo thành mục tiêu: xem Báo cáo › Tự do tài chính và đặt mốc dài hạn ở đó.');
       if(data.startDate>today)throw badRequest('Ngày bắt đầu không được ở tương lai.');
       const accounts=data.links.length?await goalAccounts():new Map();goalCheckLinks(data.kind,data.links,accounts);
+      if(goalsLib.holdsLinks(data)&&data.links.length)goalsLib.checkAllocations({links:data.links,accounts,allocations:otherAllocations(session,accounts,new Set())});
+      data.links=goalsLib.nameLinks(data.links,accounts);
       const initial=goalsLib.isSaving(data.kind)?Math.max(0,Math.round(Number(input.initialAmount)||0)):0;
       if(initial>1e13)throw badRequest('Số tiền đã có không hợp lệ.');
       let startValue;

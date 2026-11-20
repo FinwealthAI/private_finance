@@ -495,45 +495,92 @@ function resolveLinks(links,accounts,kind){
     const held=kind==='debt'?Math.max(-balance,0):Math.max(balance,0);
     const mode=kind==='debt'?'all':link.mode;
     const counted=missing?0:mode==='all'?held:Math.min(num(link.amount),held);
-    return {...link,mode,key:linkKey(link),name:account?account.name:'(không còn tìm thấy)',profileLabel:account?.profileLabel||'',group:account?.group||'',balance,held,counted,missing,inactive:Boolean(account&&account.active===false),short:mode==='amount'&&!missing&&held<num(link.amount),market:account?.market||null,book:account?.book??null,saving:account?.saving||null};
+    return {...link,mode,key:linkKey(link),name:account?account.name:'(không còn tìm thấy)',lostName:missing?String(link.name||''):'',profileLabel:account?.profileLabel||'',group:account?.group||'',balance,held,counted,missing,inactive:Boolean(account&&account.active===false),short:mode==='amount'&&!missing&&held<num(link.amount),market:account?.market||null,book:account?.book??null,saving:account?.saving||null};
   });
   return {rows,total:sum(rows.map(row=>row.counted))};
 }
-// Tài khoản bị chia vượt số dư giữa các mục tiêu đang theo đuổi. items: [{goal:{id,name,kind,status},rows}]
+// Mục tiêu đang theo đuổi (đang chạy hoặc TẠM DỪNG) vẫn giữ tiền trong tài khoản gắn: tạm dừng chỉ ngừng góp, phần đã dành chưa trả lại cho mục tiêu khác.
+const FOLLOWING=new Set(['active','paused']);
+const holdsLinks=goal=>isSaving(goal?.kind)&&FOLLOWING.has(goal?.status);
+// Một mục tiêu trong danh sách phân bổ. goal.hidden: người xem không thấy mục tiêu này (vd. mục tiêu của Quỹ đen khi Madam xem): không có id, tên hay hồ sơ, chỉ số tiền.
+const allocationGoal=(goal,row,amount)=>goal.hidden?{id:null,name:'một mục tiêu khác',scope:'',hidden:true,mode:row.mode,amount}:{id:goal.id,name:goal.name,scope:goal.scopeLabel||'',hidden:false,mode:row.mode,amount};
+// "cả số dư 70tr cho “Bổ sung quỹ khẩn cấp” (Cả nhà), 20tr cho một mục tiêu khác": mục tiêu người xem không thấy gộp lại, không tên, không hồ sơ.
+function allocationText(goals){
+  const list=goals||[],shown=list.filter(item=>!item.hidden),hidden=list.filter(item=>item.hidden);
+  const parts=shown.map(item=>`${item.mode==='all'?'cả số dư ':''}${shortMoney(item.amount)} cho “${item.name}”${item.scope?` (${item.scope})`:''}`);
+  if(hidden.length)parts.push(`${shortMoney(sum(hidden.map(item=>item.amount)))} cho ${hidden.length>1?`${hidden.length} mục tiêu khác`:'một mục tiêu khác'}`);
+  return parts.join(', ');
+}
+// Tài khoản bị chia vượt số dư giữa các mục tiêu đang theo đuổi. items: [{goal:{id,name,kind,status,scopeLabel?,hidden?},rows}]
+// Hai mục tiêu cùng gắn "cả số dư" (hoặc một cả số dư + một phần) là tính trùng kể cả khi số dư đang bằng 0.
 function allocationReport(items){
   const byKey=new Map();
   for(const {goal,rows} of items){
-    if(!isSaving(goal.kind)||goal.status!=='active')continue;
+    if(!holdsLinks(goal))continue;
     for(const row of rows){
       if(row.missing)continue;
       const entry=byKey.get(row.key)||{key:row.key,name:row.name,profileLabel:row.profileLabel,balance:row.held,allocated:0,goals:[]};
       const amount=row.mode==='all'?row.held:num(row.amount);
-      entry.allocated+=amount;entry.goals.push({id:goal.id,name:goal.name,mode:row.mode,amount});byKey.set(row.key,entry);
+      entry.allocated+=amount;entry.goals.push(allocationGoal(goal,row,amount));byKey.set(row.key,entry);
     }
   }
-  return [...byKey.values()].filter(entry=>entry.goals.length>1&&entry.allocated>entry.balance+0.5).map(entry=>({...entry,over:entry.allocated-entry.balance}));
+  return [...byKey.values()].filter(entry=>entry.goals.length>1&&(entry.allocated>entry.balance+0.5||entry.goals.some(item=>item.mode==='all'))).map(entry=>({...entry,over:Math.max(entry.allocated-entry.balance,0)}));
 }
 // Số đã chia cho mục tiêu của từng tài khoản (trừ mục tiêu đang sửa), để biết còn trống bao nhiêu khi gắn thêm.
 function allocatedByAccount(items,excludeId=null){
   const map=new Map();
   for(const {goal,rows} of items){
-    if(!isSaving(goal.kind)||goal.status!=='active'||goal.id===excludeId)continue;
+    if(!holdsLinks(goal)||goal.id===excludeId)continue;
     for(const row of rows)if(!row.missing)map.set(row.key,(map.get(row.key)||0)+(row.mode==='all'?row.held:num(row.amount)));
   }
   return map;
 }
-// Như allocatedByAccount nhưng kèm tên các mục tiêu đang giữ phần đó, để nút Góp tiền ghi "đã dành 20tr cho Mua xe".
+// Như allocatedByAccount nhưng kèm tên các mục tiêu đang giữ phần đó, để nút Góp tiền ghi "đã dành 20tr cho Mua xe". all: có mục tiêu gắn cả số dư.
 function allocationsByAccount(items,excludeId=null){
   const map=new Map();
   for(const {goal,rows} of items){
-    if(!isSaving(goal.kind)||goal.status!=='active'||goal.id===excludeId)continue;
+    if(!holdsLinks(goal)||goal.id===excludeId)continue;
     for(const row of rows){
       if(row.missing)continue;
-      const amount=row.mode==='all'?row.held:num(row.amount),entry=map.get(row.key)||{amount:0,goals:[]};
-      entry.amount+=amount;entry.goals.push({id:goal.id,name:goal.name,mode:row.mode,amount});map.set(row.key,entry);
+      const amount=row.mode==='all'?row.held:num(row.amount),entry=map.get(row.key)||{amount:0,all:false,goals:[]};
+      entry.amount+=amount;entry.all=entry.all||row.mode==='all';entry.goals.push(allocationGoal(goal,row,amount));map.set(row.key,entry);
     }
   }
   return map;
+}
+// Link nào của lần lưu này cần kiểm phân bổ: gắn mới, đổi sang cả số dư, hoặc tăng phần chia. Giảm/giữ nguyên thì không kiểm, để dữ liệu cũ đang trùng
+// (không tự sửa) không chặn việc đổi tên hay tạm dừng mục tiêu. reopened: mục tiêu từ hoàn thành/lưu trữ quay lại theo đuổi, mọi link coi như mới.
+function allocationChanges(before,after,reopened=false){
+  const old=new Map((reopened?[]:before||[]).map(link=>[linkKey(link),link]));
+  return (after||[]).filter(link=>{const prev=old.get(linkKey(link));return !prev||(link.mode==='all'&&prev.mode!=='all')||(link.mode==='amount'&&prev.mode==='amount'&&num(link.amount)>num(prev.amount)+0.5)});
+}
+// Chặn khi lưu (máy chủ, mọi đường ghi: form Sửa, form Góp tiền, cố vấn, MCP). links: allocationChanges(...). accounts: Map khóa → tài khoản (số dư hiện tại).
+// allocations: allocationsByAccount của MỌI mục tiêu khác ở mọi hồ sơ/nhóm (tên đã ẩn theo người xem).
+//   'all'    không được khi mục tiêu khác đang dành bất kỳ phần nào (kể cả cả số dư của một sổ đang 0đ): tiền sẽ bị tính hai lần.
+//   'amount' không vượt phần còn trống = số dư − phần mục tiêu khác đã dành.
+function checkAllocations({links,accounts,allocations}){
+  for(const link of links||[]){
+    const key=linkKey(link),account=accounts.get(key);if(!account)continue;
+    const other=allocations.get(key);if(link.mode==='amount'&&!other&&!(num(link.amount)>Math.max(num(account.balance),0)+0.5))continue;
+    const held=Math.max(num(account.balance),0),used=num(other?.amount),free=other?.all?0:Math.max(held-used,0),who=other?allocationText(other.goals):'';
+    if(link.mode==='all'&&other&&(used>0.5||other.all))throw bad(`“${account.name}” đã dành ${who} nên không gắn “Toàn bộ số dư” được (tiền sẽ bị tính hai lần). ${free>0.5?`Chọn “Chia một phần”, còn trống ${shortMoney(free)}.`:'Tài khoản này không còn phần trống.'}`);
+    if(link.mode==='amount'&&num(link.amount)>free+0.5)throw bad(`“${account.name}” chỉ còn trống ${shortMoney(free)} (số dư ${shortMoney(held)}${who?`, đã dành ${who}`:''}). Giảm phần chia xuống tối đa ${shortMoney(free)}.`);
+  }
+}
+// Tên tài khoản lưu kèm link (máy chủ điền từ Firefly lúc lưu): tài khoản bị xóa sau này vẫn biết là sổ nào. Không đọc được thì giữ tên đã lưu trước đó.
+function nameLinks(links,accounts,previous=[]){
+  const old=new Map((previous||[]).map(link=>[linkKey(link),link.name]));
+  return (links||[]).map(link=>{const name=accounts?.get(linkKey(link))?.name||old.get(linkKey(link))||link.name;return name?{...link,name:String(name).slice(0,120)}:link});
+}
+// Link tới tài khoản không còn (đã xóa, hoặc đã chuyển sang hồ sơ khác) của mọi mục tiêu đang theo đuổi ở mọi phạm vi.
+// accountsByProfile: Map hồ sơ → Set id tài khoản đang có. Hồ sơ không có trong Map (đọc Firefly lỗi) thì bỏ qua, không báo nhầm; hồ sơ đã bị xóa thì truyền Set rỗng.
+function missingLinks(goals,accountsByProfile){
+  const out=[];
+  for(const goal of goals||[]){
+    if(!FOLLOWING.has(goal.status)||goal.kind==='networth'||goal.kind==='runway')continue;
+    for(const link of goal.links||[]){const ids=accountsByProfile.get(link.profileId);if(ids&&!ids.has(String(link.accountId)))out.push({goal,link,key:linkKey(link)})}
+  }
+  return out;
 }
 
 // ----- Góp tiền: "Tiền nằm ở đâu?" -----
@@ -561,14 +608,14 @@ function contributeSources({goal,accounts,allocations=new Map(),editorProfileIds
     const other=allocations.get(key)||{amount:0,goals:[]},otherAmount=num(other.amount);
     const way=CONTRIBUTE_MOVE_GROUPS.includes(account.group)?'move':'link';
     const mineHere=link?(link.mode==='all'?held:Math.min(num(link.amount),held)):0;
-    const free=Math.max(held-otherAmount-(link?.mode==='amount'?num(link.amount):0),0);
-    const status=other.goals.length?`đã dành ${other.goals.map(item=>`${shortMoney(item.amount)} cho ${item.name}`).join(', ')}`:'chưa dành cho mục tiêu nào';
+    const free=other.all?0:Math.max(held-otherAmount-(link?.mode==='amount'?num(link.amount):0),0);
+    const status=other.goals.length?`đã dành ${allocationText(other.goals)}`:'chưa dành cho mục tiêu nào';
     rows.push({key,profileId:account.profileId,accountId:String(account.accountId??account.id),name:account.name,profileLabel:account.profileLabel||'',balance:num(account.balance),held,group:account.group,way,
-      linked:link?{mode:link.mode,amount:num(link.amount),counted:mineHere}:null,otherAllocated:otherAmount,otherGoals:other.goals,free,
+      linked:link?{mode:link.mode,amount:num(link.amount),counted:mineHere}:null,otherAllocated:otherAmount,otherAll:Boolean(other.all),otherGoals:other.goals,free,
       // Cả sổ chỉ khi không mục tiêu nào khác đang giữ phần nào của tài khoản (nếu không tổng phân bổ vượt số dư, cùng quy tắc allocationReport).
-      canAll:otherAmount<=0.5&&link?.mode!=='all',defaultMode:otherAmount>0.5||link?.mode==='amount'?'amount':'all',status,
+      canAll:otherAmount<=0.5&&!other.all&&link?.mode!=='all',defaultMode:otherAmount>0.5||other.all||link?.mode==='amount'?'amount':'all',status,
       // Mục tiêu khác đã giữ hết số dư (vd. đất đã gắn cả số dư với Mua nhà): không còn gì để góp từ tài khoản này.
-      exhausted:!link&&otherAmount>0.5&&held-otherAmount<=0.5,
+      exhausted:!link&&(other.all||otherAmount>0.5&&held-otherAmount<=0.5),
       receiver:Boolean(link)&&CONTRIBUTE_RECEIVER_GROUPS.includes(account.group),
       order:link?CONTRIBUTE_ORDER.linked:CONTRIBUTE_ORDER[way]});
   }
@@ -585,12 +632,12 @@ function planLink({links,source,mode,amount}){
   if(existing?.mode==='all')throw bad(`“${source.name}” đã gắn cả số dư với mục tiêu này. Muốn chia lại thì vào Sửa.`);
   let link;
   if(mode==='all'){
-    if(source.otherAllocated>0.5)throw bad(`“${source.name}” đang dành ${shortMoney(source.otherAllocated)} cho mục tiêu khác nên không gắn cả số dư được (tổng sẽ vượt số dư). Chọn “Một phần”, còn trống ${shortMoney(source.free)}.`);
+    if(source.otherAllocated>0.5||source.otherAll)throw bad(`“${source.name}” đang dành ${source.otherGoals?.length?allocationText(source.otherGoals):`${shortMoney(source.otherAllocated)} cho mục tiêu khác`} nên không gắn cả số dư được (tiền sẽ bị tính hai lần). ${source.free>0.5?`Chọn “Một phần”, còn trống ${shortMoney(source.free)}.`:'Tài khoản này không còn phần trống.'}`);
     link={profileId:source.profileId,accountId:source.accountId,mode:'all',amount:0};
   }else{
     const add=Math.round(Number(amount));
     if(!Number.isFinite(add)||add<=0||add>MAX_AMOUNT)throw bad('Nhập số tiền dành cho mục tiêu (lớn hơn 0).');
-    if(add>source.free+0.5)throw bad(`“${source.name}” chỉ còn trống ${shortMoney(source.free)} (số dư ${shortMoney(source.held)}${source.otherAllocated>0.5?`, đã dành ${shortMoney(source.otherAllocated)} cho mục tiêu khác`:''}${existing?`, đã dành ${shortMoney(existing.amount)} cho mục tiêu này`:''}).`);
+    if(add>source.free+0.5)throw bad(`“${source.name}” chỉ còn trống ${shortMoney(source.free)} (số dư ${shortMoney(source.held)}${source.otherAllocated>0.5||source.otherAll?`, đã dành ${source.otherGoals?.length?allocationText(source.otherGoals):`${shortMoney(source.otherAllocated)} cho mục tiêu khác`}`:''}${existing?`, đã dành ${shortMoney(existing.amount)} cho mục tiêu này`:''}).`);
     link={profileId:source.profileId,accountId:source.accountId,mode:'amount',amount:Math.round(num(existing?.amount)+add)};
   }
   if(existing)list[index]=link;else{if(list.length>=20)throw bad('Gắn tối đa 20 tài khoản cho một mục tiêu.');list.push(link)}
@@ -617,7 +664,7 @@ function contributionPreview({kind,linksBefore,linksAfter,accounts,balances=[],m
 function reservedByAccount(items){
   const map=new Map();
   for(const {goal,links} of items||[]){
-    if(!isSaving(goal.kind)||goal.status!=='active')continue;
+    if(!holdsLinks(goal))continue;
     for(const link of links||goal.links||[]){
       if(link.mode!=='amount'||!(num(link.amount)>0))continue;
       const key=linkKey(link),entry=map.get(key)||{key,profileId:link.profileId,accountId:String(link.accountId),amount:0,goals:[]};
@@ -670,6 +717,7 @@ function cleanLinks(raw,kind){
     if(!link.profileId||!/^\d{1,12}$/.test(link.accountId))throw bad('Tài khoản gắn với mục tiêu không hợp lệ.');
     if(kind==='debt')link.mode='all';
     if(link.mode==='amount'){link.amount=Math.round(Number(item.amount));if(!(link.amount>0)||link.amount>MAX_AMOUNT)throw bad('Số tiền chia từ tài khoản phải lớn hơn 0.')}
+    const name=typeof item?.name==='string'?item.name.replace(/\s+/g,' ').trim().slice(0,120):'';if(name&&name!=='(không còn tìm thấy)')link.name=name;
     if(seen.has(linkKey(link)))continue;
     seen.add(linkKey(link));links.push(link);
   }
@@ -1271,5 +1319,5 @@ function sortRows(rows){
   return [...rows].sort((a,b)=>(rank[a.goal.status]-rank[b.goal.status])||(a.goal.priority-b.goal.priority)||String(a.goal.targetDate||'9999').localeCompare(String(b.goal.targetDate||'9999'))||a.goal.name.localeCompare(b.goal.name,'vi'));
 }
 
-const api={allocationsByAccount,contributeSources,contributeReceivers,planLink,linksAfterMove,contributionPreview,reservedByAccount,spendWarning,CONTRIBUTE_RECEIVER_GROUPS,CONTRIBUTE_MOVE_GROUPS,GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,parseMoneyText,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
+const api={allocationsByAccount,allocationText,allocationChanges,checkAllocations,nameLinks,missingLinks,holdsLinks,contributeSources,contributeReceivers,planLink,linksAfterMove,contributionPreview,reservedByAccount,spendWarning,CONTRIBUTE_RECEIVER_GROUPS,CONTRIBUTE_MOVE_GROUPS,GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,parseMoneyText,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;

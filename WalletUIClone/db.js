@@ -246,6 +246,7 @@ function openDatabase(file){
     events:db.prepare('SELECT v.* FROM goal_events v JOIN goals g ON g.id=v.goal_id WHERE g.scope_id=? ORDER BY v.event_date,v.id'),
     addEvent:db.prepare('INSERT INTO goal_events(goal_id,event_date,kind,mode,amount,profile_id,account_id,account_name,from_profile_id,from_account_id,from_name,tx_id,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
     allActive:db.prepare("SELECT * FROM goals WHERE status='active' ORDER BY id"),
+    allFollowing:db.prepare("SELECT * FROM goals WHERE status IN ('active','paused') ORDER BY id"),
     delete:db.prepare('DELETE FROM goals WHERE id=? AND scope_id=?'),
     entries:db.prepare('SELECT e.* FROM goal_entries e JOIN goals g ON g.id=e.goal_id WHERE g.scope_id=? ORDER BY e.entry_date,e.id'),
     addEntry:db.prepare('INSERT INTO goal_entries(goal_id,entry_date,amount,note,contributor,created_at) VALUES(?,?,?,?,?,?)'),
@@ -390,6 +391,8 @@ function openDatabase(file){
     addGoalEvent(goalId,event){return Number(goalSql.addEvent.run(goalId,event.date,event.kind,event.mode||null,Math.round(Number(event.amount)||0),event.profileId||null,event.accountId?String(event.accountId):null,event.accountName||null,event.fromProfileId||null,event.fromAccountId?String(event.fromAccountId):null,event.fromName||null,event.txId?String(event.txId):null,event.note||null,event.createdBy||null,new Date().toISOString()).lastInsertRowid)},
     // Mọi mục tiêu đang theo đuổi ở mọi hồ sơ/nhóm (chỉ đọc link để biết phần đang giữ chỗ trên từng tài khoản).
     activeGoals(){return goalSql.allActive.all().map(goalRow)},
+    // Mọi mục tiêu đang theo đuổi (đang chạy hoặc tạm dừng: vẫn giữ tiền) ở mọi hồ sơ/nhóm: để kiểm một tài khoản có đang dành cho mục tiêu khác không.
+    followingGoals(){return goalSql.allFollowing.all().map(goalRow)},
     goalSnapshots(scopeId){return goalSql.snapshots.all(scopeId).map(row=>({goalId:row.goal_id,day:row.day,amount:Number(row.amount)}))},
     recordGoalSnapshots(rows){transaction(()=>{for(const row of rows)goalSql.upsertSnapshot.run(row.goalId,row.day,row.amount)})},
     // ----- Sổ hiếu hỉ -----

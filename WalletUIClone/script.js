@@ -419,22 +419,35 @@ document.addEventListener('DOMContentLoaded', () => {
   async function loadCategoryReview(){
     const host=$('#categoryReview');if(!host)return;
     try{if(!state.session)await loadProfiles();state.categoryReview=(await api('/category-review')).data}catch{state.categoryReview=null}
+    try{state.goalLinkReview=state.session?.owner?(await api('/goals/missing-links')).data.items:[]}catch{state.goalLinkReview=[]}
     renderCategoryReview();
   }
   function renderCategoryReview(){
-    const host=$('#categoryReview'),data=state.categoryReview;if(!host)return;
-    if(!data?.count){host.hidden=true;host.innerHTML='';return}
+    const host=$('#categoryReview'),data=state.categoryReview,lost=state.goalLinkReview||[];if(!host)return;
+    if(!data?.count&&!lost.length){host.hidden=true;host.innerHTML='';return}
+    const count=(data?.count||0)+lost.length;
     const own=new Set(state.profiles.filter(item=>!item.group&&!item.shared).map(item=>item.id)),canFix=item=>Boolean(state.session?.owner)||own.has(item.profileId);
     const path=item=>`${esc(item.category)}${item.subcategory?` › ${esc(item.subcategory)}`:''}`;
-    const rows=data.items.map((item,index)=>`<li class="cr-row"><div class="cr-main"><span class="cr-date">${formatDay(item.date)}</span><span class="cr-desc">${esc(item.description||'(không có diễn giải)')}${data.group&&item.profileName?` <small class="muted">· ${esc(item.profileName)}</small>`:''}</span><b class="cr-amount">${money(item.amount)}</b></div>`
+    const goalRows=lost.map((item,index)=>`<li class="cr-row"><div class="cr-main"><span class="cr-desc"><b>${esc(item.goalName)}</b> <small class="muted">· ${item.scopeGroup?'nhóm':'hồ sơ'} ${esc(item.scopeLabel)}</small></span></div>`
+      +`<div class="cr-detail"><span>Đang gắn ${item.accountName?`<b>“${esc(item.accountName)}”</b>`:`tài khoản #${esc(item.accountId)}`} (${esc(item.profileLabel)}) nhưng tài khoản này không còn trong Firefly: mục tiêu đang tính thiếu.</span></div>`
+      +`<div class="cr-actions"><button type="button" class="btn-save compact-btn" data-review-goal="${index}">Mở mục tiêu</button></div></li>`).join('');
+    const rows=(data?.items||[]).map((item,index)=>`<li class="cr-row"><div class="cr-main"><span class="cr-date">${formatDay(item.date)}</span><span class="cr-desc">${esc(item.description||'(không có diễn giải)')}${data.group&&item.profileName?` <small class="muted">· ${esc(item.profileName)}</small>`:''}</span><b class="cr-amount">${money(item.amount)}</b></div>`
       +`<div class="cr-detail"><span>Đang để <b>${item.category?path(item):'(chưa có hạng mục)'}</b>${item.suggested.notExpense?'':` → gợi ý <b>${path(item.suggested)}</b>`}</span><small class="muted">${esc(item.reason||'')}</small></div>`
       +(canFix(item)?`<div class="cr-actions">${item.suggested.notExpense?'':`<button type="button" class="btn-save compact-btn" data-review-apply="${index}">Sửa theo gợi ý</button>`}<button type="button" class="btn-cancel compact-btn" data-review-keep="${index}">Giữ nguyên</button></div>`:'')+'</li>').join('');
     host.hidden=false;
-    host.innerHTML=`<details class="cr-card"${data.count<=5?' open':''}><summary><i data-lucide="list-checks"></i> <b>Cần xem lại (${data.count})</b><span class="muted">khoản chi ${monthShort(data.month)} có hạng mục khác luật hạng mục</span></summary>`
-      +`<p class="settings-note">Chỉ là gợi ý theo luật dùng chung (vd. đám cưới → Lễ nghĩa, cả nhà đi ăn → Ăn tiệm, trả thẻ tín dụng không phải chi tiêu). App không tự sửa: bấm “Sửa theo gợi ý” để đổi hạng mục khoản đó, hoặc “Giữ nguyên” để lần sau không báo lại.</p><ul class="cr-list">${rows}</ul>${data.count>data.items.length?`<p class="settings-note">Đang hiện ${data.items.length}/${data.count} khoản.</p>`:''}</details>`;
+    host.innerHTML=`<details class="cr-card"${count<=5?' open':''}><summary><i data-lucide="list-checks"></i> <b>Cần xem lại (${count})</b><span class="muted">${[lost.length?`${lost.length} mục tiêu có tài khoản gắn đã mất`:'',data?.count?`khoản chi ${monthShort(data.month)} có hạng mục khác luật hạng mục`:''].filter(Boolean).join(' · ')}</span></summary>`
+      +(lost.length?`<h4 class="cr-subhead">Mục tiêu có tài khoản gắn đã mất (${lost.length})</h4><p class="settings-note">Tài khoản đã bị xóa hoặc chuyển sang hồ sơ khác. Mở mục tiêu để bỏ link hoặc thay bằng tài khoản khác.</p><ul class="cr-list">${goalRows}</ul>`:'')
+      +(!data?.count?'</details>':`${lost.length?'<h4 class="cr-subhead">Khoản chi trái luật hạng mục</h4>':''}<p class="settings-note">Chỉ là gợi ý theo luật dùng chung (vd. đám cưới → Lễ nghĩa, cả nhà đi ăn → Ăn tiệm, trả thẻ tín dụng không phải chi tiêu). App không tự sửa: bấm “Sửa theo gợi ý” để đổi hạng mục khoản đó, hoặc “Giữ nguyên” để lần sau không báo lại.</p><ul class="cr-list">${rows}</ul>${data.count>data.items.length?`<p class="settings-note">Đang hiện ${data.items.length}/${data.count} khoản.</p>`:''}</details>`);
     lucide.createIcons();
   }
   $('#categoryReview')?.addEventListener('click',async event=>{
+    const open=event.target.closest('[data-review-goal]');
+    if(open){
+      const item=(state.goalLinkReview||[])[Number(open.dataset.reviewGoal)];if(!item)return;
+      if(item.scopeId===state.currentProfileId){state.goalDetailId=String(item.goalId);state.goalFocusMissing=true;$('#nav-goals').click()}
+      else{history.replaceState(null,'',`#goals-${item.goalId}?missing=1`);switchProfile(item.scopeId)}
+      return;
+    }
     const button=event.target.closest('[data-review-apply],[data-review-keep]');if(!button)return;
     const apply=button.hasAttribute('data-review-apply'),item=state.categoryReview?.items[Number(button.dataset.reviewApply??button.dataset.reviewKeep)];if(!item)return;
     button.disabled=true;
@@ -793,8 +806,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const expenseGroupOf=transaction=>state.health?.categories?.map[transaction.category]||'living';
   const reportGroupLabel=key=>state.health?.categories?.groups.find(group=>group.key===key)?.label||key;
   function reportCategories(transactions,type,groupOf=null){const values=new Map();for(const transaction of transactions){if(transaction.type!==type)continue;const path=transactionCategoryPath(transaction),name=path.category,amount=Number(transaction.amount||0);if(!values.has(name))values.set(name,{amount:0,children:new Map(),groups:new Map()});const item=values.get(name);item.amount+=amount;if(groupOf){const group=groupOf(transaction);item.groups.set(group,(item.groups.get(group)||0)+amount)}if(path.subcategory)item.children.set(path.subcategory,(item.children.get(path.subcategory)||0)+amount)}return [...values].map(([name,item])=>({name,amount:item.amount,group:[...item.groups].sort((a,b)=>b[1]-a[1])[0]?.[0]||null,children:[...item.children].map(([child,amount])=>({name:child,amount})).sort((a,b)=>b.amount-a.amount)})).sort((a,b)=>b.amount-a.amount)}
-  function renderCategoryRanking(id,totalId,rows,type){const total=rows.reduce((sum,item)=>sum+item.amount,0),container=$('#'+id);$('#'+totalId).textContent=money(total);container.innerHTML=rows.map((item,index)=>{const percent=total?item.amount/total*100:0,children=item.children.map(child=>`<div class="report-subcategory-row"><span>${esc(child.name)}</span><span>${money(child.amount)}</span><span>${item.amount?(child.amount/item.amount*100).toLocaleString('vi-VN',{maximumFractionDigits:1}):0}%</span></div>`).join('');return `<div class="report-category-group"><div class="report-category-row ${type}"><div class="report-category-name"><span class="report-category-rank">${index+1}</span><span>${esc(item.name)}</span>${item.group&&item.group!=='living'?`<em class="report-group-badge">${esc(reportGroupLabel(item.group))}</em>`:''}</div><div class="report-category-bar"><span style="width:${percent}%"></span></div><span class="report-category-amount">${money(item.amount)}</span><span class="report-category-percent">${percent.toLocaleString('vi-VN',{maximumFractionDigits:1})}%</span></div>${children?`<div class="report-subcategory-list">${children}</div>`:''}</div>`}).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>'}
-  async function openReportHistory(category,subcategory=''){const period=$('#reportPeriod').value;$('#txnSearch').value='';$('#txnAccountFilter').value='';$('#txnPeriod').value=period;$('#txnTypeFilter').value='withdrawal';$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);state.loadedAt.transactions=Date.now();$('#nav-transactions').click();await loadHistory();syncTransactionHash()}
+  function renderCategoryRanking(id,totalId,rows,type){const total=rows.reduce((sum,item)=>sum+item.amount,0),container=$('#'+id);$('#'+totalId).textContent=money(total);container.innerHTML=rows.map((item,index)=>{const percent=total?item.amount/total*100:0,children=item.children.map(child=>`<div class="report-subcategory-row report-row-link" role="button" tabindex="0" data-ranking-category="${esc(item.name)}" data-ranking-sub="${esc(child.name)}" title="Xem ghi chép ${esc(item.name)} › ${esc(child.name)}"><span>${esc(child.name)}</span><span>${money(child.amount)}</span><span>${item.amount?(child.amount/item.amount*100).toLocaleString('vi-VN',{maximumFractionDigits:1}):0}%</span></div>`).join('');return `<div class="report-category-group"><div class="report-category-row ${type} report-row-link" role="button" tabindex="0" data-ranking-category="${esc(item.name)}" title="Xem ghi chép ${esc(item.name)}"><div class="report-category-name"><span class="report-category-rank">${index+1}</span><span>${esc(item.name)}</span>${item.group&&item.group!=='living'?`<em class="report-group-badge">${esc(reportGroupLabel(item.group))}</em>`:''}</div><div class="report-category-bar"><span style="width:${percent}%"></span></div><span class="report-category-amount">${money(item.amount)}</span><span class="report-category-percent">${percent.toLocaleString('vi-VN',{maximumFractionDigits:1})}%</span></div>${children?`<div class="report-subcategory-list">${children}</div>`:''}</div>`}).join('')||'<div class="api-empty">Chưa có dữ liệu trong khoảng thời gian này.</div>'}
+  async function openReportHistory(category,subcategory='',type='withdrawal'){const period=$('#reportPeriod').value;$('#txnSearch').value='';$('#txnAccountFilter').value='';$('#txnPeriod').value=period;$('#txnTypeFilter').value=type;$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);state.loadedAt.transactions=Date.now();$('#nav-transactions').click();await loadHistory();syncTransactionHash()}
   // Các báo cáo dùng bộ lọc thời gian (thu chi, chi tiêu, thu nhập) tính từ cùng một danh sách giao dịch.
   function renderPeriodReports(allTransactions){
     const transactions=allTransactions.filter(item=>!isDebtMovement(item)),income=transactions.filter(item=>item.type==='deposit'),expense=transactions.filter(item=>item.type==='withdrawal'),total=items=>items.reduce((sum,item)=>sum+Number(item.amount||0),0),incomeTotal=total(income),expenseTotal=total(expense);
@@ -1649,10 +1662,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   function goalAlertsHtml(data){
     const out=[];
-    for(const item of data.allocation||[])out.push(`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Tài khoản <b>${esc(item.name)}</b> đang chia ${money(item.allocated)} cho ${item.goals.length} mục tiêu (${item.goals.map(goal=>esc(goal.name)).join(', ')}) nhưng chỉ có ${money(item.balance)}. Giảm phần chia hoặc bỏ liên kết ở một mục tiêu.</span></div>`);
+    // Tính trùng / chia vượt số dư, trên MỌI mục tiêu đang theo đuổi (cả hồ sơ/nhóm khác): mục tiêu người xem không thấy chỉ ghi "một mục tiêu khác". Nút Sửa cho từng mục tiêu sửa được ở đây.
+    const byId=new Map((data.goals||[]).map(goal=>[goal.id,goal]));
+    for(const item of data.allocation||[]){
+      const fix=item.goals.filter(entry=>entry.id&&byId.has(entry.id)&&goalEditable(byId.get(entry.id))&&byId.get(entry.id).access!=='shared').map(entry=>`<button type="button" class="health-link-btn" data-goal-action="edit" data-id="${entry.id}"><i data-lucide="pencil"></i> Sửa “${esc(entry.name)}”</button>`).join('');
+      out.push(`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span>Tài khoản <b>${esc(item.name)}</b>${item.profileLabel?` (${esc(item.profileLabel)})`:''} đang được ${item.goals.length} mục tiêu cùng tính: ${esc(GOALS.allocationText(item.goals))}. ${item.over>0.5?`Tổng ${money(item.allocated)} nhưng chỉ có ${money(item.balance)}`:'Gắn “Toàn bộ số dư” cùng lúc với mục tiêu khác là tính tiền hai lần'}. Giảm phần chia hoặc bỏ liên kết ở một mục tiêu.${fix?` ${fix}`:''}</span></div>`);
+    }
     const achieved=data.goals.filter(goal=>goal.view.status==='achieved');
     for(const goal of achieved)out.push(`<div class="goal-alert ok"><i data-lucide="trophy"></i><span>Chúc mừng! <b>${esc(goal.name)}</b> đã đạt mục tiêu.${data.canEdit?` <button type="button" class="health-link-btn" data-goal-action="done" data-id="${goal.id}">Đánh dấu hoàn thành</button>`:''}</span></div>`);
-    for(const goal of data.goals.filter(item=>item.status==='active'&&item.links.some(link=>link.missing)))out.push(`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span><b>${esc(goal.name)}</b> có tài khoản gắn kèm không còn tồn tại; số liệu có thể thiếu. Sửa mục tiêu để gắn lại.</span></div>`);
+    for(const goal of data.goals.filter(item=>['active','paused'].includes(item.status)&&item.links.some(link=>link.missing)))out.push(`<div class="goal-alert warn"><i data-lucide="triangle-alert"></i><span><b>${esc(goal.name)}</b> có tài khoản gắn kèm không còn tồn tại (${goal.links.filter(link=>link.missing).map(link=>link.lostName?`“${esc(link.lostName)}”`:'không rõ tên').join(', ')}); số liệu có thể thiếu. <button type="button" class="health-link-btn" data-goal-action="goto-missing" data-id="${goal.id}"><i data-lucide="arrow-right"></i> Xem và sửa</button></span></div>`);
     for(const goal of data.goals.filter(item=>item.status==='active'))for(const note of (goal.advice?.notes||[]).filter(item=>item.level==='warn'))out.push(`<div class="goal-alert warn"><i data-lucide="calendar-clock"></i><span>Sổ tiết kiệm <b>${esc(note.account)}</b> gắn với mục tiêu <b>${esc(goal.name)}</b> ${note.code==='matured'?`đã đáo hạn ${formatDay(note.maturityDate)}, chưa tất toán.`:`đáo hạn ${formatDay(note.maturityDate)}, sau hạn mục tiêu ${-note.gapDays} ngày.`}</span></div>`);
     return out.join('');
   }
@@ -1775,7 +1793,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const debt=goal.kind==='debt',canFix=goalEditable(goal)&&goal.access!=='shared'&&['active','paused'].includes(goal.status);
     // Giữ chỗ một phần trên ví mà số dư đã xuống dưới phần giữ: nói rõ thiếu bao nhiêu, cho Bù lại (mở Góp tiền điền sẵn) hoặc giảm phần giữ chỗ.
     const shortNote=link=>link.short&&!link.missing?`<div class="goal-short"><span>Thiếu ${money(link.amount-link.held)}: ${esc(link.name)} chỉ còn ${money(link.held)}</span>${canFix?`<button type="button" class="health-link-btn" data-goal-action="refill" data-id="${goal.id}" data-key="${esc(link.key)}" data-amount="${Math.round(link.amount-link.held)}"><i data-lucide="plus"></i> Bù lại</button><button type="button" class="health-link-btn" data-goal-action="shrink" data-id="${goal.id}" data-key="${esc(link.key)}"><i data-lucide="minus"></i> ${link.held>0?`Giảm giữ chỗ xuống ${money(Math.floor(link.held))}`:'Bỏ gắn'}</button>`:''}</div>`:'';
-    const rows=goal.links.map(link=>`<tr><td>${esc(link.name)}${link.saving?` <small class="goal-muted">· đáo hạn ${formatDay(link.saving.maturityDate)}</small>`:''}${link.profileLabel?` <small class="goal-muted">· ${esc(link.profileLabel)}</small>`:''}${link.missing?' <span class="ins-chip danger">Không còn</span>':''}${link.short?' <span class="ins-chip warn">Thiếu số dư</span>':''}${shortNote(link)}</td><td class="num-col">${money(link.held)}${link.market?`<small class="goal-sub">giá thị trường · vốn ${money(link.market.cost)}${link.market.unrealized!==null?` · ${link.market.unrealized>=0?'lãi':'lỗ'} ${money(Math.abs(link.market.unrealized))}`:''}</small>`:''}</td>${debt?'':`<td>${link.mode==='all'?'Toàn bộ số dư':`Một phần: ${money(link.amount)}`}</td>`}<td class="num-col"><b>${money(link.counted)}</b></td></tr>`).join('');
+    // Tài khoản gắn đã bị xóa / chuyển hồ sơ: bỏ khỏi mục tiêu, hoặc thay bằng tài khoản khác (mở form Sửa, gợi ý tài khoản cùng tên).
+    const missingNote=link=>link.missing?`<div class="goal-short goal-missing"><span>${link.lostName?`“${esc(link.lostName)}”`:'Tài khoản này'} đã bị xóa hoặc chuyển sang hồ sơ khác nên đang tính 0đ.</span>${canFix?`<button type="button" class="health-link-btn" data-goal-action="relink" data-id="${goal.id}" data-key="${esc(link.key)}" data-name="${esc(link.lostName||'')}"><i data-lucide="replace"></i> Thay bằng…</button><button type="button" class="health-link-btn" data-goal-action="drop-link" data-id="${goal.id}" data-key="${esc(link.key)}"><i data-lucide="unlink"></i> Bỏ khỏi mục tiêu</button>`:''}</div>`:'';
+    // Mục tiêu khác (mọi hồ sơ/nhóm) cũng dành tiền trên tài khoản này: tính trùng thì cảnh báo, kèm nút Sửa.
+    const othersNote=link=>link.others?.length&&!link.missing?`<div class="goal-short${link.over?'':' goal-shared-note'}"><span>${link.over?'Tính trùng: tài khoản này cũng':'Tài khoản này cũng'} đang dành ${esc(link.othersText)}${link.over?`. Tổng các mục tiêu vượt số dư ${money(link.held)}.`:'.'}</span>${link.over&&canFix?`<button type="button" class="health-link-btn" data-goal-action="edit" data-id="${goal.id}"><i data-lucide="pencil"></i> Sửa phần chia</button>`:''}</div>`:'';
+    const rows=goal.links.map(link=>`<tr><td>${esc(link.missing&&link.lostName?link.lostName:link.name)}${link.saving?` <small class="goal-muted">· đáo hạn ${formatDay(link.saving.maturityDate)}</small>`:''}${link.profileLabel?` <small class="goal-muted">· ${esc(link.profileLabel)}</small>`:''}${link.missing?' <span class="ins-chip danger">Không còn</span>':''}${link.short?' <span class="ins-chip warn">Thiếu số dư</span>':''}${link.over?' <span class="ins-chip warn">Tính trùng</span>':''}${shortNote(link)}${missingNote(link)}${othersNote(link)}</td><td class="num-col">${money(link.held)}${link.market?`<small class="goal-sub">giá thị trường · vốn ${money(link.market.cost)}${link.market.unrealized!==null?` · ${link.market.unrealized>=0?'lãi':'lỗ'} ${money(Math.abs(link.market.unrealized))}`:''}</small>`:''}</td>${debt?'':`<td>${link.mode==='all'?'Toàn bộ số dư':`Một phần: ${money(link.amount)}`}</td>`}<td class="num-col"><b>${money(link.counted)}</b></td></tr>`).join('');
     return `<section class="health-section"><div class="health-section-head"><h2>${debt?'Khoản nợ đang theo dõi':'Tài khoản gắn với mục tiêu'}</h2><p>${debt?'Dư nợ đọc trực tiếp từ Firefly.':'Số dư đọc trực tiếp từ Firefly, cập nhật khi bạn mở trang. Vàng và ngoại tệ tính theo giá thị trường.'}</p></div><div class="health-table-wrap"><table class="invest-table goal-table"><thead><tr><th>Tài khoản</th><th class="num-col">${debt?'Dư nợ':'Số dư'}</th>${debt?'':'<th>Cách tính</th>'}<th class="num-col">${debt?'Dư nợ tính':'Tính cho mục tiêu'}</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
   // Lịch sử góp: gắn tài khoản, chuyển khoản (kèm giao dịch), tách quỹ (goal.events) và ghi tay (goal.entries) trong cùng một danh sách, mới nhất trước.
@@ -1872,6 +1894,8 @@ document.addEventListener('DOMContentLoaded', () => {
       +goalContributionHtml(goal,canEdit&&!shared)+whatIf+goalContributionsHtml(goal)+goalSavingsHtml(goal)+goalLinksTable(goal)+goalEntriesTable(goal,canEdit)
       +(goal.note?`<section class="health-section"><div class="health-section-head"><h2>Ghi chú</h2></div><p class="goal-note">${esc(goal.note)}</p></section>`:'');
     lucide.createIcons();drawGoalChart(goal);BD.afterRender(goal);
+    // Mở từ cảnh báo "tài khoản gắn không còn" (danh sách hoặc ô Cần xem lại): cuộn tới dòng đó.
+    if(state.goalFocusMissing){state.goalFocusMissing=false;const row=box.querySelector('.goal-missing');if(row)setTimeout(()=>{row.scrollIntoView({block:'center'});row.classList.add('goal-flash')},60)}
   }
   function drawGoalChart(goal){
     const canvas=$('#goalChart');if(state.goalChart){state.goalChart.destroy();state.goalChart=null}
@@ -1985,9 +2009,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const chosen=new Map(modal.links.map(link=>[`${link.profileId}:${link.accountId}`,link]));
     const known=new Set(options.map(option=>option.key)),missing=modal.links.filter(link=>!known.has(`${link.profileId}:${link.accountId}`));
     const rowHtml=(option,link,gone,locked=false)=>{
-      const on=Boolean(link),mode=link?.mode||'all',held=debt?Math.max(-option.balance,0):Math.max(option.balance,0),lock=locked?' disabled':'';
+      // Mục tiêu khác (ở bất kỳ hồ sơ/nhóm nào) đang dành tiền trên tài khoản: không chọn được "Toàn bộ số dư" (máy chủ cũng chặn), trừ link cả sổ đã có từ trước (dữ liệu cũ, sửa ở đây).
+      const taken=!debt&&(option.allocated>0.5||option.allocatedAll),blockAll=taken&&link?.mode!=='all',free=option.allocatedAll?0:Math.max(Math.max(option.balance,0)-(option.allocated||0),0);
+      const on=Boolean(link),mode=link?.mode||(blockAll?'amount':'all'),held=debt?Math.max(-option.balance,0):Math.max(option.balance,0),lock=locked?' disabled':'';
       return `<div class="goal-link-row ${on?'on':''}${locked?' locked':''}" data-profile="${esc(option.profileId)}" data-account="${esc(option.accountId)}" data-held="${held}"><label class="goal-link-main"><input type="checkbox" ${on?'checked':''}${lock}><span class="goal-link-name">${esc(option.name)}${option.maturityDate?` <small class="goal-muted">· đáo hạn ${formatDay(option.maturityDate)}</small>`:''}${option.market?' <small class="goal-muted">· giá thị trường</small>':''}${option.profileLabel?` <small class="goal-muted">· ${esc(option.profileLabel)}</small>`:''}${gone?' <span class="ins-chip danger">Không còn</span>':''}</span><span class="goal-link-balance">${debt?`nợ ${money(held)}`:money(option.balance)}</span></label>`
-        +(debt?'':`<div class="goal-link-mode" ${on?'':'hidden'}><select class="form-select" aria-label="Cách tính"${lock}><option value="all" ${mode==='all'?'selected':''}>Toàn bộ số dư</option><option value="amount" ${mode==='amount'?'selected':''}>Chia một phần</option></select><input type="number" class="form-input" min="0" step="1" inputmode="numeric" placeholder="Số tiền chia" value="${mode==='amount'&&link?.amount?link.amount:''}" ${mode==='amount'?'':'hidden'}${lock} aria-label="Số tiền chia từ tài khoản này">${option.allocated>0?`<small class="goal-muted">${money(option.allocated)} đã chia cho mục tiêu khác</small>`:''}</div>`)+`</div>`;
+        +(debt?'':`<div class="goal-link-mode" ${on?'':'hidden'}><select class="form-select" aria-label="Cách tính"${lock}><option value="all" ${mode==='all'?'selected':''}${blockAll?' disabled':''}>Toàn bộ số dư${blockAll?' (đã dành cho mục tiêu khác)':''}</option><option value="amount" ${mode==='amount'?'selected':''}>Chia một phần</option></select><input type="number" class="form-input" min="0" step="1" inputmode="numeric" placeholder="Số tiền chia" value="${mode==='amount'&&link?.amount?link.amount:''}" ${mode==='amount'?'':'hidden'}${lock} aria-label="Số tiền chia từ tài khoản này">${taken?`<small class="goal-muted${link?.mode==='all'?' neg':''}">Đã dành ${esc(option.allocatedTo||`${money(option.allocated)} cho mục tiêu khác`)} · còn trống ${money(free)}${link?.mode==='all'?' · đang tính trùng, nên đổi sang “Chia một phần”':''}</small>`:''}</div>`)+`</div>`;
     };
     // Tài khoản đang gắn nhưng không còn trong danh sách chọn mới (đã đóng, hoặc khoản nợ đã trả hết): vẫn hiện để bỏ chọn được; chỉ tài khoản thật sự mất mới gắn nhãn "Không còn".
     // Tài khoản của người khác đã gắn (mục tiêu được chia sẻ: hồ sơ bạn không chọn được tài khoản): hiện để biết, khóa, máy chủ cũng giữ nguyên dù gửi gì lên.
@@ -1996,7 +2022,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const others=missing.filter(othersLink).map(link=>rowHtml(asOption(link),link,false,true));
     const gone=missing.filter(link=>!othersLink(link)).map(link=>rowHtml(asOption(link),link,Boolean(link.missing)));
     if(debt){
-      box.innerHTML=[...options.map(option=>rowHtml(option,chosen.get(option.key),false)),...others,...gone].join('')||'<div class="api-empty">Chưa có khoản nợ nào trong Firefly.</div>';
+      box.innerHTML=goalRelinkHtml()+([...options.map(option=>rowHtml(option,chosen.get(option.key),false)),...others,...gone].join('')||'<div class="api-empty">Chưa có khoản nợ nào trong Firefly.</div>');
       filter.hidden=true;filter.innerHTML='';
     }else{
       const labelOf=new Map(GOAL_LINK_GROUPS),order=[...GOAL_LINK_GROUPS.map(([key])=>key),...new Set(options.map(option=>option.group).filter(key=>!labelOf.has(key)))];
@@ -2004,13 +2030,39 @@ document.addEventListener('DOMContentLoaded', () => {
       const body=groups.map(group=>`<div class="goal-link-group" data-goal-link-group="${group.key}"><div class="goal-link-group-head"><b>${esc(group.label)}</b><em>${group.items.length}</em>${GOAL_LINK_NOTES[group.key]?`<small>${GOAL_LINK_NOTES[group.key]}</small>`:''}</div>${group.items.map(option=>rowHtml(option,chosen.get(option.key),false)).join('')}</div>`);
       if(others.length)body.push(`<div class="goal-link-group" data-goal-link-group="others"><div class="goal-link-group-head"><b>Tài khoản người khác đã gắn</b><em>${others.length}</em><small>không đổi được ở đây</small></div>${others.join('')}</div>`);
       if(gone.length)body.push(`<div class="goal-link-group" data-goal-link-group="gone"><div class="goal-link-group-head"><b>Đang gắn (đã đóng hoặc không còn)</b><em>${gone.length}</em></div>${gone.join('')}</div>`);
-      box.innerHTML=body.join('')||'<div class="api-empty">Chưa có tài khoản nào đang hoạt động.</div>';
+      box.innerHTML=goalRelinkHtml()+(body.join('')||'<div class="api-empty">Chưa có tài khoản nào đang hoạt động.</div>');
       const active=groups.some(group=>group.key===modal.linkFilter)?modal.linkFilter:'all';modal.linkFilter=active;
       filter.hidden=groups.length<2;
       filter.innerHTML=groups.length<2?'':[['all','Tất cả',options.length],...groups.map(group=>[group.key,group.label,group.items.length])].map(([key,label,count])=>`<button type="button" class="chart-btn ${key===active?'active':''}" data-goal-link-filter="${key}">${esc(label)} <small>${count}</small></button>`).join('');
       goalApplyLinkFilter();
     }
     goalLinksDebt();
+  }
+  // Thay link tới tài khoản không còn (nút "Thay bằng…" ở trang chi tiết): gợi ý tài khoản CÙNG TÊN trong phạm vi mục tiêu (chọn được) và ở hồ sơ khác
+  // (chỉ để biết, vd. sổ đã chuyển hồ sơ), kèm tình trạng phân bổ trên mọi mục tiêu.
+  function goalRelinkHtml(){
+    const modal=state.goalModal,relink=modal?.relink;if(!relink)return '';
+    const same=name=>relink.name&&GOALS.plainLabel(name)===GOALS.plainLabel(relink.name),debt=modal.kind==='debt';
+    const status=option=>{const free=option.allocatedAll?0:Math.max(Math.max(option.balance,0)-(option.allocated||0),0);return option.allocated>0.5||option.allocatedAll?`đã dành ${esc(option.allocatedTo)} · ${free>0.5?`chỉ gắn được “Chia một phần” (còn trống ${money(free)})`:'không còn phần trống, không gắn được'}`:'chưa dành cho mục tiêu nào'};
+    const here=((debt?state.goalOptions.liabilities:state.goalOptions.assets)||[]).filter(option=>same(option.name)&&option.key!==relink.key);
+    const away=debt?[]:state.goalOptions.elsewhere||[],scope=state.profiles.find(item=>item.id===state.currentProfileId)?.name||'phạm vi này';
+    const free=option=>option.allocatedAll?0:Math.max(Math.max(option.balance,0)-(option.allocated||0),0);
+    const rows=[...here.map(option=>`<li><span><b>${esc(option.name)}</b>${option.profileLabel?` · ${esc(option.profileLabel)}`:''} · ${money(option.balance)}<small>${status(option)}</small></span>${free(option)>0.5||!(option.allocated>0.5||option.allocatedAll)?`<button type="button" class="health-link-btn" data-goal-relink-pick="${esc(option.key)}"><i data-lucide="check"></i> Chọn thay</button>`:''}</li>`),
+      ...away.map(option=>`<li><span><b>${esc(option.name)}</b> · nay ở hồ sơ <b>${esc(option.profileLabel)}</b> · ${money(option.balance)}${option.active?'':' · đã đóng'}<small>${status(option)}. Mục tiêu này thuộc ${esc(scope)} nên chỉ gắn được tài khoản trong ${esc(scope)}.</small></span></li>`)];
+    return `<div class="goal-relink"><b><i data-lucide="replace"></i> Thay cho ${relink.name?`“${esc(relink.name)}”`:'tài khoản không còn'}</b>`
+      +(rows.length?`<ul>${rows.join('')}</ul>`:`<p>${relink.name?`Không thấy tài khoản nào cùng tên “${esc(relink.name)}”. `:'Không còn biết tên tài khoản cũ. '}Chọn tài khoản thay ở danh sách dưới, rồi bỏ chọn dòng “Không còn”.</p>`)
+      +`<small>Bấm Lưu để áp dụng. Tài khoản đã được mục tiêu khác dành tiền chỉ chọn được “Chia một phần”, trong phần còn trống.</small></div>`;
+  }
+  function goalRelinkPick(key){
+    const modal=state.goalModal;if(!modal?.relink)return;
+    const rowOf=value=>$$('#goalLinks .goal-link-row').find(row=>`${row.dataset.profile}:${row.dataset.account}`===value);
+    const target=rowOf(key),old=rowOf(modal.relink.key);if(!target)return;
+    const set=(row,checked)=>{const box=$('input[type=checkbox]',row);box.checked=checked;row.classList.toggle('on',checked);$('.goal-link-mode',row)?.toggleAttribute('hidden',!checked)};
+    set(target,true);if(old)set(old,false);
+    const select=$('select',target);if(select&&select.value==='amount'){const input=$('input[type=number]',target);input.hidden=false;input.focus()}
+    modal.linkFilter='all';goalApplyLinkFilter();target.scrollIntoView({block:'center'});
+    goalLinksDebt();goalLinkSelectedText();goalFormHints();goalWaySync();
+    toast('Đã chọn tài khoản thay. Kiểm tra cách tính rồi bấm Lưu.');
   }
   function goalApplyLinkFilter(){
     const modal=state.goalModal;if(!modal)return;
@@ -2029,13 +2081,14 @@ document.addEventListener('DOMContentLoaded', () => {
     for(const row of $$('#goalLinks .goal-link-row'))if($('input[type=checkbox]',row).checked){any=true;total+=Number(row.dataset.held)||0}
     modal.debtNow=any?total:null;
   }
-  async function openGoalModal(goalId=null,focus=''){
+  async function openGoalModal(goalId=null,focus='',relink=null){
     try{
-      const [options,detail]=await Promise.all([api(`/goals/options${goalId?`?exclude=${goalId}`:''}`),goalId?api(`/goals/${goalId}`):null]);
+      const query=[goalId?`exclude=${goalId}`:'',relink?.name?`lost=${encodeURIComponent(relink.name)}`:''].filter(Boolean).join('&');
+      const [options,detail]=await Promise.all([api(`/goals/options${query?`?${query}`:''}`),goalId?api(`/goals/${goalId}`):null]);
       state.goalOptions=options.data;
       const goal=detail?.data||null,today=state.goals?.today||isoDate();
       const manual=goal?(goal.entries||[]).reduce((total,entry)=>total+entry.amount,0):0;
-      state.goalModal={id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name,profileLabel:link.profileLabel||'',held:link.held,missing:Boolean(link.missing),group:link.group}))||[],shared:goal?.access==='shared',manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
+      state.goalModal={relink:focus==='relink'?relink:null,id:goalId,kind:goal?.kind||'save',icon:goal?.icon||'target',color:goal?.color||'blue',links:goal?.links?.map(link=>({profileId:link.profileId,accountId:link.accountId,mode:link.mode,amount:link.amount,name:link.name,profileLabel:link.profileLabel||'',held:link.held,missing:Boolean(link.missing),group:link.group}))||[],shared:goal?.access==='shared',manualTotal:manual,debtNow:null,startDate:goal?.startDate||today,priceDate:goal?.priceDate||null,target:goal?.target,inflation:Boolean(goal?.inflation)};
       $('#goalModalTitle').textContent=goal?(goal.access==='shared'?'Sửa mục tiêu được chia sẻ':'Sửa mục tiêu'):goalsGroupView()?'Thêm mục tiêu chung của nhóm':'Thêm mục tiêu';
       $('#goalKind').innerHTML=Object.entries(goalKinds()).filter(([,item])=>goal||!item.retired).map(([key,item])=>`<option value="${key}">${esc(item.label)}</option>`).join('');
       $('#goalKind').value=state.goalModal.kind;$('#goalKind').disabled=Boolean(goal);
@@ -2056,7 +2109,7 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#goalFormAutoDay').innerHTML=Array.from({length:31},(_,index)=>`<button type="button" role="radio" data-goal-day="${index+1}"${index>=28?' title="Tháng không có ngày này thì chuyển vào ngày cuối tháng"':''}>${index+1}</button>`).join('');goalWayDaySync();
       goalSyncPickers();goalSyncKind();BD.formSync(goal);goalFormHints();
       $('#goalModal').classList.add('open');lucide.createIcons();
-      if(focus==='way'&&!$('#goalWayBox').hidden)$('#goalWayBox').scrollIntoView({block:'center'});else $('#goalName').focus();
+      if(focus==='way'&&!$('#goalWayBox').hidden)$('#goalWayBox').scrollIntoView({block:'center'});else if(focus==='relink')$('#goalLinksBox').scrollIntoView({block:'start'});else $('#goalName').focus();
       if(!state.goalCapacity)loadGoalCapacity().then(goalFormHints);
     }catch(error){toast(error.message,true)}
   }
@@ -2315,6 +2368,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!confirm(amount>0?`Giảm phần giữ chỗ trên “${link.name}” từ ${money(link.amount)} xuống ${money(amount)}?`:`“${link.name}” đã hết tiền: bỏ gắn tài khoản này khỏi mục tiêu?`))return;
     const links=goal.links.filter(item=>amount>0||item.key!==key).map(item=>({profileId:item.profileId,accountId:item.accountId,mode:item.mode,amount:item.key===key?amount:item.amount}));
     try{await api(`/goals/${goalId}`,{method:'PUT',body:JSON.stringify({links})});toast('Đã cập nhật phần giữ chỗ.');goalReserveCache.at=0;await loadGoals();loadHomeGoals()}catch(error){toast(error.message,true)}
+  }
+  // Bỏ link tới tài khoản không còn: lưu lại danh sách link không có nó, tiến độ tính lại ngay.
+  async function goalDropLink(goalId,key){
+    const goal=state.goalDetail&&String(state.goalDetail.id)===String(goalId)?state.goalDetail:null;if(!goal)return;
+    const link=goal.links.find(item=>item.key===key);if(!link)return;
+    if(!confirm(`Bỏ ${link.lostName?`“${link.lostName}”`:'tài khoản không còn này'} khỏi mục tiêu “${goal.name}”?`))return;
+    const links=goal.links.filter(item=>item.key!==key).map(item=>({profileId:item.profileId,accountId:item.accountId,mode:item.mode,amount:item.amount}));
+    try{await api(`/goals/${goalId}`,{method:'PUT',body:JSON.stringify({links})});toast('Đã bỏ tài khoản khỏi mục tiêu.');goalReserveCache.at=0;await loadGoals();loadHomeGoals()}catch(error){toast(error.message,true)}
   }
   async function goalSetStatus(id,status,message){
     try{await api(`/goals/${id}`,{method:'PUT',body:JSON.stringify({status})});toast(message);await loadGoals();loadHomeGoals()}catch(error){toast(error.message,true)}
@@ -2972,6 +3033,9 @@ document.addEventListener('DOMContentLoaded', () => {
     else if(action==='entry')openGoalEntry(id,Number(button.dataset.sign)||1);
     else if(action==='refill')openGoalEntry(id,1,{target:button.dataset.key,amount:Number(button.dataset.amount)||0});
     else if(action==='shrink')goalShrinkReservation(id,button.dataset.key);
+    else if(action==='goto-missing'){state.goalFocusMissing=true;openGoalDetail(id)}
+    else if(action==='drop-link')goalDropLink(id,button.dataset.key);
+    else if(action==='relink')openGoalModal(id,'relink',{key:button.dataset.key,name:button.dataset.name||''});
     else if(action==='open-txn')openTransactionInHistory(button.dataset.txn,button.dataset.account||'');
     else if(action==='contribution')openGoalModal(id,'way');
     else if(action==='pause')goalSetStatus(id,'paused','Đã tạm dừng mục tiêu.');
@@ -3051,6 +3115,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(event.target.tagName==='SELECT'){const input=$('input[type=number]',row);input.hidden=event.target.value!=='amount';if(!input.hidden)input.focus()}
     goalLinksDebt();goalLinkSelectedText();goalFormHints();goalWaySync();
   });
+  $('#goalLinks').addEventListener('click',event=>{const pick=event.target.closest('[data-goal-relink-pick]');if(pick){event.preventDefault();goalRelinkPick(pick.dataset.goalRelinkPick)}});
   $('#goalLinkFilter').addEventListener('click',event=>{const button=event.target.closest('[data-goal-link-filter]');if(!button||!state.goalModal)return;state.goalModal.linkFilter=button.dataset.goalLinkFilter;goalApplyLinkFilter()});
   $('#goalLinks').addEventListener('input',event=>{if(event.target.type==='number')goalFormHints()});
   const closeGoalEntry=()=>{$('#goalEntryModal').classList.remove('open');state.goalEntry=null;$('#saveGoalEntry').disabled=true};
@@ -4666,6 +4731,12 @@ document.addEventListener('DOMContentLoaded', () => {
   $$('.debt-subtab').forEach(t=>t.addEventListener('click',()=>{const p=t.closest('.wallet-panel');$$('.debt-subtab',p).forEach(x=>x.classList.remove('active'));$$('.debt-subtab-content',p).forEach(x=>x.classList.remove('active'));t.classList.add('active');$(`#debt-${t.dataset.debttarget}`,p)?.classList.add('active')}));
   $('#nav-reports').addEventListener('click',()=>openReportView(state.reportView));
   $$('[data-expense-breakdown]').forEach(button=>button.addEventListener('click',()=>{state.expenseBreakdown=button.dataset.expenseBreakdown;if(state.reportView==='expense')renderReportView()}));
+  // Bảng xếp hạng hạng mục (chi và thu): bấm dòng cha / dòng con để mở Ghi chép thu chi của hạng mục đó trong cùng kỳ báo cáo.
+  [['reportExpenseCategories','withdrawal'],['reportIncomeCategories','deposit']].forEach(([id,type])=>{
+    const open=event=>{const row=event.target.closest('[data-ranking-category]');if(row)openReportHistory(row.dataset.rankingCategory,row.dataset.rankingSub||'',type)};
+    $('#'+id).addEventListener('click',open);
+    $('#'+id).addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event)}});
+  });
   $$('[data-expense-scope]').forEach(button=>button.addEventListener('click',()=>{if(state.expenseScope===button.dataset.expenseScope)return;state.expenseScope=button.dataset.expenseScope;state.expenseMoreKey=null;if(state.reportView==='expense')renderReportView()}));
   // Bảng bung của phần gộp: bấm một hạng mục mở ghi chép hạng mục đó; "Xem tất cả" mở mọi khoản của phần gộp trong kỳ.
   $('#reportNestedMore').addEventListener('click',event=>{
@@ -5062,7 +5133,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $$('.w-tab').forEach(tab=>tab.addEventListener('click',()=>centerWalletTab(tab)));
   $$('[data-page="wallet"]').forEach(link=>link.addEventListener('click',()=>requestAnimationFrame(()=>{const active=$('#page-wallet .w-tab.active');if(active)centerWalletTab(active)})));
 
-  const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(/^goals(-\d+)?$/.test(initialPage)){if(initialPage.length>5)state.goalDetailId=initialPage.slice(6);$('#nav-goals').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+|-social-[\w-]+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports','advisor'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
+  const initialHash=location.hash.slice(1),[initialPage,initialQuery='']=initialHash.split('?'),legacyHome=initialPage==='health'||initialPage==='reports-health',initialReport=legacyHome?null:initialPage.match(/^reports-(\w+)$/);if(initialPage==='transactions'&&initialQuery){const params=new URLSearchParams(initialQuery),period=params.get('period'),type=params.get('type'),category=params.get('category')||'',subcategory=params.get('subcategory')||'';if(period&&[...$('#txnPeriod').options].some(option=>option.value===period))$('#txnPeriod').value=period;if(type&&[...$('#txnTypeFilter').options].some(option=>option.value===type))$('#txnTypeFilter').value=type;if(category)$('#txnCategoryFilter').dataset.pending=transactionCategoryValue(category,subcategory);$('#txnSearch').value=params.get('search')||''}if(initialReport){state.reportView=initialReport[1];$('#nav-reports').click()}else if(/^settings(-\w+)?$/.test(initialPage)){if(initialPage.length>8&&SETTINGS_SECTIONS.some(item=>item.key===initialPage.slice(9)))state.settingsSection=initialPage.slice(9);$('#nav-settings').click()}else if(/^goals(-\d+)?$/.test(initialPage)){if(initialPage.length>5)state.goalDetailId=initialPage.slice(6);if(new URLSearchParams(initialQuery).get('missing'))state.goalFocusMissing=true;$('#nav-goals').click()}else if(initialPage==='cards'){openCardsTab()}else if(/^invest(-\d+)?$/.test(initialPage)){openInvestTab();if(initialPage.length>6)state.investDetailId=initialPage.slice(7)}else if(/^insurance(-\d+|-social-[\w-]+)?$/.test(initialPage)){openInsuranceTab();if(initialPage.length>9)state.insuranceDetailId=initialPage.slice(10)}else if(['dashboard','wallet','transactions','bills','reports','advisor'].includes(initialPage)||legacyHome)$(`#nav-${legacyHome?'dashboard':initialPage}`)?.click();
   if(initialPage==='add-transaction'){$('#nav-transactions')?.click();selectType('expense');$('#addTxnModal').classList.add('open');ensureCategories()}
   $('#txnDate').addEventListener('blur',()=>{const parsed=parseVietnamDateTime($('#txnDate').value);if(parsed)$('#txnDate').value=parsed.display});
   $('#txnDatePickerBtn').addEventListener('click',()=>{const picker=$('#txnDatePicker'),parsed=parseVietnamDateTime($('#txnDate').value);picker.value=parsed?parsed.iso:formatDateTimeLocal(new Date());try{picker.showPicker()}catch{picker.focus()}});

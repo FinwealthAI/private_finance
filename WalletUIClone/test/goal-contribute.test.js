@@ -52,7 +52,7 @@ test('Sổ đã chia cho mục tiêu khác: mặc định Một phần, gợi ý
   const other={goal:{id:7,kind:'save',name:'Mua xe',status:'active'},rows:goals.resolveLinks([{profileId:BOSS,accountId:'248',mode:'amount',amount:20e6}],accountMap,'save').rows};
   const allocations=goals.allocationsByAccount([other],31);
   const row=sourcesFor(goal,allocations).find(item=>item.name==='VPB_70');
-  assert.equal(row.status,'đã dành 20tr cho Mua xe');
+  assert.equal(row.status,'đã dành 20tr cho “Mua xe”');
   assert.equal(row.defaultMode,'amount');assert.equal(row.canAll,false);assert.equal(row.free,50e6);
   assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'all'}),/không gắn cả số dư được/);
   assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'amount',amount:50e6+1000}),/chỉ còn trống/);
@@ -122,9 +122,11 @@ test('Tách quỹ riêng: quỹ con có dấu cha + quỹ, thuộc nhóm Quỹ c
 
 test('Giữ chỗ mềm: cảnh báo khi khoản chi làm ví xuống dưới phần đang giữ (chỉ cảnh báo)',()=>{
   const items=[{goal:{id:31,kind:'save',name:'Quỹ khẩn cấp',status:'active'},links:[{profileId:BOSS,accountId:'10',mode:'amount',amount:10e6},{profileId:HOUSE,accountId:'135',mode:'all'}]},
-    {goal:{id:7,kind:'save',name:'Mua xe',status:'paused'},links:[{profileId:BOSS,accountId:'10',mode:'amount',amount:5e6}]}];
+    {goal:{id:7,kind:'save',name:'Mua xe',status:'done'},links:[{profileId:BOSS,accountId:'10',mode:'amount',amount:5e6}]}];
   const reserved=goals.reservedByAccount(items).get(`${BOSS}:10`);
-  assert.equal(reserved.amount,10e6,'mục tiêu tạm dừng và link cả sổ không giữ chỗ');
+  assert.equal(reserved.amount,10e6,'mục tiêu đã hoàn thành và link cả sổ không giữ chỗ');
+  // Mục tiêu tạm dừng vẫn giữ phần đã dành (chỉ ngừng góp).
+  assert.equal(goals.reservedByAccount([...items,{goal:{id:8,kind:'save',name:'Du lịch',status:'paused'},links:[{profileId:BOSS,accountId:'10',mode:'amount',amount:3e6}]}]).get(`${BOSS}:10`).amount,13e6);
   assert.equal(goals.spendWarning({accountName:'Ví VPB',balance:12e6,amount:2e6,reserved}),null);
   const warning=goals.spendWarning({accountName:'Ví VPB',balance:12e6,amount:8e6,reserved});
   assert.equal(warning.short,6e6);
@@ -151,7 +153,7 @@ test('Tài khoản đã dành hết cho mục tiêu khác (vd. đất gắn cả
   const home={goal:{id:15,kind:'save',name:'Mua nhà',status:'active'},rows:goals.resolveLinks([{profileId:HOUSE,accountId:'500',mode:'all'},{profileId:BOSS,accountId:'10',mode:'all'}],new Map([[land.key,land],...accountMap]),'save').rows};
   const rows=goals.contributeSources({goal,accounts:[...accounts,land],allocations:goals.allocationsByAccount([home],31)});
   const row=rows.find(item=>item.name==='Đất Tây Ninh'),wallet=rows.find(item=>item.name==='Ví VPB');
-  assert.equal(row.exhausted,true);assert.equal(row.free,0);assert.equal(row.status,'đã dành 1,65 tỷ cho Mua nhà');
+  assert.equal(row.exhausted,true);assert.equal(row.free,0);assert.equal(row.status,'đã dành cả số dư 1,65 tỷ cho “Mua nhà”');
   assert.equal(wallet.exhausted,true,'ví gắn cả số dư với mục tiêu khác cũng hết chỗ');
   assert.deepEqual(rows.slice(-2).map(item=>item.name).sort(),['Ví VPB','Đất Tây Ninh'].sort(),'xếp cuối danh sách');
   assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'all'}),/không gắn cả số dư được/);

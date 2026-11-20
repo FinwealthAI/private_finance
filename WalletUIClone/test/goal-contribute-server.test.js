@@ -62,7 +62,7 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
     assert.equal(res.body.data.current,60e6);
     // Phần mục tiêu khác (Du lịch của hồ sơ Boss giữ 20tr trên Sổ VIB Boss 30tr) được trừ sẵn.
     const book=sources.find(row=>row.name==='Sổ VIB Boss');
-    assert.equal(book.free,10e6);assert.equal(book.status,'đã dành 20tr cho Du lịch');assert.equal(book.exhausted,false);
+    assert.equal(book.free,10e6);assert.equal(book.status,'đã dành 20tr cho “Du lịch” (Boss)');assert.equal(book.exhausted,false);
   });
 
   await t.test('Case người dùng: gắn cả sổ VPB_70 (không tạo giao dịch), gắn lại bị chặn',async()=>{
@@ -70,7 +70,7 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
     const res=await call('POST',`/api/goals/${familyGoal}/contribute`,{body:{way:'link',source:`${P.boss}:248`,mode:'all'}});
     assert.equal(res.status,200,res.raw);
     assert.equal(transfers().length,before,'gắn sổ không ghi giao dịch Firefly');
-    assert.deepEqual(goalOf(P.family,familyGoal).links.at(-1),{profileId:P.boss,accountId:'248',mode:'all',amount:0});
+    assert.deepEqual(goalOf(P.family,familyGoal).links.at(-1),{profileId:P.boss,accountId:'248',mode:'all',amount:0,name:'VPB_70'},'lưu kèm tên sổ để biết khi sổ bị xóa');
     const events=store.goalEvents(P.family).filter(event=>event.goalId===familyGoal);
     assert.deepEqual(events.map(event=>[event.kind,event.mode,event.amount,event.accountName]),[['link','all',70e6,'VPB_70']]);
     const again=await call('POST',`/api/goals/${familyGoal}/contribute`,{body:{way:'link',source:`${P.boss}:248`,mode:'amount',amount:1e6}});
@@ -158,7 +158,7 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
     assert.equal(move.status,403);
     const ok=await call('POST',`/api/goals/${sharedGoal}/contribute`,{session:'madam',profile:P.madam,body:{way:'link',source:`${P.madam}:301`,mode:'amount',amount:10e6}});
     assert.equal(ok.status,200,ok.raw);
-    assert.deepEqual(goalOf(P.boss,sharedGoal).links,[{profileId:P.madam,accountId:'301',mode:'amount',amount:10e6}]);
+    assert.deepEqual(goalOf(P.boss,sharedGoal).links,[{profileId:P.madam,accountId:'301',mode:'amount',amount:10e6,name:'Sổ Madam'}]);
   });
   assert.ok(!/TypeError|ReferenceError/.test(logs),logs.slice(-2000));
 });
