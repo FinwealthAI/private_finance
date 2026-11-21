@@ -31,7 +31,9 @@ test('manifest cài được, icon đúng cỡ đã khai báo',()=>{
   // Android cần 192 + 512, và một icon "maskable" để máy tự cắt theo hình của launcher
   for(const need of ['192x192 any','512x512 any','512x512 maskable'])assert.ok(purposes.has(need),need);
   assert.equal(pngSize('icons/apple-touch-icon.png'),'180x180');
-  assert.match(read('Dockerfile'),/COPY manifest\.webmanifest sw\.js \.\//,'sw.js phải có trong image');
+  // Trong repo: Dockerfile phải copy sw.js. Khi tự deploy, test chạy TRONG image (không có Dockerfile): sw.js có mặt là đủ.
+  if(fs.existsSync(path.join(ROOT,'Dockerfile')))assert.match(read('Dockerfile'),/COPY manifest\.webmanifest sw\.js \.\//,'sw.js phải có trong image');
+  else assert.ok(fs.existsSync(path.join(ROOT,'sw.js')),'sw.js phải có trong image');
 });
 
 test('service worker: không lưu gì vào máy, chỉ thay trang lỗi khi không tới được máy chủ',async()=>{
