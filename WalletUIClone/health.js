@@ -180,10 +180,13 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   // không phải tiền để sống. Căn nhà vẫn là bất động sản ở trang Đầu tư và trong tài sản ròng; cho thuê / đầu tư thì bỏ đánh dấu là về lại nhóm 2.
   const fixedNames=new Set((config.accountGroups?.fixed||[]).map(norm));
   const tierGroupOf=item=>fixedNames.has(norm(item.name))||(item.invest||invest.parseInvestMeta(item.notes))?.residence?'fixed':groupOf(item);
+  // realEstate: phần bất động sản trong từng nhóm (nhóm 2: BĐS đầu tư/cho thuê; nhóm 3: thêm nhà đang ở) — kịch bản về hưu cảnh báo khi BĐS chiếm phần lớn,
+  // vì phép tính coi mọi tài sản như tiền rút dần được.
   const tiersOf=(accounts,balanceOf,goldForex)=>{
-    let liquid=0,card=0,savingsSum=0,investments=goldForex,others=0;
+    let liquid=0,card=0,savingsSum=0,investments=goldForex,others=0,estateInvest=0,estateHome=0;
     for(const item of accounts){
       const balance=num(balanceOf(item)),group=liabilities.includes(item)?'liability':tierGroupOf(item);
+      if(group==='realEstate')estateInvest+=balance;else if(group==='fixed'&&groupOf(item)==='realEstate')estateHome+=Math.max(0,balance);
       if(group==='cash'||group==='earmarked')liquid+=Math.max(0,balance);
       else if(group==='card')card+=balance;
       else if(group==='savings')savingsSum+=Math.max(0,balance);
@@ -192,7 +195,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
       else if(group==='liability'||group==='provision')others+=balance;
     }
     const tier1=liquid+card+savingsSum,tier2=tier1+investments,tier3=tier2+others;
-    return {liquid:liquid+card,savings:savingsSum,investments,others,tier1,tier2,tier3};
+    return {liquid:liquid+card,savings:savingsSum,investments,others,tier1,tier2,tier3,realEstate:{tier1:0,tier2:estateInvest,tier3:estateInvest+estateHome}};
   };
   const withMonths=(values,living)=>({...values,living,tier1Months:ratio(values.tier1,living),tier2Months:ratio(values.tier2,living),tier3Months:ratio(values.tier3,living)});
   const goldForexNow=goldValue+forexValue,runwayNow=withMonths(tiersOf(counted,item=>item.balance,goldForexNow),livingCost);

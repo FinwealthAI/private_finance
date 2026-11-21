@@ -23,6 +23,28 @@ Nếu token hiện tại không phải Personal Access Token của Firefly, tạ
 
 **Quên mật khẩu** (mật khẩu là của Firefly; Firefly không có API đổi mật khẩu): nút *Quên mật khẩu?* → app ví gọi luồng quên mật khẩu của chính Firefly (`auth.requestFireflyReset`, Host khớp `APP_URL`). Firefly gửi thư vào **hộp thư nội bộ** của app ví (`mailsink.js`, cổng 2525 chỉ trong mạng docker; `.env` của Firefly: `MAIL_HOST=wallet-ui`, `MAIL_PORT=2525`, `MAIL_SCHEME=smtp`; thư khác của Firefly bị bỏ). App ví lấy mã rồi gửi email tiếng Việt qua SMTP thật (`mailer.js`, bắt buộc STARTTLS/TLS; tài khoản ở `firefly-iii/import/wallet-mail.env`, hiện là Gmail + mật khẩu ứng dụng) với link `WALLET_PUBLIC_URL/#reset=…` (qua Tailscale). Link chỉ nhận trong **15 phút** kể từ lúc gửi và một lần (`app_settings.reset_links`). Đặt mới: Firefly tự kiểm mã và băm mật khẩu (≥16 ký tự, không nằm trong danh sách bị lộ); xong thì đăng xuất mọi phiên cũ của email đó và đăng nhập luôn.
 
+## Cài app lên điện thoại (Android / iPhone)
+
+App là trang web cài lên màn hình chính (PWA): icon chữ P "P. Finwealth", mở toàn màn hình, tự cập nhật mỗi lần server
+deploy, không qua App Store / Google Play. Vẫn chỉ mở trong mạng Tailscale. Android chỉ cài thành app (và service worker
+chỉ chạy) khi trang chạy **HTTPS**, nên đi qua `tailscale serve` (chứng chỉ do Tailscale cấp, tự gia hạn). Cổng 443 của
+server đã dành cho app Sức khoẻ nên ví dùng cổng 8443:
+
+1. Một lần trên server: `tailscale serve --bg --https=8443 http://127.0.0.1:8081` → app có địa chỉ
+   `https://sonic.tail2a402b.ts.net:8443`. Thêm `sonic.tail2a402b.ts.net` vào `ALLOWED_HOSTS` của wallet-ui trong
+   `docker-compose.server.yml` (Tailscale Serve giữ nguyên Host) rồi tạo lại container wallet-ui.
+2. Mỗi điện thoại: cài app Tailscale và đăng nhập (người nhà: trang quản trị Tailscale → Machines → server → **Share**).
+3. Mở địa chỉ trên → Android (Chrome): ⋮ → **Cài đặt ứng dụng**; iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**.
+   App trên màn hình chính có cookie riêng nên đăng nhập một lần trong app (phiên giữ 30 ngày). Qua địa chỉ HTTPS này
+   là đi qua proxy nên **đăng nhập bằng mã Authenticator bị tắt** (xem trên), dùng mật khẩu.
+
+`sw.js` (service worker, phục vụ ở `/sw.js`, không cần đăng nhập) **không lưu số liệu hay trang nào trên máy**: mọi
+request đi thẳng tới server. Nó chỉ thay trang lỗi trống của trình duyệt bằng hướng dẫn khi không tới được server
+("Chưa kết nối được": chưa bật Tailscale, mất mạng) hoặc khi Tailscale Serve trả 502–504 ("Máy chủ đang khởi động lại",
+lúc tự deploy). Địa chỉ cũ `http://<IP>:8081` vẫn dùng được nhưng không có service worker. Icon trong `icons/`:
+`icon.svg` (favicon, giống logo đầu trang), `icon-maskable-512.png` (Android tự cắt theo hình launcher, chữ P nằm trong
+vùng an toàn 80%). Kiểm thử: `test/app-install.test.js`.
+
 ## Ánh xạ nghiệp vụ
 
 - Chi tiêu: withdrawal, tài khoản đích `chi tiêu khác`.

@@ -788,7 +788,7 @@ const runwayTargets=()=>store.setting('runway_targets')||{};
 const pensionPerson=person=>({
   profileId:person.profileId,label:person.profileName,monthly:person.pension.monthly||0,startDate:person.pension.startDate,startIn:person.pension.monthsUntilStart,until:person.pension.until,
   eligibleNow:person.pension.eligibleNow,reason:person.pension.reason||null,rate:person.pension.rate,paid:person.paid?{years:person.paid.years,months:person.paid.months}:null,
-  minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears,retireMonth:person.pension.retireMonth,
+  minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears,retireMonth:person.pension.retireMonth,birth:person.person?.birth||null,
   // Kịch bản về hưu: người còn đi làm khi người khác đã nghỉ có thu nhập ước từ lương đóng BHXH trừ phần người lao động đóng (chưa trừ thuế TNCN).
   netSalaries:(person.salaries||[]).map(row=>({fromMonth:row.fromMonth,net:Math.max(row.salary-row.employee,0)}))});
 // Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Boss và Madam, mỗi người nhập ở hồ sơ của mình), cùng giả định,
@@ -3089,9 +3089,10 @@ function foreignRequestReason(req){
 }
 // Chỉ phục vụ các file giao diện; mã nguồn server và file cấu hình trong cùng thư mục không bao giờ được tải về.
 // Giao diện: có ETag (trình duyệt hỏi lại và nhận 304 nếu không đổi) và nén gzip; thư viện bên thứ ba đã ghim phiên bản nên cache vĩnh viễn.
-const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['goal-breakdown-ui.js','revalidate'],['gift-book-ui.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate']]);
-// Bản cài lên màn hình chính iPhone: Safari lấy manifest và icon không kèm cookie nên phải tải được cả khi chưa đăng nhập (chỉ là logo, không có dữ liệu).
-const PUBLIC_FILES=new Set(['manifest.webmanifest','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png']);
+const STATIC_FILES=new Map([['index.html','revalidate'],['style.css','revalidate'],['script.js','revalidate'],['goals.js','revalidate'],['goal-breakdown-ui.js','revalidate'],['gift-book-ui.js','revalidate'],['vendor/lucide-1.64.0.min.js','immutable'],['vendor/chart-4.6.1.umd.min.js','immutable'],['manifest.webmanifest','revalidate'],['sw.js','revalidate'],['icons/icon.svg','revalidate'],['icons/apple-touch-icon.png','revalidate'],['icons/icon-192.png','revalidate'],['icons/icon-512.png','revalidate'],['icons/icon-maskable-512.png','revalidate']]);
+// App cài lên màn hình chính (Android / iPhone): trình duyệt lấy manifest, icon và service worker không kèm cookie nên phải tải được cả khi chưa đăng nhập
+// (chỉ là logo và sw.js hiện trang "chưa kết nối", không có dữ liệu). sw.js ở gốc để có phạm vi cả app; Cache-Control no-cache nên bản mới có hiệu lực ngay.
+const PUBLIC_FILES=new Set(['manifest.webmanifest','sw.js','icons/icon.svg','icons/apple-touch-icon.png','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png']);
 const staticCache=new Map();
 function staticEntry(file){
   const modified=fs.statSync(file).mtimeMs,hit=staticCache.get(file);if(hit&&hit.modified===modified)return hit;

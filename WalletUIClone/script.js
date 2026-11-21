@@ -2564,6 +2564,12 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<div class="report-chart-card runway-target"><div class="report-card-heading"><div><h3>Mốc dài hạn</h3><p>Số tháng sống được muốn đạt. Chỉ để theo dõi, không phải mục tiêu góp tiền.</p></div>${ctx.canEdit&&!editing?`<button type="button" class="chart-btn" data-runway-action="edit">${target?'Sửa mốc':'Đặt mốc'}</button>`:''}</div>`
       +`<div class="runway-target-top">${select}</div>${body}</div>`;
   }
+  // Mốc dài hạn rơi vào tháng nào và lúc đó mỗi người (đã nhập ngày sinh ở BHXH) bao nhiêu tuổi: "mốc tới 03/2058 (Boss 65, Madam 62 tuổi)".
+  function runwayTargetEndText(ctx){
+    if(!ctx.target?.months)return '';
+    const month=goalAddMonths(ctx.today,Math.round(ctx.target.months)).slice(0,7),ages=ctx.people.filter(person=>person.birth).map(person=>`${esc(person.label)} ${GOALS.ageAtMonth(person.birth,month)}`);
+    return `mốc tới ${monthText(month)}${ages.length?` (${ages.join(', ')} tuổi)`:''}`;
+  }
   // Thẻ "Kịch bản về hưu": nghỉ làm từ tháng nào, lãi thực sau khi nghỉ, cộng mục tiêu nào khi đạt, chi phí về già giảm từ khi nào (bớt hạng mục nào); kết quả ngay bên dưới.
   // Thẻ "Kịch bản về hưu": phần chính (tháng nghỉ, lãi thực) và kết quả luôn hiện; điều chỉnh là các nút mở khung (state.runwayPanel).
   function runwayScenarioHtml(ctx,scenario,result){
@@ -2649,7 +2655,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const firstPension=Math.min(...people.filter(person=>person.monthly>0).map(person=>person.startIn));
       const empty=result.line.result.emptyAt,at=month=>monthOfDay(goalAddMonths(ctx.today,Math.floor(month)));
       const outcome=empty!==null?goalMetric('Kết quả',`Hết tiền ${at(empty)}`,`sau ${years(empty-scenario.startAt)} nghỉ làm${Number.isFinite(firstPension)&&empty<firstPension?` · trước khi nhận lương hưu ${years(firstPension-empty)}`:''}`,'neg')
-        :goalMetric('Kết quả',ctx.target?`Đủ tới mốc ${goalMonthsText(ctx.target.months)}`:'Không hết tiền trong 60 năm tới',result.leftAtEnd>0.5?`còn ${moneyC(Math.round(result.leftAtEnd))} (giá hôm nay)`:'','pos');
+        :goalMetric('Kết quả',ctx.target?`Đủ tới mốc ${goalMonthsText(ctx.target.months)}`:'Không hết tiền trong 60 năm tới',[result.leftAtEnd>0.5?`còn ${moneyC(Math.round(result.leftAtEnd))} (giá hôm nay)`:'',runwayTargetEndText(ctx)].filter(Boolean).join(' · '),'pos');
       const spendNames=spendRows.filter(row=>row.current>0.5).map(row=>esc(row.name)).join(', '),contributed=(result.contributed||0)+(scenario.goalPlan.lump||0);
       const metrics=[
         goalMetric('Tài sản lúc nghỉ (giá hôm nay)',moneyC(Math.round(scenario.assets-scenario.goalPlan.lump+contributed)),`hiện có ${moneyC(Math.round(ctx.assets))}${contributed>0.5?` + góp cho mục tiêu để sống ${moneyC(Math.round(contributed))}`:''}${scenario.goalPlan.spend>0.5?` − chi cho ${spendNames} ${moneyC(Math.round(scenario.goalPlan.spend))}`:''}`),
@@ -5149,3 +5155,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#txnDatePicker').addEventListener('change',event=>{const match=event.target.value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);if(!match)return;const [year,month,day,hour,minute]=match.slice(1).map(Number);$('#txnDate').value=formatVietnamDateTime(new Date(year,month-1,day,hour,minute))});
   const now=new Date();$('#txnMonth').value=currentMonth();$('#budgetMonth').value=currentMonth();$('#billMonth').value=currentMonth();$('#txnDate').value=formatVietnamDateTime(now); attachStaticTips();lucide.createIcons();state.booted=true;loadProfiles().then(()=>{if(!resumeGoalCompletion())setTimeout(maybeShowDuePopup,1200)});load().then(ensureCategories);
 });
+
+// App cài lên màn hình chính: sw.js chỉ hiện trang "chưa kết nối" khi không tới được máy chủ, không lưu số liệu vào máy.
+// Trình duyệt chỉ cho đăng ký trên HTTPS (địa chỉ ….ts.net qua Tailscale Serve); trên http://IP thì bỏ qua.
+if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});

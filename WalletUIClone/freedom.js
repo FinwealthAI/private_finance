@@ -62,31 +62,90 @@ function freedomReport({health,goals=null,scenarioPeople=null,level=null,tier=nu
   };
   const retire=plan.retire;
   if(!retire?.month||!(living>0)){out.retirement=retire?.month?{month:retire.month,note:'Chưa có chi phí sinh hoạt để tính kịch bản.'}:null;return out}
-  // Kịch bản về hưu đã lưu: giống runwayScenario + kết quả của runwayTimelineData.
+  out.retirement=retirementReport({today,plan,retire,goals,scenarioPeople,living,costDeltas,assets,tierKey,targetMonths:Number(target?.months)||0,estate:Number(now.realEstate?.[tierKey])||0});
+  return out;
+}
+
+const PENSION_NOTE='Lương hưu theo tháng ngừng đóng BHXH của từng người (kịch bản đã lưu).';
+// Kịch bản về hưu đã lưu: cùng phép tính với runwayScenario + runwayTimelineData của trang Tự do tài chính (số khớp web), thêm phần trả lời "tới cuối đời":
+// số dư theo tuổi từng người, mỗi 5 năm, các phép thử đổi một giả định (stress), số tiền mà thu nhập thụ động / thu nhập đi làm đang gánh, và cảnh báo.
+function retirementReport({today,plan,retire,goals,scenarioPeople,living,costDeltas,assets,tierKey,targetMonths,estate}){
   const who=GOALS.retirePeople({people:plan.pension?.people||[],retire,today}),startAt=who.startAt;
   const goalPlan=GOALS.retireGoalPlan({goals:goals?goalList(goals):[],roles:retire.goalRoles||[],tier:tierKey,startAt,today});
   const rise=(retire.costRise||[]).reduce((total,item)=>total+(Number(item.monthly)||0),0);
   const passive=(retire.passiveIncome||[]).filter(item=>Number(item.monthly)>0).map(item=>({label:item.name||'Thu nhập thụ động',monthly:Number(item.monthly),startIn:startAt,passive:true}));
-  const pensions=[...(scenarioPeople||[]).filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate})),...passive,...who.incomes];
-  const scenarioSteps=GOALS.costStepsFrom(living,[...costDeltas,{at:startAt,delta:rise}]),startAssets=assets-goalPlan.spend+goalPlan.lump,realRate=Number(retire.realRate)||0;
-  const targetMonths=Number(target?.months)||0,horizon=Math.min(720,Math.max(24,Math.ceil(targetMonths),startAt+600));
+  const pensionStreams=(scenarioPeople||[]).filter(person=>person.monthly>0).map(person=>({label:person.label,monthly:person.monthly,startIn:person.startIn,startDate:person.startDate}));
+  const pensions=[...pensionStreams,...passive,...who.incomes];
+  const stepsFor=(cost,factor=1)=>GOALS.costStepsFrom(cost,[...costDeltas.map(item=>({at:item.at,delta:item.delta*factor})),{at:startAt,delta:rise}]);
+  const scenarioSteps=stepsFor(living),startAssets=assets-goalPlan.spend+goalPlan.lump,realRate=Number(retire.realRate)||0;
+  // Ngày sinh (BHXH) để tính tuổi: trục tính kéo tới ít nhất lúc người trẻ nhất 90 tuổi (tối đa 60 năm).
+  const births=new Map();for(const person of [...(plan.pension?.people||[]),...(scenarioPeople||[])])if(person?.birth&&person.label&&!births.has(person.label))births.set(person.label,person.birth);
+  const people=[...births].map(([label,birth])=>({label,birth}));
+  const offsetAtAge=(person,age)=>monthsFromToday(today,GOALS.monthAtAge(person.birth,age));
+  const youngest=people.slice().sort((a,b)=>String(b.birth).localeCompare(String(a.birth)))[0]||null,y90=youngest?offsetAtAge(youngest,90):null;
+  const horizon=Math.min(720,Math.max(24,Math.ceil(targetMonths),startAt+600,y90!==null?y90+1:0));
+  const ages=month=>people.length?Object.fromEntries(people.map(person=>[person.label,GOALS.ageAtMonth(person.birth,month)])):undefined;
+  const at=offset=>monthPlus(today,offset);
   const run=GOALS.drawdown({assets:startAssets,livingCost:living,pensions,horizon,costSteps:scenarioSteps,startAt,realRate,contributions:goalPlan.contributions});
-  const end=targetMonths>startAt?targetMonths:horizon;
-  out.retirement={
-    month:retire.month,startMonth:monthPlus(today,startAt),realRatePct:Math.round(realRate*1000)/10,
-    people:who.persons.map(person=>({person:person.label,stops:person.stop,mode:person.mode==='none'?'làm tới tuổi hưu':person.mode==='own'?'tháng riêng':'cùng tháng chung'})),
+  const balanceOf=(line,offset)=>line.emptyAt!==null&&offset>=line.emptyAt?0:Math.max(GOALS.balanceAt(line.points,offset),0);
+  const hasTarget=targetMonths>startAt,end=hasTarget?targetMonths:horizon;
+  // Tài sản lúc nghỉ như trên web: hiện có − tiền chi cho mục tiêu + phần góp thêm cho mục tiêu "dùng để sống" tới lúc nghỉ.
+  const contributed=(run.contributed||0)+goalPlan.lump,assetsAtStart=startAssets-goalPlan.lump+contributed;
+  const neededFor=(list,endAt,cost=living,steps=scenarioSteps,rate=realRate)=>GOALS.drawdownNeeded({livingCost:cost,pensions:list,costSteps:steps,startAt,endAt,realRate:rate});
+  const needed=hasTarget?neededFor(pensions,targetMonths):null;
+  const keep=goalPlan.spend>0.5?GOALS.drawdown({assets:startAssets+goalPlan.spend,livingCost:living,pensions,horizon,costSteps:scenarioSteps,startAt,realRate,contributions:goalPlan.contributions}):null;
+  const result={
+    enough:run.emptyAt===null||(hasTarget&&run.emptyAt>=targetMonths),
+    emptyMonth:run.emptyAt===null?null:at(run.emptyAt),...(run.emptyAt!==null?{emptyInYears:Math.round(run.emptyAt/12*10)/10,emptyAges:ages(at(run.emptyAt))}:{}),
+    ...(run.forever?{pensionsCoverCostsForever:true}:{}),
+    target:targetMonths>0?{months:targetMonths,endMonth:at(targetMonths),ages:ages(at(targetMonths)),leftAtEnd:round(balanceOf(run,targetMonths)),...(hasTarget?{}:{beforeRetirement:true})}:null,
+    ...(hasTarget?{neededAtStart:round(needed),surplusAtStart:round(assetsAtStart-needed)}:{}),
+    horizon:{years:Math.round(horizon/12*10)/10,endMonth:at(horizon),leftAtEnd:round(balanceOf(run,horizon))},
+    ...(keep?{ifNotSpendingGoals:{goals:goalPlan.spendRows.filter(row=>row.current>0.5).map(row=>row.name),amount:round(goalPlan.spend),emptyMonth:keep.emptyAt===null?null:at(keep.emptyAt),
+      ...(hasTarget?{leftAtTarget:round(balanceOf(keep,targetMonths))}:{leftAtHorizon:round(balanceOf(keep,horizon))})}}:{})
+  };
+  // Số dư theo tuổi từng người và mỗi 5 năm từ lúc nghỉ (giá hôm nay; đã hết tiền thì 0).
+  const balanceByAge=people.flatMap(person=>[65,70,75,80,85,90].map(age=>({person:person.label,age,month:GOALS.monthAtAge(person.birth,age),offset:offsetAtAge(person,age)}))
+    .filter(item=>item.offset>=0).map(item=>({person:item.person,age:item.age,month:item.month,balance:item.offset>horizon?null:round(balanceOf(run,item.offset))})));
+  const lastOffset=Math.min(horizon,y90!==null?Math.max(y90,startAt):horizon),balanceEvery5y=[];
+  for(let offset=startAt;offset<=lastOffset;offset+=60){const balance=balanceOf(run,offset);balanceEvery5y.push({month:at(offset),ages:ages(at(offset)),balance:round(balance)});if(balance<=0)break}
+  // Phép thử: chạy lại cùng kịch bản, mỗi lần đổi một giả định.
+  const leftY90=line=>y90===null?undefined:round(balanceOf(line,y90));
+  const variant=(name,label,{list=pensions,cost=living,steps=scenarioSteps,rate=realRate,note})=>{
+    const line=GOALS.drawdown({assets:startAssets,livingCost:cost,pensions:list,horizon,costSteps:steps,startAt,realRate:rate,contributions:goalPlan.contributions});
+    return {name,label,emptyMonth:line.emptyAt===null?null:at(line.emptyAt),...(hasTarget?{leftAtTarget:round(balanceOf(line,targetMonths))}:{}),leftAtYoungest90:leftY90(line),...(note?{note}:{})};
+  };
+  const noPassive=pensions.filter(item=>!item.passive),half=pensions.map(item=>item.passive?{...item,monthly:item.monthly/2}:item),noWork=pensions.filter(item=>!item.work);
+  const stress=[
+    ...(passive.length?[variant('noPassiveIncome','Không có thu nhập thụ động',{list:noPassive}),variant('halfPassiveIncome','Thu nhập thụ động còn một nửa',{list:half})]:[]),
+    ...(who.incomes.length?[variant('everyoneStopsTogether','Mọi người nghỉ cùng lúc (không còn thu nhập đi làm)',{list:noWork,note:'Lương hưu vẫn theo kịch bản gốc nên kết quả lạc quan: người nghỉ sớm hơn thực tế sẽ đóng BHXH ít hơn, lương hưu thấp hơn.'})]:[]),
+    ...(realRate>0?[variant('realRateMinus1',`Lãi thực ${Math.round(Math.max(realRate-0.01,0)*1000)/10}%/năm (bớt 1 điểm %)`,{rate:Math.max(realRate-0.01,0)})]:[]),
+    variant('costPlus10','Chi phí sinh hoạt +10%',{cost:living*1.1,steps:stepsFor(living*1.1,1.1)})
+  ];
+  // Số tiền tương đương lúc nghỉ mà từng nguồn thu đang gánh (cần thêm bao nhiêu lúc nghỉ nếu mất nguồn đó), tính tới mốc dài hạn, không có thì tới khi người trẻ nhất 90 tuổi.
+  const dependEnd=hasTarget?targetMonths:Math.max(y90??horizon,startAt+1),baseNeed=neededFor(pensions,dependEnd);
+  const dependence={until:at(dependEnd),...(passive.length?{passiveIncome:round(neededFor(noPassive,dependEnd)-baseNeed)}:{}),...(who.incomes.length?{workIncome:round(neededFor(noWork,dependEnd)-baseNeed)}:{})};
+  // Cảnh báo.
+  const warnings=[],money=value=>`${(Math.round(value/1e8)/10).toLocaleString('vi-VN')} tỷ`,passiveTotal=passive.reduce((total,item)=>total+item.monthly,0);
+  if(assets>0&&estate/assets>0.5)warnings.push(`Bất động sản ${money(estate)} trên ${money(assets)} (${Math.round(estate/assets*100)}%) của nhóm tài sản đang tính. Phép tính coi bất động sản như tiền: sinh lời đều ${Math.round(realRate*1000)/10}%/năm và rút dần mỗi tháng; thực tế phải bán mới có tiền, bán cả mảng một lúc, có phí và thời gian, còn đất không tạo ra tiền mặt khi chưa bán.`);
+  if(passiveTotal>0&&estate>0){const yieldPct=passiveTotal*12/estate*100;warnings.push(`Có thu nhập thụ động ${Math.round(passiveTotal).toLocaleString('vi-VN')} đ/tháng trong khi bất động sản cũng nằm trong tài sản rút dần: nếu đó là tiền thuê của chính bất động sản này thì kiểm tra để khỏi tính hai lần (đã bán để rút dần thì không còn tiền thuê).${yieldPct>6?` Lợi suất ngầm định ${yieldPct.toLocaleString('vi-VN',{maximumFractionDigits:1})}%/năm trên giá trị bất động sản, cao hơn mức cho thuê thường gặp.`:''}`)}
+  const youngLabel=youngest?`${youngest.label} 90 tuổi (${at(y90)})`:null;
+  const failing=stress.filter(row=>row.emptyMonth&&((hasTarget&&monthsFromToday(today,row.emptyMonth)<targetMonths)||(y90!==null&&monthsFromToday(today,row.emptyMonth)<y90)));
+  if(failing.length)warnings.push(`Kịch bản nhạy với giả định: ${failing.map(row=>`${row.label.toLowerCase()} thì hết tiền ${row.emptyMonth.slice(5)}/${row.emptyMonth.slice(0,4)}`).join('; ')} (trước ${hasTarget?`mốc ${at(targetMonths).slice(5)}/${at(targetMonths).slice(0,4)}`:''}${hasTarget&&youngLabel?' hoặc ':''}${youngLabel?`lúc ${youngLabel}`:''}).`);
+  if(targetMonths>0&&youngest&&targetMonths<offsetAtAge(youngest,85))warnings.push(`Mốc dài hạn ${targetMonths} tháng kết thúc ${at(targetMonths).slice(5)}/${at(targetMonths).slice(0,4)}, khi ${youngest.label} mới ${GOALS.ageAtMonth(youngest.birth,at(targetMonths))} tuổi: "đủ tới mốc" chưa có nghĩa là đủ suốt đời. Muốn mốc kéo tới lúc ${youngLabel} thì mốc khoảng ${y90} tháng.`);
+  return {
+    month:retire.month,startMonth:at(startAt),realRatePct:Math.round(realRate*1000)/10,
+    people:who.persons.map(person=>({person:person.label,stops:person.stop,mode:person.mode==='none'?'làm tới tuổi hưu':person.mode==='own'?'tháng riêng':'cùng tháng chung',
+      ...(births.has(person.label)?{birth:births.get(person.label).slice(0,7),ageAtStart:GOALS.ageAtMonth(births.get(person.label),at(startAt))}:{}),
+      workIncome:who.incomes.filter(item=>item.label===person.label).map(item=>({monthly:round(item.monthly),from:at(item.startIn),until:at(item.endIn-1)}))})),
     extraCostPerMonth:(retire.costRise||[]).map(item=>({name:item.name,monthly:round(item.monthly)})),
     passiveIncome:(retire.passiveIncome||[]).map(item=>({name:item.name,monthly:round(item.monthly)})),
     pensionsWhenStopping:(scenarioPeople||[]).map(person=>({person:person.label,monthly:round(person.monthly),from:person.startDate,eligible:person.eligibleNow!==false,reason:person.reason||undefined})),
     goals:goalPlan.rows.filter(row=>row.role).map(row=>({goal:row.name,role:row.role==='live'?'dùng để sống':'chi cho mục tiêu',current:round(row.current),future:round(row.future)})),
-    assetsAtStart:round(startAssets),
-    result:run.forever?{enough:true,note:'Lương hưu và thu nhập lo hết chi phí: không hết tiền.'}
-      :run.emptyAt===null?{enough:true,note:`Không hết tiền trong ${Math.round(horizon/12)} năm tính.`,leftAtEnd:round(GOALS.balanceAt(run.points,end))}
-      :{enough:targetMonths>0?run.emptyAt>=targetMonths:false,emptyMonth:monthPlus(today,run.emptyAt),emptyInYears:Math.round(run.emptyAt/12*10)/10,
-        ...(targetMonths>startAt?{neededAtStartForTarget:round(GOALS.drawdownNeeded({livingCost:living,pensions,costSteps:scenarioSteps,startAt,endAt:targetMonths,realRate}))}:{})},
-    note:'Giá hôm nay; trước tháng nghỉ thu nhập lo chi phí và tài sản giữ nguyên; từ lúc người đầu tiên nghỉ rút dần tài sản, sinh lời thực realRatePct/năm. Theo kế hoạch đã lưu ở báo cáo Tự do tài chính.'
+    assetsNow:round(assets),...(estate>0?{realEstate:{amount:round(estate),sharePct:assets>0?Math.round(estate/assets*100):null}}:{}),
+    assetsAtStart:round(assetsAtStart),result,balanceByAge,balanceEvery5y,stress,dependence,warnings,
+    note:`Giá hôm nay; trước tháng nghỉ thu nhập lo chi phí và tài sản giữ nguyên (cộng phần góp cho mục tiêu "dùng để sống"); từ lúc người đầu tiên nghỉ rút dần tài sản, sinh lời thực realRatePct/năm. Người còn đi làm có workIncome (lương đóng BHXH trừ phần người lao động đóng, chưa trừ thuế TNCN; until = tháng cuối còn lương). ${PENSION_NOTE} result.target = mốc dài hạn (leftAtEnd = số dư lúc đó); result.horizon = cuối trục tính. dependence = cần thêm bao nhiêu lúc nghỉ nếu mất nguồn thu đó (tính tới dependence.until). Theo kế hoạch đã lưu ở báo cáo Tự do tài chính.`
   };
-  return out;
 }
 
 module.exports={freedomReport,scenarioQuery,goalList};
