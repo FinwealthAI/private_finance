@@ -40,10 +40,8 @@ function verify(secret,code,{time=Date.now(),window=1,lastStep=null}={}){
 const otpauthUri=({secret,account,issuer='Personal Finwealth'})=>`otpauth://totp/${encodeURIComponent(`${issuer}:${account}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
 const formatSecret=secret=>secret.replace(/(.{4})/g,'$1 ').trim();
 
-// Chỉ cho đăng nhập bằng mã khi yêu cầu đến từ máy này, mạng nội bộ hoặc Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) và không qua proxy
-// (có X-Forwarded-For/Forwarded: có thể là Tailscale Funnel hay một reverse proxy đưa app ra Internet).
-function isLocalNetwork(remoteAddress,headers={}){
-  if(headers['x-forwarded-for']||headers.forwarded||headers['x-real-ip'])return false;
+// Địa chỉ của máy này, mạng nội bộ hoặc Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48).
+function isLocalAddress(remoteAddress){
   const address=String(remoteAddress||'').replace(/^::ffff:/i,'').toLowerCase();
   if(address==='::1'||/^fd7a:115c:a1e0:/.test(address))return true;
   const parts=address.split('.').map(Number);
@@ -51,5 +49,36 @@ function isLocalNetwork(remoteAddress,headers={}){
   const [a,b]=parts;
   return a===127||a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127);
 }
+function isTailnetAddress(value){
+  const address=String(value||'').replace(/^::ffff:/i,'').toLowerCase();
+  if(/^fd7a:115c:a1e0:/.test(address))return true;
+  const parts=address.split('.').map(Number);
+  return parts.length===4&&parts.every(part=>Number.isInteger(part)&&part>=0&&part<=255)&&parts[0]===100&&parts[1]>=64&&parts[1]<=127;
+}
 
-module.exports={base32Encode,base32Decode,generateSecret,codeAt,stepAt,verify,otpauthUri,formatSecret,isLocalNetwork,STEP_SECONDS};
+// Proxy DUY NHẤT được tin: Tailscale Serve trong tailnet (`tailscale serve --https=8443`, địa chỉ HTTPS để cài app lên điện thoại).
+// Nó luôn ghi đè X-Forwarded-For bằng ĐÚNG MỘT địa chỉ của máy gửi (Go ReverseProxy bỏ giá trị máy khách tự gửi) và gắn
+// Tailscale-Funnel-Request khi yêu cầu đến từ Internet qua Funnel. Nên chỉ nhận khi: kết nối trực tiếp tới app đến từ máy này / mạng
+// nội bộ (chính tailscaled), X-Forwarded-For là một địa chỉ Tailscale, không phải Funnel, không có Forwarded / X-Real-IP (proxy khác).
+// Proxy công khai (Funnel, nginx…) đặt X-Forwarded-For là IP Internet hoặc nối thêm vào danh sách → không qua được.
+function viaTailscaleServe(remoteAddress,headers={}){
+  if(!headers['x-forwarded-for']||headers.forwarded||headers['x-real-ip']||headers['tailscale-funnel-request'])return false;
+  if(!isLocalAddress(remoteAddress))return false;
+  const forwarded=String(headers['x-forwarded-for']).split(',').map(item=>item.trim()).filter(Boolean);
+  return forwarded.length===1&&isTailnetAddress(forwarded[0]);
+}
+
+// Chỉ cho đăng nhập bằng mã khi yêu cầu đến từ máy này, mạng nội bộ hoặc Tailscale: trực tiếp, hoặc qua Tailscale Serve (ở trên).
+// Mọi proxy khác (có X-Forwarded-For/Forwarded/X-Real-IP: có thể là Tailscale Funnel hay reverse proxy đưa app ra Internet) → phải dùng mật khẩu.
+function isLocalNetwork(remoteAddress,headers={}){
+  if(headers['x-forwarded-for']||headers.forwarded||headers['x-real-ip'])return viaTailscaleServe(remoteAddress,headers);
+  return isLocalAddress(remoteAddress);
+}
+
+// Địa chỉ thật của máy gửi để đếm số lần sai và ghi nhật ký: qua Tailscale Serve thì mọi yêu cầu đều tới từ tailscaled (cùng một địa chỉ),
+// nên lấy địa chỉ Tailscale trong X-Forwarded-For; trường hợp khác giữ địa chỉ của kết nối.
+function clientAddress(remoteAddress,headers={}){
+  return viaTailscaleServe(remoteAddress,headers)?String(headers['x-forwarded-for']).trim():String(remoteAddress||'unknown');
+}
+
+module.exports={base32Encode,base32Decode,generateSecret,codeAt,stepAt,verify,otpauthUri,formatSecret,isLocalNetwork,isTailnetAddress,viaTailscaleServe,clientAddress,STEP_SECONDS};

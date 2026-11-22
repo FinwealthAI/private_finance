@@ -2659,6 +2659,12 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .advisor-password button { flex:0 0 auto; padding:7px 12px; border:0; border-radius:16px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
 .advisor-password-ok { background:var(--primary); color:#fff; }
 .advisor-password-cancel { background:transparent; color:var(--text-muted); }
+/* Nút con mắt trong ô mật khẩu (addPasswordEye): xem / ẩn mật khẩu đang gõ */
+.pw-field { position:relative; flex:1 1 auto; min-width:0; display:flex; }
+.pw-field input { flex:1 1 auto; width:100%; min-width:0; padding-right:42px; }
+.pw-field .pw-eye, .advisor-password .pw-eye { position:absolute; top:50%; right:3px; transform:translateY(-50%); width:34px; height:34px; padding:0; border:0; border-radius:50%; display:grid; place-items:center; background:transparent; color:var(--text-muted); cursor:pointer; }
+.pw-field .pw-eye:hover, .pw-field .pw-eye:focus-visible { background:rgba(0,0,0,.05); color:var(--text-h); outline:none; }
+.pw-field .pw-eye svg, .advisor-password .pw-eye svg { width:18px; height:18px; color:inherit; }
 .advisor-step.route .advisor-dot { background:var(--accent); border-color:var(--accent); }
 .advisor-proposal { margin:8px 0 0; padding:12px 14px; border:1px solid #c7d2fe; border-radius:14px; background:#f5f7ff; }
 .advisor-proposal-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin-bottom:8px; }

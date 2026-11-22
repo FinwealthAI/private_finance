@@ -3367,11 +3367,13 @@ document.addEventListener('DOMContentLoaded', () => {
     {key:'inflation',label:'Lạm phát',icon:'trending-up',load:async()=>{state.inflationSettings=(await api('/settings/inflation')).data;state.inflationDraft=state.inflationSettings.steps.map(step=>({...step}));state.inflationIndexDraft=(state.inflationSettings.indices||[]).map(item=>({...item}))},render:()=>renderInflationSettings()}
   ];
   // ----- Mục "Đăng nhập": bật đăng nhập bằng mã ứng dụng Authenticator (TOTP) cho chính tài khoản đang dùng -----
-  // Mã chỉ dùng được khi truy cập qua máy này, mạng nội bộ hoặc Tailscale; nơi khác vẫn cần mật khẩu (máy chủ kiểm, totp.isLocalNetwork).
+  // Mã chỉ dùng được khi truy cập qua máy này, mạng nội bộ hoặc Tailscale (kể cả địa chỉ HTTPS của Tailscale Serve), trên thiết bị đã từng đăng nhập
+  // bằng mật khẩu; nơi khác vẫn cần mật khẩu (máy chủ kiểm, totp.isLocalNetwork + cookie thiết bị tin cậy).
   function renderTotpSettings(){
     const data=state.totp;if(!data)return '';
-    const head=`<div class="settings-card-head"><h2>Đăng nhập bằng mã Authenticator</h2><p>Thay vì mật khẩu, nhập email và mã 6 số trong ứng dụng Authenticator trên điện thoại (Google Authenticator, Microsoft Authenticator, 1Password…). Chỉ dùng được khi truy cập qua Tailscale hoặc mạng nội bộ; nơi khác vẫn cần mật khẩu. Mỗi mã chỉ dùng một lần.</p></div>`;
-    const net=data.localNetwork?'':'<p class="settings-note neg">Bạn đang truy cập không qua Tailscale hay mạng nội bộ: vẫn bật được, nhưng ở đây phải đăng nhập bằng mật khẩu.</p>';
+    const head=`<div class="settings-card-head"><h2>Đăng nhập bằng mã Authenticator</h2><p>Thay vì mật khẩu, nhập email và mã 6 số trong ứng dụng Authenticator trên điện thoại (Google Authenticator, Microsoft Authenticator, 1Password…). Chỉ dùng được khi truy cập qua Tailscale hoặc mạng nội bộ; nơi khác vẫn cần mật khẩu. Lần đầu trên mỗi thiết bị (kể cả app mới cài lên màn hình chính) phải đăng nhập bằng mật khẩu, từ lần sau mới dùng được mã. Mỗi mã chỉ dùng một lần. Đăng xuất <i>Mọi thiết bị</i> thì mọi thiết bị lại phải dùng mật khẩu lần đầu.</p></div>`;
+    const net=(data.localNetwork?'':'<p class="settings-note neg">Bạn đang truy cập không qua Tailscale hay mạng nội bộ: vẫn bật được, nhưng ở đây phải đăng nhập bằng mật khẩu.</p>')
+      +(data.localNetwork&&!data.trustedDevice?'<p class="settings-note">Thiết bị này chưa đăng nhập bằng mật khẩu lần nào nên lần tới vẫn phải dùng mật khẩu; từ lần sau đó mới dùng được mã.</p>':'');
     if(data.enabled)return `<div class="settings-card">${head}<p class="settings-note pos"><b>Đang bật</b> cho ${esc(data.email)} từ ${formatDay(data.enabledAt.slice(0,10))}${data.lastUsedAt?` · lần đăng nhập bằng mã gần nhất ${formatDay(data.lastUsedAt.slice(0,10))}`:''}.</p>${net}
       <div class="form-row"><label for="totpDisableCode">Tắt: nhập mã hiện tại trong ứng dụng</label><div class="totp-row"><input type="text" class="form-input totp-code" id="totpDisableCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"><button type="button" class="btn-cancel" data-totp-action="disable">Tắt đăng nhập bằng mã</button></div></div></div>`;
     const setup=state.totpSetup;
@@ -4990,6 +4992,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#advisorAttach').addEventListener('click',()=>$('#advisorFile').click());
   $('#advisorFile').addEventListener('change',event=>advisorUpload(event.target.files[0]));
   $('#advisorPasswordForm').addEventListener('submit',event=>{event.preventDefault();const password=$('#advisorPassword').value;$('#advisorPassword').value='';advisorUpload(advisor.pendingFile,password)});
+  addPasswordEye($('#advisorPassword'));
   $('#advisorPasswordCancel').addEventListener('click',()=>{advisor.pendingFile=null;$('#advisorPasswordForm').hidden=true;$('#advisorPassword').value='';$('#advisorFile').value=''});
   $('#advisorFiles').addEventListener('click',async event=>{const button=event.target.closest('[data-advisor-file-remove]');if(!button)return;const id=button.dataset.advisorFileRemove;advisor.files=advisor.files.filter(file=>file.id!==id);advisorSave();renderAdvisorFiles();try{await api(`/advisor/attachments/${id}`,{method:'DELETE'})}catch{}});
 
@@ -5155,6 +5158,23 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#txnDatePicker').addEventListener('change',event=>{const match=event.target.value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);if(!match)return;const [year,month,day,hour,minute]=match.slice(1).map(Number);$('#txnDate').value=formatVietnamDateTime(new Date(year,month-1,day,hour,minute))});
   const now=new Date();$('#txnMonth').value=currentMonth();$('#budgetMonth').value=currentMonth();$('#billMonth').value=currentMonth();$('#txnDate').value=formatVietnamDateTime(now); attachStaticTips();lucide.createIcons();state.booted=true;loadProfiles().then(()=>{if(!resumeGoalCompletion())setTimeout(maybeShowDuePopup,1200)});load().then(ensureCategories);
 });
+
+// Nút con mắt trong ô mật khẩu: xem / ẩn mật khẩu đang gõ (giống trang đăng nhập). Chỉ đổi kiểu ô, không đụng giá trị (an toàn với bộ gõ tiếng Việt);
+// giữ con trỏ trong ô để bàn phím điện thoại không đóng; gửi form thì ẩn lại.
+function addPasswordEye(input){
+  if(!input||input.closest('.pw-field'))return;
+  const svg=paths=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const EYE=svg('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>');
+  const EYE_OFF=svg('<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>');
+  const wrap=document.createElement('span'),eye=document.createElement('button');
+  wrap.className='pw-field';input.before(wrap);wrap.append(input,eye);eye.type='button';eye.className='pw-eye';
+  const paint=()=>{const shown=input.type==='text';eye.innerHTML=shown?EYE_OFF:EYE;eye.title=shown?'Ẩn mật khẩu':'Hiện mật khẩu';eye.setAttribute('aria-label',eye.title);eye.setAttribute('aria-pressed',String(shown))};
+  let typing=false;
+  eye.addEventListener('pointerdown',event=>{typing=document.activeElement===input;event.preventDefault()});
+  eye.addEventListener('click',()=>{input.type=input.type==='password'?'text':'password';paint();if(typing){input.focus();const end=input.value.length;try{input.setSelectionRange(end,end)}catch{}}});
+  input.form?.addEventListener('submit',()=>{input.type='password';paint()},true);
+  paint();
+}
 
 // App cài lên màn hình chính: sw.js chỉ hiện trang "chưa kết nối" khi không tới được máy chủ, không lưu số liệu vào máy.
 // Trình duyệt chỉ cho đăng ký trên HTTPS (địa chỉ ….ts.net qua Tailscale Serve); trên http://IP thì bỏ qua.

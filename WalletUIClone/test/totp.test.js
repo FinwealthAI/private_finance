@@ -23,3 +23,19 @@ test('chỉ cho đăng nhập bằng mã từ máy này / mạng nội bộ / Ta
   for(const bad of ['8.8.8.8','::ffff:203.0.113.9','100.128.0.1','172.32.0.1','2001:db8::1',''])assert.equal(totp.isLocalNetwork(bad),false,bad);
   assert.equal(totp.isLocalNetwork('100.120.219.53',{'x-forwarded-for':'1.2.3.4'}),false);
 });
+test('qua Tailscale Serve (địa chỉ HTTPS …ts.net:8443) vẫn đăng nhập bằng mã được; mọi proxy khác thì không',()=>{
+  const serve={'x-forwarded-for':'100.97.136.11','x-forwarded-proto':'https','x-forwarded-host':'sonic.tail2a402b.ts.net:8443'};
+  // tailscaled kết nối tới app qua 127.0.0.1 / cổng docker (172.x) / IP Tailscale của chính server
+  for(const peer of ['::ffff:172.18.0.1','127.0.0.1','100.106.119.10'])assert.equal(totp.isLocalNetwork(peer,serve),true,peer);
+  assert.equal(totp.isLocalNetwork('172.18.0.1',{'x-forwarded-for':'fd7a:115c:a1e0::6a01:e8d9'}),true,'máy khách IPv6 trong tailnet');
+  assert.equal(totp.clientAddress('172.18.0.1',serve),'100.97.136.11','đếm sai theo từng điện thoại, không gộp chung tailscaled');
+  for(const [why,peer,headers] of [
+    ['Funnel: máy trên Internet',  '172.18.0.1',{...serve,'x-forwarded-for':'203.0.113.9'}],
+    ['Funnel gắn cờ',              '172.18.0.1',{...serve,'tailscale-funnel-request':'?1'}],
+    ['proxy nối thêm IP (giả mạo)','172.18.0.1',{'x-forwarded-for':'100.97.136.11, 203.0.113.9'}],
+    ['proxy khác (X-Real-IP)',     '172.18.0.1',{...serve,'x-real-ip':'100.97.136.11'}],
+    ['proxy khác (Forwarded)',     '172.18.0.1',{...serve,forwarded:'for=100.97.136.11'}],
+    ['kết nối trực tiếp từ Internet tự ghi X-Forwarded-For','8.8.8.8',serve],
+    ['ngoài dải Tailscale',        '172.18.0.1',{'x-forwarded-for':'100.128.0.1'}]
+  ]){assert.equal(totp.isLocalNetwork(peer,headers),false,why);assert.equal(totp.clientAddress(peer,headers),peer,why)}
+});

@@ -5,6 +5,8 @@ const http=require('http');
 
 const OWNER='owner@example.test',MADAM_EMAIL='madam@example.test';
 const T={boss:'b'.repeat(64),house:'h'.repeat(64),fund:'f'.repeat(64),madam:'m'.repeat(64)};
+// Mật khẩu web của từng user (trang /login của Firefly, dùng cho đăng nhập bằng mật khẩu của app ví).
+const PASSWORDS={[OWNER]:'mat-khau-chu-dung-16',[MADAM_EMAIL]:'mat-khau-madam-dung-16'};
 const P={boss:'p-boss',house:'p-house',fund:'p-fund',madam:'p-madam',family:'family-all'};
 
 // ---- Firefly giả: mỗi token là một user Firefly với tài khoản riêng ----
@@ -22,6 +24,14 @@ function startFakeFirefly(port=0){
   const server=http.createServer((req,res)=>{
     let raw='';req.on('data',chunk=>raw+=chunk);
     req.on('end',()=>{
+      // Trang đăng nhập web (không có token): GET /login có _token, POST /login đúng mật khẩu → về "/" kèm cookie phiên, sai → về /login.
+      if(!req.headers.authorization&&['/login','/'].includes(req.url.split('?')[0])){
+        const loggedIn=/ff_web=ok/.test(String(req.headers.cookie||''));
+        if(req.method==='GET'&&req.url.startsWith('/login')){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<form><input type="hidden" name="_token" value="csrf-gia"></form>')}
+        if(req.method==='POST'){const form=new URLSearchParams(raw),ok=form.get('_token')==='csrf-gia'&&PASSWORDS[form.get('email')]===form.get('password');res.writeHead(302,{Location:ok?'/':'/login',...(ok?{'Set-Cookie':'ff_web=ok; Path=/'}:{})});return res.end()}
+        if(loggedIn){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<h1>Firefly</h1>')}
+        res.writeHead(302,{Location:'/login'});return res.end();
+      }
       const token=String(req.headers.authorization||'').replace(/^Bearer /,''),url=new URL(req.url,'http://x'),route=url.pathname.replace(/^\/api\/v1/,''),body=raw?JSON.parse(raw):null;
       if(!users[token])return json(res,401,{message:'Unauthenticated.'});
       if(req.method!=='GET')requests.push({method:req.method,route,token,body});
@@ -58,4 +68,4 @@ function startFakeFirefly(port=0){
   });
   return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({url:`http://127.0.0.1:${server.address().port}`,accounts,requests,close:()=>new Promise(done=>server.close(done))})));
 }
-module.exports={startFakeFirefly,OWNER,MADAM_EMAIL,T,P};
+module.exports={startFakeFirefly,OWNER,MADAM_EMAIL,PASSWORDS,T,P};

@@ -1592,9 +1592,10 @@ function memberInsuranceWrite(session,req,url){
 async function handleAuth(req,res,url,session){
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){if(!session)throw Object.assign(new Error('Cần đăng nhập.'),{status:401});if(!ownerCheck.list)await profileOwners().then(rememberOwners).catch(()=>null);return json(res,200,{data:{email:session.email,owner:session.owner,adminName:adminProfileName()}})}
   if(req.method==='POST'&&url.pathname==='/api/auth/logout'){if(session)store.deleteAuthSession(session.hash);res.setHeader('Set-Cookie',auth.sessionCookie('',0));return json(res,200,{data:{loggedOut:true}})}
-  if(req.method==='POST'&&url.pathname==='/api/auth/logout-all'){if(!session)throw Object.assign(new Error('Cần đăng nhập.'),{status:401});const count=store.deleteAuthSessionsOf(session.email);res.setHeader('Set-Cookie',auth.sessionCookie('',0));return json(res,200,{data:{loggedOut:count}})}
+  // Đăng xuất mọi nơi: xóa luôn các thiết bị tin cậy của email này (lần sau trên mọi thiết bị phải đăng nhập bằng mật khẩu trước khi dùng mã).
+  if(req.method==='POST'&&url.pathname==='/api/auth/logout-all'){if(!session)throw Object.assign(new Error('Cần đăng nhập.'),{status:401});const count=store.deleteAuthSessionsOf(session.email);forgetDevicesOf(session.email);res.setHeader('Set-Cookie',[auth.sessionCookie('',0),deviceCookie('',0)]);return json(res,200,{data:{loggedOut:count}})}
   if(req.method==='POST'&&url.pathname==='/api/auth/login'){
-    const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase(),password=String(input.password||'');
+    const address=totp.clientAddress(req.socket.remoteAddress,req.headers),input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase(),password=String(input.password||'');
     if(!email||!password||email.length>200||password.length>500)throw Object.assign(new Error('Nhập email và mật khẩu Firefly.'),{status:400});
     // Chặn tại đây, không chuyển tiếp cho Firefly: Firefly "ngủ" tới hết thời gian khóa nên mỗi lần thử thừa sẽ giữ một worker của nó.
     const wait=Math.max(loginLimiters.address.wait(address),loginLimiters.everyone.wait('*'),loginLimiters.email.wait(email));
@@ -1606,21 +1607,24 @@ async function handleAuth(req,res,url,session){
     if(verdict.locked){failed();console.error(`Firefly đang khóa đăng nhập: ${email} từ ${address}`);throw Object.assign(new Error('Firefly đang tạm khóa đăng nhập cho email này. Thử lại sau khoảng 1 phút.'),{status:429})}
     if(!verdict.ok){failed();console.error(`Đăng nhập sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mật khẩu Firefly không đúng.'),{status:401})}
     // Mật khẩu đúng; chỉ cho vào nếu user Firefly này sở hữu token của ít nhất một hồ sơ (cũng là cách biết có phải chủ không).
-    const result=await startLoginSession(res,email,address,'mật khẩu');
+    const result=await startLoginSession(res,email,address,'mật khẩu',{trustDevice:req});
     loginLimiters.address.reset(address);loginLimiters.email.reset(email);
     return json(res,200,{data:result});
   }
-  // Đăng nhập bằng mã Authenticator: chỉ qua máy này / mạng nội bộ / Tailscale; sai thì cùng một câu (không lộ email nào đã bật).
+  // Đăng nhập bằng mã Authenticator: chỉ qua máy này / mạng nội bộ / Tailscale (kể cả địa chỉ HTTPS của Tailscale Serve), và chỉ trên thiết bị
+  // đã từng đăng nhập bằng mật khẩu với đúng email này (cookie thiết bị tin cậy, xem trustedDevices); sai thì cùng một câu (không lộ email nào đã bật).
   if(req.method==='POST'&&url.pathname==='/api/auth/login-code'){
-    const address=req.socket.remoteAddress||'unknown';
-    if(!totp.isLocalNetwork(address,req.headers))throw Object.assign(new Error('Đăng nhập bằng mã chỉ dùng được qua Tailscale hoặc mạng nội bộ. Hãy dùng mật khẩu.'),{status:403});
+    const address=totp.clientAddress(req.socket.remoteAddress,req.headers);
+    if(!totp.isLocalNetwork(req.socket.remoteAddress,req.headers))throw Object.assign(new Error('Đăng nhập bằng mã chỉ dùng được qua Tailscale hoặc mạng nội bộ. Hãy dùng mật khẩu.'),{status:403});
     const input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase(),code=String(input.code||'').replace(/\s/g,'');
     if(!email||email.length>200||!/^\d{6}$/.test(code))throw badRequest('Nhập email và mã 6 số trong ứng dụng Authenticator.');
     const wait=Math.max(codeLimiters.address.wait(address),codeLimiters.everyone.wait('*'),codeLimiters.email.wait(email));
     if(wait){res.setHeader('Retry-After',String(wait));throw Object.assign(new Error(`Nhập sai quá nhiều lần. Thử lại sau ${Math.ceil(wait/60)} phút.`),{status:429})}
+    const device=deviceOf(req);
+    if(device?.email!==email)return json(res,403,{message:'Lần đầu trên thiết bị này hãy đăng nhập bằng mật khẩu. Từ lần sau mới dùng được mã Authenticator.',code:'device_untrusted'});
     const entry=totpLogins()[email],step=entry?totp.verify(entry.secret,code,{lastStep:entry.lastStep??null}):null;
     if(step===null){codeLimiters.address.fail(address);codeLimiters.everyone.fail('*');codeLimiters.email.fail(email);console.error(`Đăng nhập bằng mã sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mã không đúng (hoặc email này chưa bật đăng nhập bằng mã).'),{status:401})}
-    saveTotpLogin(email,{...entry,lastStep:step,lastUsedAt:new Date().toISOString()});
+    saveTotpLogin(email,{...entry,lastStep:step,lastUsedAt:new Date().toISOString()});touchDevice(device);
     const result=await startLoginSession(res,email,address,'mã Authenticator');
     codeLimiters.address.reset(address);codeLimiters.email.reset(email);
     return json(res,200,{data:result});
@@ -1629,7 +1633,7 @@ async function handleAuth(req,res,url,session){
   if(url.pathname.startsWith('/api/auth/totp')){
     if(!session)throw Object.assign(new Error('Cần đăng nhập.'),{status:401});
     const email=session.email,entry=totpLogins()[email],localNetwork=totp.isLocalNetwork(req.socket.remoteAddress,req.headers);
-    if(req.method==='GET'&&url.pathname==='/api/auth/totp')return json(res,200,{data:{email,enabled:Boolean(entry),enabledAt:entry?.enabledAt||null,lastUsedAt:entry?.lastUsedAt||null,localNetwork}});
+    if(req.method==='GET'&&url.pathname==='/api/auth/totp')return json(res,200,{data:{email,enabled:Boolean(entry),enabledAt:entry?.enabledAt||null,lastUsedAt:entry?.lastUsedAt||null,localNetwork,trustedDevice:deviceOf(req)?.email===email}});
     if(req.method==='POST'&&url.pathname==='/api/auth/totp/setup'){
       const secret=totp.generateSecret();store.saveSetting('totp_pending',{...totpPending(),[email]:{secret,at:Date.now()}});
       const uri=totp.otpauthUri({secret,account:email});
@@ -1655,7 +1659,7 @@ async function handleAuth(req,res,url,session){
   // (mailsink.js) → handleFireflyMail gửi email tiếng Việt qua SMTP thật, link về trang đặt lại của app ví. Luôn trả cùng một câu (không lộ email
   // nào có tài khoản); chỉ email đang sở hữu hồ sơ trong app mới được chuyển cho Firefly.
   if(req.method==='POST'&&url.pathname==='/api/auth/forgot'){
-    const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase();
+    const address=totp.clientAddress(req.socket.remoteAddress,req.headers),input=await readJsonBody(req),email=String(input.email||'').trim().toLowerCase();
     if(!email||email.length>200||!/^[^@\s]+@[^@\s]+$/.test(email))throw badRequest('Nhập email của tài khoản.');
     if(!smtp||!mailSinkPort||!walletPublicUrl)throw Object.assign(new Error('App chưa cấu hình gửi email nên chưa đặt lại mật khẩu được.'),{status:503});
     const wait=Math.max(forgotLimiters.address.wait(address),forgotLimiters.email.wait(email));
@@ -1670,7 +1674,7 @@ async function handleAuth(req,res,url,session){
   }
   // Đặt mật khẩu mới bằng mã trong link: Firefly kiểm mã và tự băm mật khẩu. Xong thì đăng xuất mọi phiên cũ của email này rồi đăng nhập luôn.
   if(req.method==='POST'&&url.pathname==='/api/auth/reset'){
-    const address=req.socket.remoteAddress||'unknown',input=await readJsonBody(req);
+    const address=totp.clientAddress(req.socket.remoteAddress,req.headers),input=await readJsonBody(req);
     const email=String(input.email||'').trim().toLowerCase(),token=String(input.token||''),password=String(input.password||'');
     if(!email||!/^[A-Za-z0-9]{20,128}$/.test(token))throw badRequest('Link đặt lại không hợp lệ. Hãy yêu cầu link mới.');
     // Firefly giữ mã 60 phút; app ví chỉ nhận link trong 15 phút kể từ lúc gửi email (và chỉ link do chính app ví gửi).
@@ -1682,22 +1686,23 @@ async function handleAuth(req,res,url,session){
     const result=await auth.resetFireflyPassword(fireflyUrl,{email,token,password},{hostHeader:fireflyHostHeader});
     if(!result.ok){forgotLimiters.reset.fail(address);throw Object.assign(new Error(result.errors.join(' ')),{status:400})}
     forgetResetLink(token);
-    const closed=store.deleteAuthSessionsOf(email);
+    const closed=store.deleteAuthSessionsOf(email);forgetDevicesOf(email);
     console.log(`[mail] Đã đặt lại mật khẩu Firefly: ${email} từ ${address} (đăng xuất ${closed} phiên cũ)`);
-    const started=await startLoginSession(res,email,address,'đặt lại mật khẩu').catch(error=>{if(error.status===403)return null;throw error});
+    const started=await startLoginSession(res,email,address,'đặt lại mật khẩu',{trustDevice:req}).catch(error=>{if(error.status===403)return null;throw error});
     return json(res,200,{data:{reset:true,loggedIn:Boolean(started)}});
   }
   throw Object.assign(new Error('Không tìm thấy.'),{status:404});
 }
 // Tạo phiên cho email đã xác thực (mật khẩu Firefly đúng, hoặc vừa đặt lại mật khẩu). Chỉ user Firefly giữ token của ít nhất một hồ sơ mới được vào.
-async function startLoginSession(res,email,address,how){
+// trustDevice (yêu cầu đăng nhập bằng mật khẩu): ghi nhớ thiết bị này cho email (cookie finwealth_device) để lần sau đăng nhập được bằng mã.
+async function startLoginSession(res,email,address,how,{trustDevice=null}={}){
   const owners=await profileOwners();rememberOwners(owners);
   const mine=owners.filter(item=>item.email===email);
   if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Personal Finwealth.'),{status:403});
   const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
   store.createAuthSession({tokenHash:auth.hash(token),email,owner,profileIds:owner?[]:mine.map(item=>item.id),expiresAt:new Date(Date.now()+auth.SESSION_MS).toISOString()});
   console.log(`Đăng nhập (${how}): ${email} (${owner?'chủ':'chỉ hồ sơ riêng'}) từ ${address}`);
-  res.setHeader('Set-Cookie',auth.sessionCookie(token,auth.SESSION_MS/1000));
+  res.setHeader('Set-Cookie',[auth.sessionCookie(token,auth.SESSION_MS/1000),...(trustDevice?[rememberDevice(trustDevice,email)]:[])]);
   return {email,owner};
 }
 // Chủ của từng hồ sơ là user Firefly đang giữ token đó.
@@ -3125,6 +3130,23 @@ const forgetResetLink=token=>{const all=resetLinks();delete all[auth.hash(token)
 // mạng nội bộ hoặc Tailscale và không qua proxy (totp.isLocalNetwork); từ nơi khác vẫn phải dùng mật khẩu. app_settings 'totp_logins' =
 // {email: {secret, enabledAt, lastStep}} (lastStep chặn dùng lại một mã), 'totp_pending' = {email: {secret, at}} (khóa chờ xác nhận, 15 phút).
 const totpLogins=()=>store.setting('totp_logins')||{};
+// Thiết bị tin cậy cho đăng nhập bằng mã: lần đầu trên một thiết bị (mỗi trình duyệt; app cài trên màn hình chính có cookie riêng) phải đăng nhập
+// bằng MẬT KHẨU; khi đó app gắn cookie finwealth_device (HttpOnly, SameSite=Strict, 400 ngày tính từ lần dùng cuối) với email đó. Đăng nhập bằng mã
+// chỉ nhận khi thiết bị có cookie này của đúng email. "Đăng xuất mọi nơi" và đặt lại mật khẩu xóa các thiết bị của email.
+// app_settings 'totp_devices' = {băm cookie: {email, at, lastUsedAt}} (chỉ lưu băm; quá 400 ngày không dùng thì bỏ; giữ tối đa 300 thiết bị gần nhất).
+const DEVICE_COOKIE='finwealth_device',DEVICE_MS=400*24*3600_000;
+const deviceCookie=(token,maxAgeSeconds)=>`${DEVICE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
+const trustedDevices=()=>{const now=Date.now();return Object.fromEntries(Object.entries(store.setting('totp_devices')||{}).filter(([,item])=>now-Date.parse(item.lastUsedAt||item.at)<=DEVICE_MS))};
+const saveDevices=all=>store.saveSetting('totp_devices',Object.fromEntries(Object.entries(all).sort(([,a],[,b])=>Date.parse(b.lastUsedAt)-Date.parse(a.lastUsedAt)).slice(0,300)));
+function deviceOf(req){const token=cookieValue(req,DEVICE_COOKIE);if(!/^[0-9a-f]{64}$/.test(token||''))return null;const key=auth.hash(token),item=trustedDevices()[key];return item?{key,...item}:null}
+function rememberDevice(req,email){
+  const all=trustedDevices(),old=deviceOf(req);if(old)delete all[old.key];   // cookie cũ (có thể của email khác) thay bằng cookie mới
+  const token=auth.newSessionToken(),now=new Date().toISOString();
+  all[auth.hash(token)]={email,at:now,lastUsedAt:now};saveDevices(all);
+  return deviceCookie(token,DEVICE_MS/1000);
+}
+function touchDevice(device){const all=trustedDevices();if(!all[device.key])return;all[device.key].lastUsedAt=new Date().toISOString();saveDevices(all)}
+function forgetDevicesOf(email){const all=trustedDevices();for(const [key,item] of Object.entries(all))if(item.email===email)delete all[key];saveDevices(all)}
 const saveTotpLogin=(email,value)=>{const all=totpLogins();if(value)all[email]=value;else delete all[email];store.saveSetting('totp_logins',all)};
 const totpPending=()=>{const all=store.setting('totp_pending')||{},now=Date.now();return Object.fromEntries(Object.entries(all).filter(([,item])=>now-item.at<=15*60_000))};
 const codeLimiters={address:auth.createFailureLimiter({max:5,windowMs:15*60_000}),email:auth.createFailureLimiter({max:5,windowMs:15*60_000}),everyone:auth.createFailureLimiter({max:30,windowMs:15*60_000})};
