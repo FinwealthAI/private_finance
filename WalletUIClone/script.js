@@ -128,12 +128,22 @@ document.addEventListener('DOMContentLoaded', () => {
     repay: { source:'asset', destination:'debt', sl:'Tài khoản trả tiền', dl:'Khoản nợ cần trả' }
   };
 
+  // Thanh tải mỏng trên cùng (#loadBar): hiện khi có yêu cầu dữ liệu chạy quá 200 ms (đổi trang, mở báo cáo, lưu…), để biết app đang làm việc.
+  // Mọi lần lấy dữ liệu đều qua api() (kể cả goals/gift-book/goal-breakdown được truyền api), trừ luồng chat cố vấn đã có hiệu ứng riêng.
+  const loadBar={busy:0,timer:null};
+  function loadBarStart(){if(loadBar.busy++===0){clearTimeout(loadBar.timer);loadBar.timer=setTimeout(()=>$('#loadBar')?.classList.add('on'),200)}}
+  function loadBarEnd(){loadBar.busy=Math.max(0,loadBar.busy-1);if(loadBar.busy)return;clearTimeout(loadBar.timer);$('#loadBar')?.classList.remove('on')}
+  // Màn hình khởi động (#bootSplash trong index.html): mờ dần khi dữ liệu trang đầu đã về.
+  function bootDone(){const splash=$('#bootSplash');if(!splash||splash.classList.contains('done'))return;splash.classList.add('done');setTimeout(()=>splash.remove(),400)}
   async function api(path, options = {}) {
-    const response = await fetch(`/api${path}`, { ...options, headers:{'Content-Type':'application/json', ...(options.headers || {})} });
-    const body = await response.json().catch(() => ({}));
-    if (response.status === 401 && body.code === 'unauthenticated') { location.reload(); throw new Error('Phiên đăng nhập đã hết hạn.'); }
-    if (!response.ok) throw new Error(body.message || body.error || `Firefly HTTP ${response.status}`);
-    return body;
+    loadBarStart();
+    try {
+      const response = await fetch(`/api${path}`, { ...options, headers:{'Content-Type':'application/json', ...(options.headers || {})} });
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && body.code === 'unauthenticated') { location.reload(); throw new Error('Phiên đăng nhập đã hết hạn.'); }
+      if (!response.ok) throw new Error(body.message || body.error || `Firefly HTTP ${response.status}`);
+      return body;
+    } finally { loadBarEnd(); }
   }
   function invalidateLoaded(){state.fullLoaded=false;for(const key of Object.keys(state.loadedAt))state.loadedAt[key]=0;state.reportCache={}}
   function toast(message, error = false) {
@@ -5156,7 +5166,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#txnDate').addEventListener('blur',()=>{const parsed=parseVietnamDateTime($('#txnDate').value);if(parsed)$('#txnDate').value=parsed.display});
   $('#txnDatePickerBtn').addEventListener('click',()=>{const picker=$('#txnDatePicker'),parsed=parseVietnamDateTime($('#txnDate').value);picker.value=parsed?parsed.iso:formatDateTimeLocal(new Date());try{picker.showPicker()}catch{picker.focus()}});
   $('#txnDatePicker').addEventListener('change',event=>{const match=event.target.value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);if(!match)return;const [year,month,day,hour,minute]=match.slice(1).map(Number);$('#txnDate').value=formatVietnamDateTime(new Date(year,month-1,day,hour,minute))});
-  const now=new Date();$('#txnMonth').value=currentMonth();$('#budgetMonth').value=currentMonth();$('#billMonth').value=currentMonth();$('#txnDate').value=formatVietnamDateTime(now); attachStaticTips();lucide.createIcons();state.booted=true;loadProfiles().then(()=>{if(!resumeGoalCompletion())setTimeout(maybeShowDuePopup,1200)});load().then(ensureCategories);
+  const now=new Date();$('#txnMonth').value=currentMonth();$('#budgetMonth').value=currentMonth();$('#billMonth').value=currentMonth();$('#txnDate').value=formatVietnamDateTime(now); attachStaticTips();lucide.createIcons();state.booted=true;const profilesReady=loadProfiles().then(()=>{if(!resumeGoalCompletion())setTimeout(maybeShowDuePopup,1200)}),firstLoad=load();firstLoad.then(ensureCategories);Promise.allSettled([profilesReady,firstLoad]).then(bootDone);
 });
 
 // Nút con mắt trong ô mật khẩu: xem / ẩn mật khẩu đang gõ (giống trang đăng nhập). Chỉ đổi kiểu ô, không đụng giá trị (an toàn với bộ gõ tiếng Việt);

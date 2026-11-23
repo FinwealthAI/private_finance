@@ -58,6 +58,15 @@ test('service worker: không lưu gì vào máy, chỉ thay trang lỗi khi khô
   assert.equal(await navigate(()=>{throw new Error('không được gọi')},{method:'POST'}),null);
 });
 
+test('màn hình khởi động + thanh tải: có sẵn trong trang, tắt khi dữ liệu trang đầu về, tự tắt nếu quá lâu',()=>{
+  const html=read('index.html'),js=read('script.js');
+  assert.ok(html.indexOf('id="bootSplash"')>0&&html.indexOf('id="bootSplash"')<html.indexOf('class="app-shell"'),'màn hình khởi động nằm trước khung app');
+  assert.match(html,/splash\.classList\.add\('done'\)[\s\S]*?25000/,'quá 25 giây thì tự tắt (lỗi tải script)');
+  assert.match(html,/id="loadBar"/);
+  assert.match(js,/Promise\.allSettled\(\[profilesReady,firstLoad\]\)\.then\(bootDone\)/,'tắt khi hồ sơ + dữ liệu trang đầu về (kể cả lỗi)');
+  assert.match(js,/async function api\(path, options = \{\}\) \{\n    loadBarStart\(\);\n    try \{[\s\S]*?\} finally \{ loadBarEnd\(\); \}/,'mọi lần gọi api đều bật/tắt thanh tải');
+});
+
 test('máy chủ: sw.js + icon tải được khi chưa đăng nhập, trang nào cũng khai báo app',{timeout:60_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-app-install-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
   fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'}],groups:[]}));

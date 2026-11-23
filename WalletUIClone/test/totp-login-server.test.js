@@ -39,8 +39,14 @@ test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale S
   });
   const ready=device();
   for(let i=0;i<100;i++){try{if((await call(ready,'GET','/manifest.webmanifest')).status===200)break}catch{}await new Promise(resolve=>setTimeout(resolve,100))}
-  let step=totp.stepAt(Date.now())-1;const nextCode=(key=secret)=>totp.codeAt(key,step++);   // mỗi lần đúng dùng một bước mới (±1 bước được nhận)
-  const loginCode=(dev,{email=OWNER,code,headers}={})=>call(dev,'POST','/api/auth/login-code',{body:{email,code:code??nextCode()},headers});
+  // Mã đúng cho lần đăng nhập kế tiếp: bước mới hơn bước đã dùng (mỗi mã một lần) và trong ±1 bước so với ĐỒNG HỒ LÚC GỬI. Tính ngay lúc dùng,
+  // và nếu đang sát ranh giới 30 giây thì chờ qua ranh giới — tránh test chập chờn khi máy chủ kiểm mã đúng lúc vừa sang bước mới.
+  const STEP_MS=totp.STEP_SECONDS*1000;let used=-Infinity;
+  const nextCode=async(key=secret)=>{
+    const into=Date.now()%STEP_MS;if(into>STEP_MS-1500)await new Promise(resolve=>setTimeout(resolve,STEP_MS-into+100));
+    used=Math.max(used+1,totp.stepAt(Date.now())-1);return totp.codeAt(key,used);
+  };
+  const loginCode=async(dev,{email=OWNER,code,headers}={})=>call(dev,'POST','/api/auth/login-code',{body:{email,code:code??await nextCode()},headers});
   const loginPassword=(dev,{email=OWNER,password=PASSWORDS[OWNER],headers}={})=>call(dev,'POST','/api/auth/login',{body:{email,password},headers});
 
   const phone=device();
@@ -62,7 +68,7 @@ test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale S
   });
   await t.test('thiết bị đã tin cậy: đăng nhập bằng mã qua Tailscale Serve và trực tiếp; mã dùng rồi bị từ chối',async()=>{
     await call(phone,'POST','/api/auth/logout',{headers:SERVE});assert.ok(!phone.jar.has('finwealth_session'));assert.ok(phone.jar.has('finwealth_device'),'đăng xuất thường vẫn nhớ thiết bị');
-    const code=nextCode(),viaServe=await loginCode(phone,{code,headers:SERVE});
+    const code=await nextCode(),viaServe=await loginCode(phone,{code,headers:SERVE});
     assert.equal(viaServe.status,200,viaServe.raw);assert.ok(phone.jar.has('finwealth_session'));
     assert.ok(!viaServe.cookies.some(line=>line.startsWith('finwealth_device=')),'đăng nhập bằng mã không tự gia hạn tin cậy bằng cookie mới');
     assert.equal((await loginCode(phone,{code,headers:SERVE})).status,401,'mỗi mã một lần');
