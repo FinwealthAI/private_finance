@@ -3499,3 +3499,108 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .report-more-amount { font-weight:600; text-align:right; }
 .report-more-pct { grid-column:1 / -1; color:var(--text-s,#6b7280); font-size:11px; }
 .chart-btn:disabled { opacity:.5; cursor:not-allowed; }
+
+/* ===== Điện thoại — thu gọn khung màn hình (2026-11-23) =====
+   Trước đây trang Tài khoản / Ghi chép mất ~450px (nửa màn hình) cho tiêu đề, bộ lọc, tổng rồi mới tới dòng đầu tiên.
+   Khối này để sau cùng nên thắng các quy tắc cùng độ ưu tiên ở trên (kể cả @media 720px/600px/520px cũ). */
+@media (max-width:860px) {
+  /* Khung trang: lề 10px, tiêu đề 18px nằm cùng hàng với nút thao tác (tiêu đề tự co/xuống dòng nếu chật) */
+  .page, #page-wallet, #page-transactions, #page-bills, #page-reports { padding:10px 10px 16px; }
+  .page-header, #page-wallet .page-header, #page-transactions .page-header, #page-bills .page-header, #page-reports .page-header { flex-wrap:nowrap; gap:8px; margin-bottom:10px; }
+  .page-header h1, #page-transactions .page-header h1, #page-bills .page-header h1 { flex:1 1 auto; min-width:0; font-size:18px; line-height:1.25; }
+  .page-actions { flex:none; gap:6px; }
+  .page-actions .icon-action-btn { width:40px; height:40px; }
+  .page-actions .primary-action-btn { height:40px; padding:0 12px; white-space:nowrap; }
+  /* Tài khoản: thanh tab ngay dưới header đã đủ rõ (thanh tab đáy cũng sáng "Tài khoản") → bỏ tiêu đề "Danh sách tài khoản".
+     Báo cáo: ô "Loại" đã nêu báo cáo nào → bỏ chữ "Báo cáo". */
+  #page-wallet > .page-header, #page-reports .page-header h1 { display:none; }
+  .report-view-picker { height:44px; }
+
+  /* Tài khoản: tab gọn, thẻ nội dung lề 12px, các khối cách nhau 12px thay vì 24px */
+  #page-wallet > .wallet-panel > .wallet-tabs .w-tab { padding:10px 12px; font-size:13.5px; }
+  #page-wallet > .wallet-panel > .w-tab-content.active { padding:12px; gap:12px; border-radius:14px; }
+  #page-wallet .wfilter-right .icon-action-btn, #page-wallet .wfilter-right .primary-action-btn { height:44px; }
+  #page-wallet .wfilter-right .icon-action-btn { width:44px; }
+
+  /* Tài khoản thanh khoản: tìm kiếm + loại + làm mới chung MỘT hàng 44px (trước là 2 hàng 48px) */
+  #page-wallet .wallet-filter-bar { grid-template-columns:minmax(0,1fr) auto 44px; gap:8px; }
+  #page-wallet .w-search { grid-column:1; height:44px; padding:0 12px; gap:8px; }
+  #page-wallet .w-select { grid-column:2; grid-row:1; width:118px; height:44px; padding:0 28px 0 10px; }
+  #page-wallet .w-select > span { display:none; }
+  #page-wallet .w-select select { width:100%; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #page-wallet .w-select > svg { position:absolute; right:8px; top:50%; margin-top:-8px; pointer-events:none; }
+  #page-wallet .wfilter-right .icon-action-btn { grid-column:3; }
+  #page-wallet .wfilter-right .subaccount-btn { grid-column:1 / -1; justify-content:center; height:40px; }
+
+  /* Đang hoạt động / Đã tắt bên trái, Tổng thanh khoản bên phải: chung một hàng; không đủ chỗ (số tiền dài) thì tổng tự xuống hàng */
+  #page-wallet > .wallet-panel > #wc-my-accounts.active { flex-direction:row; flex-wrap:wrap; align-items:center; gap:12px 10px; }
+  #wc-my-accounts > * { flex:1 1 100%; min-width:0; }
+  #wc-my-accounts > #walletViewTabs { flex:0 0 auto; margin:0; }
+  #wc-my-accounts > .wallet-total-line { flex:1 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:1px; font-size:0; line-height:1.2; text-align:right; }
+  #wc-my-accounts > .wallet-total-line > span { font-size:11.5px; color:var(--text-muted); }
+  #wc-my-accounts > .wallet-total-line > strong { margin:0; font-size:17px; text-decoration:none; white-space:nowrap; }
+  .sav-view-tabs { padding:3px; gap:2px; border-radius:9px; }
+  .sav-view-tab { gap:6px; padding:6px 10px; font-size:12.5px; }
+  .sav-view-tab span { min-width:18px; padding:0 6px; font-size:11.5px; }
+
+  /* Thẻ tài khoản: icon 34px, loại tài khoản thẳng hàng dưới tên (cùng hàng với nút thao tác), lề 10px.
+     Nút "Ngừng hoạt động" nhanh bị ẩn: vẫn có trong menu ⋮, và bấm nhầm trên điện thoại thì khó thấy. */
+  #page-wallet .wallet-table tbody tr, #page-wallet .wallet-table tbody tr:nth-child(odd), #page-wallet .wallet-table tbody tr:hover { gap:4px 10px; margin-bottom:8px; padding:10px 12px; }
+  #page-wallet .wallet-account-icon { width:34px; height:34px; border-radius:9px; }
+  #page-wallet .wallet-account-icon svg { width:18px; height:18px; }
+  #page-wallet .wallet-table td:nth-child(4) { padding-left:44px; font-size:12px; line-height:1.35; }
+  #page-wallet .wallet-row-actions button { width:34px; height:34px; }
+  #page-wallet .wallet-row-actions > button[data-account-action="toggle"][data-active="true"] { display:none; }
+
+  /* Phân trang: một hàng (Tổng số bên trái, điều khiển bên phải); bỏ chữ "Số dòng/trang" và nút về trang đầu/cuối */
+  .wallet-pagination { flex-direction:row; align-items:center; justify-content:space-between; gap:8px; font-size:13px; }
+  .wallet-page-controls { gap:4px; flex-wrap:nowrap; }
+  .wallet-page-controls > span, .wallet-page-controls > button:first-of-type, .wallet-page-controls > button:last-of-type { display:none; }
+  .wallet-page-controls select { width:64px; min-width:0; height:36px; padding:0 8px; }
+  .wallet-page-controls > strong { margin:0 2px; white-space:nowrap; }
+  .wallet-page-controls button { width:34px; height:34px; }
+
+  /* Ghi chép: thẻ lề 12px, bộ lọc 44px, Tổng thu / Tổng chi chung một hàng */
+  .txn-history-card { padding:12px; gap:10px; border-radius:14px; }
+  #page-transactions .txn-filter-bar { gap:8px; }
+  #page-transactions .txn-filter-bar .w-search { flex:0 0 calc(100% - 52px); width:calc(100% - 52px); height:44px; }
+  #page-transactions .txn-filters-right .icon-action-btn { flex:0 0 44px; width:44px; height:44px; }
+  #page-transactions .txn-filter-bar .w-select { flex:1 1 calc(50% - 4px); min-height:44px; padding:4px 28px 4px 10px; }
+  #page-transactions .w-select > span { font-size:10.5px; }
+  #page-transactions .txn-summary-strip { flex-direction:row; flex-wrap:wrap; align-items:flex-start; gap:6px 22px; margin:0; }
+  #page-transactions .strip-card > div { flex-direction:column; align-items:flex-start; gap:0; }
+  #page-transactions .strip-label { font-size:11.5px; color:var(--text-muted); }
+  #page-transactions .strip-val { margin:0; font-size:16px; text-decoration:none; }
+
+  /* Thẻ giao dịch: lề 10px, icon hạng mục 30px; tên tài khoản và số dư sau giao dịch chung một dòng */
+  #page-transactions .txn-table tbody tr[data-txn-row] { gap:4px 10px; margin-bottom:8px; padding:10px 12px; }
+  #page-transactions .txn-category-icon { width:30px; height:30px; margin-right:8px; }
+  #page-transactions .txn-category-icon svg { width:17px; height:17px; }
+  #page-transactions .txn-account-cell > div { flex-direction:row; flex-wrap:wrap; align-items:baseline; gap:0 6px; }
+  #page-transactions .txn-row-actions button { width:34px; height:34px; }
+
+  /* Sổ tiết kiệm: 4 ô tổng quan 2×2 gọn (trước 1 cột, cao ~300px) */
+  .savings-summary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+  .sav-sum-card { padding:10px; gap:8px; }
+  .sav-sum-icon { width:32px; height:32px; border-radius:9px; }
+  .sav-sum-icon svg { width:17px; height:17px; }
+  .sav-sum-card .card-label { font-size:10.5px; }
+  .sav-sum-card .card-value { font-size:15px; overflow-wrap:anywhere; }
+  /* Thẻ sổ tiết kiệm: lề 12px, 6 ô thông tin xếp 3 cột (4 cột làm "70.000.000 đ" và nhãn gãy dòng) */
+  .savings-list { gap:10px; }
+  .sav-card-header { padding:12px 12px 10px; }
+  .sav-title-row { gap:10px; }
+  .sav-icon { width:34px; height:34px; }
+  .sav-card-body { padding:12px; }
+  .sav-info-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 8px; margin-bottom:12px; }
+  .sav-info-label { font-size:10px; letter-spacing:.2px; }
+  .sav-card-footer { padding:10px 12px; }
+
+  /* Mục tiêu: nút "Nhập từ tệp" chỉ còn icon (chữ vẫn trong nút cho trình đọc màn hình, có title) để tiêu đề + 3 nút vừa một hàng */
+  .page-actions .goal-text-btn { width:40px; padding:0; gap:0; font-size:0; }
+}
+/* Điện thoại hẹp (≤400px, vd. iPhone SE/mini): tổng thanh khoản thành một dòng riêng ngay dưới bộ lọc (nhãn trái, số phải) */
+@media (max-width:400px) {
+  #wc-my-accounts > .wallet-filter-bar { order:-2; }
+  #wc-my-accounts > .wallet-total-line { order:-1; flex-basis:100%; flex-direction:row; justify-content:space-between; align-items:baseline; }
+}
