@@ -5115,7 +5115,9 @@ document.addEventListener('DOMContentLoaded', () => {
     advisorScopeLabel(current?`${current.name}${current.group?' (nhóm)':''}`:'');
     const setup=$('#advisorSetup');
     setup.hidden=enabled;
-    setup.innerHTML=enabled?'':`<strong>Cố vấn chưa được bật.</strong> ${advisor.status.error?esc(advisor.status.error):state.session?.owner?'Cần khóa API: tạo tệp <code>firefly-iii/import/anthropic.env</code> với dòng <code>ANTHROPIC_API_KEY=...</code> (hoặc dùng OpenRouter: <code>ADVISOR_COMPAT=openrouter</code> và <code>OPENROUTER_API_KEY=...</code>) rồi chạy <code>docker compose up -d wallet-ui</code>.':'Hãy nhờ người quản trị bật tính năng này.'}`;
+    // Tắt: nói rõ lý do (máy chủ trả disabledReason) — chủ thấy cách bật mô hình nội bộ, người khác chỉ thấy là đang tạm tắt.
+    const reason=advisor.status.error||advisor.status.disabledReason||'';
+    setup.innerHTML=enabled?'':`<strong>Cố vấn AI đang tạm tắt.</strong> Để số liệu tài chính không rời khỏi nhà, cố vấn chỉ chạy bằng mô hình AI nội bộ, không gửi dữ liệu ra dịch vụ bên ngoài.${state.session?.owner?`${reason?` <br><small>${esc(reason)}</small>`:''}<br>Cách bật: chạy một mô hình AI (Ollama, llama.cpp, LM Studio…) trên máy trong mạng riêng, đặt <code>ADVISOR_LOCAL_URL</code> và <code>ADVISOR_MODEL</code> trong <code>firefly-iii/import/anthropic.env</code> rồi tạo lại container wallet-ui.`:' Khi có mô hình nội bộ, cố vấn sẽ hoạt động lại.'}`;
     $('#advisorForm').hidden=!enabled;
     renderAdvisorFiles();
     renderAdvisorThread();

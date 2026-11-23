@@ -267,16 +267,16 @@ function firstJson(text){
   return null;
 }
 async function callModel(config,text,{fileName}){
-  const Anthropic=require('@anthropic-ai/sdk');
-  const client=new Anthropic({apiKey:config.apiKey||undefined,authToken:config.authToken||undefined,...(config.baseURL?{baseURL:config.baseURL}:{}),maxRetries:1,timeout:150_000});
+  // Cùng cổng gọi AI với cố vấn (advisor-llm.js): cùng chính sách dữ liệu (mặc định chỉ mô hình chạy nội bộ, OpenRouter bị chặn).
+  const client=require('./advisor-llm').createLlm(config);
   const user=`Tên tệp: ${fileName||'(không tên)'}\n<tep>\n${text}\n</tep>\nGọi công cụ submit_breakdown đúng một lần.`;
   const base={model:config.model,max_tokens:12000,system:SYSTEM,messages:[{role:'user',content:user}]};
   let message;
-  try{message=await client.messages.create({...base,tools:[TOOL],tool_choice:{type:'tool',name:TOOL.name}})}
+  try{message=await client.create({...base,tools:[TOOL],tool_choice:{type:'tool',name:TOOL.name}})}
   catch(error){
-    // Một số model qua OpenRouter không nhận tool_choice bắt buộc: thử lại, xin JSON thuần trong câu trả lời.
-    if(!(error instanceof Anthropic.BadRequestError))throw error;
-    message=await client.messages.create({...base,messages:[{role:'user',content:`${user}\nKhông gọi được công cụ: hãy trả lời CHỈ bằng một đối tượng JSON đúng lược đồ sau.\n${JSON.stringify(TOOL.input_schema)}`}]});
+    // Một số model (nhất là model nhỏ chạy nội bộ) không nhận tool_choice bắt buộc: thử lại, xin JSON thuần trong câu trả lời.
+    if(!(error?.status===400||error?.status===422||error?.code==='bad_request'))throw error;
+    message=await client.create({...base,messages:[{role:'user',content:`${user}\nKhông gọi được công cụ: hãy trả lời CHỈ bằng một đối tượng JSON đúng lược đồ sau.\n${JSON.stringify(TOOL.input_schema)}`}]});
   }
   const call=message.content.find(block=>block.type==='tool_use'&&block.name===TOOL.name);
   const output=call?.input||firstJson(message.content.filter(block=>block.type==='text').map(block=>block.text).join('\n'));

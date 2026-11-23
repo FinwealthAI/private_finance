@@ -404,6 +404,8 @@ function openDatabase(file){
     recordGoalSnapshots(rows){transaction(()=>{for(const row of rows)goalSql.upsertSnapshot.run(row.goalId,row.day,row.amount)})},
     // ----- Sổ hiếu hỉ -----
     giftPeople(ownerId){return db.prepare('SELECT * FROM gift_people WHERE owner_id=? ORDER BY group_label,name').all(ownerId).map(giftPersonRow)},
+    // Tên mọi người trong mọi sổ hiếu hỉ (kể cả tên gọi khác): chỉ để cố vấn che tên trước khi gửi câu hỏi cho bộ định tuyến.
+    giftPeopleNames(){const names=new Set();for(const row of db.prepare('SELECT name,aliases FROM gift_people').all()){names.add(row.name);try{for(const alias of JSON.parse(row.aliases||'[]'))if(typeof alias==='string')names.add(alias)}catch{}}return [...names]},
     giftPerson(id){const row=db.prepare('SELECT * FROM gift_people WHERE id=?').get(id);return row?giftPersonRow(row):null},
     // Thêm hoặc cập nhật theo khóa (nhóm, tên): nhập lại cùng tệp không sinh bản trùng. Trả id.
     upsertGiftPerson(ownerId,person){

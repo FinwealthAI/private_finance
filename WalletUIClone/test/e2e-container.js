@@ -1,5 +1,6 @@
 // Kiểm thử đầu-cuối chạy TRONG container wallet_ui, trên dữ liệu thật nhưng KHÔNG gọi Anthropic thật:
-//   1. tạo tệp firefly-iii/import/anthropic.env với  ANTHROPIC_API_KEY=test  và  ANTHROPIC_BASE_URL=http://127.0.0.1:9911, chạy lại container
+//   1. tạo tệp firefly-iii/import/anthropic.env với  ADVISOR_PROVIDER=anthropic  ANTHROPIC_API_KEY=test  ANTHROPIC_BASE_URL=http://127.0.0.1:9911
+//      (127.0.0.1 nằm trong mạng riêng nên qua chính sách dữ liệu mặc định), chạy lại container
 //   2. docker cp test wallet_ui:/app/test && docker exec wallet_ui node /app/test/e2e-container.js
 //   3. xóa tệp anthropic.env (hoặc thay bằng khóa thật) rồi chạy lại container
 // Tạo hai phiên đăng nhập tạm (chủ và một người không phải chủ chỉ có hồ sơ Madam), hỏi cố vấn qua HTTP thật, đối chiếu dữ liệu model nhận được với phân quyền, rồi xóa sạch dấu vết.

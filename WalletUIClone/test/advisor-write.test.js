@@ -13,7 +13,7 @@ const tools=require('../advisor-tools');
 async function setup(script,{env={},decisions}={}){
   const mock=await startMockAnthropic(script),wallet=await startFakeWallet(),decide=decisions?await startMockDecisions(decisions):null;
   const store=actions.createProposalStore();
-  const config=advisorLib.loadConfig({ANTHROPIC_API_KEY:'test-key',ANTHROPIC_BASE_URL:mock.url,...(decide?{OPENROUTER_API_KEY:'dec-key',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free',ADVISOR_DECISION_URL:decide.url}:{}),...env});
+  const config=advisorLib.loadConfig({ADVISOR_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'test-key',ANTHROPIC_BASE_URL:mock.url,...(decide?{ADVISOR_DECISION_KEY:'dec-key',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free',ADVISOR_DECISION_URL:decide.url}:{}),...env});
   const advisor=advisorLib.createAdvisor({config,port:wallet.port,proposalStore:store});
   return {mock,wallet,decide,store,advisor,config,close:async()=>{await mock.close();await wallet.close();await decide?.close()}};
 }
@@ -43,6 +43,24 @@ test('định tuyến: model decisions chọn chuyên gia, code chạy NGAY chuy
     assert.equal(env.decide.requests[0].body.model,'parallel/decisions-fast:free');
     assert.deepEqual(Object.keys(env.decide.requests[0].body.questions),['primary','secondary']);
     assert.ok(Object.hasOwn(env.decide.requests[0].body.questions.primary.criteria,'bookkeeping'));
+  }finally{await env.close()}
+});
+
+test('định tuyến: câu hỏi gửi cho model decisions đã che số và tên đã biết; chuyên gia vẫn nhận câu gốc',async()=>{
+  const env=await setup((body,index)=>{
+    const system=typeof body.system==='string'?body.system:JSON.stringify(body.system);
+    if(/Bạn là chuyên gia "/.test(system))return {content:[text('Báo cáo: nên trả VIB Online trước.')],stop_reason:'end_turn'};
+    return {content:[text('Nên trả thẻ VIB Online trước.')],stop_reason:'end_turn'};
+  },{decisions:()=>({primary:'debt'})});
+  try{
+    const question='Thẻ VIB Online còn nợ 43.756.103 đ, Quỹ đen có 20 triệu, chị Hoa mượn 5tr: trả cái nào trước?';
+    const result=await env.advisor.ask({messages:[{role:'user',content:question}],today:'2026-11-09',cookieHeader:cookie(TOKEN_OWNER,'primary'),emit:()=>{},email:'chu@test.invalid',knownNames:()=>['VIB Online','Hoa']});
+    assert.equal(result.text,'Nên trả thẻ VIB Online trước.');
+    const sent=env.decide.requests[0].body.state.current_question;
+    assert.equal(sent,'Thẻ [tên] còn nợ [số] đ, [tên] có [số] triệu, chị [tên] mượn [số]tr: trả cái nào trước?','tên hồ sơ (Quỹ đen) lấy từ danh sách phạm vi, tên tài khoản / người từ knownNames');
+    assert.ok(!/\d|VIB|Hoa|Quỹ/.test(JSON.stringify(env.decide.requests[0].body)),'không số, không tên nào tới model decisions');
+    const specialist=env.mock.requests.find(request=>/Bạn là chuyên gia "/.test(typeof request.body.system==='string'?request.body.system:JSON.stringify(request.body.system)));
+    assert.match(JSON.stringify(specialist.body.messages),/43\.756\.103/,'chuyên gia (mô hình trong mạng riêng) vẫn nhận câu hỏi gốc');
   }finally{await env.close()}
 });
 

@@ -10,7 +10,7 @@ const tools=require('../advisor-tools');
 async function setup(script,env={}){
   const mock=await startMockAnthropic(script),wallet=await startFakeWallet();
   process.env.ANTHROPIC_BASE_URL=mock.url;
-  const config=advisorLib.loadConfig({ANTHROPIC_API_KEY:'test-key',ANTHROPIC_BASE_URL:mock.url,...env});
+  const config=advisorLib.loadConfig({ADVISOR_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'test-key',ANTHROPIC_BASE_URL:mock.url,...env});
   const advisor=advisorLib.createAdvisor({config,port:wallet.port});
   return {mock,wallet,advisor,close:async()=>{await mock.close();await wallet.close()}};
 }
@@ -251,21 +251,54 @@ test('selfTest: gọi công cụ calculate qua API (không đọc dữ liệu v�
   }finally{await env.close()}
 });
 
-test('chế độ OpenRouter: bỏ tham số riêng của Claude, dùng Bearer và đường Messages thường, giá model free = 0',async()=>{
-  const env=await setup(()=>({content:[text('ok')],stop_reason:'end_turn',usage:{input_tokens:900000,output_tokens:50000}}),{ANTHROPIC_API_KEY:'',OPENROUTER_API_KEY:'or-test-key',ADVISOR_COMPAT:'openrouter'});
-  try{
-    assert.equal(env.advisor.config.model,'nvidia/nemotron-3.5-super-vl:free');
-    const result=await ask(env.advisor);
-    const {body,headers,url}=env.mock.requests[0];
-    assert.equal(url,'/v1/messages');
-    assert.equal(headers.authorization,'Bearer or-test-key');
-    assert.equal(headers['anthropic-beta'],undefined);
-    for(const key of ['cache_control','output_config','fallbacks','betas','thinking'])assert.equal(body[key],undefined,key);
-    assert.equal(result.usd,0,'model :free không tính tiền nên không chạm trần chi phí');
-    assert.equal(result.text,'ok');
-  }finally{await env.close()}
-  const plain=advisorLib.loadConfig({ANTHROPIC_API_KEY:'',OPENROUTER_API_KEY:'x'});
-  assert.equal(plain.enabled,false,'có OPENROUTER_API_KEY nhưng chưa đặt ADVISOR_COMPAT thì không tự bật');
+test('OpenRouter bị tắt cho mô hình chat: cấu hình cũ không còn bật được cố vấn, không gọi đi đâu',async()=>{
+  const legacy=advisorLib.loadConfig({ADVISOR_COMPAT:'openrouter',OPENROUTER_API_KEY:'or-test-key',ADVISOR_MODEL:'nvidia/nemotron-3.5-super-vl:free',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free'});
+  assert.equal(legacy.enabled,false);assert.match(legacy.disabledReason,/OpenRouter đã tắt/);assert.equal(legacy.decision.enabled,false);
+  for(const env of [
+    {ADVISOR_PROVIDER:'anthropic',ADVISOR_DATA_POLICY:'cloud',ANTHROPIC_AUTH_TOKEN:'x',ANTHROPIC_BASE_URL:'https://openrouter.ai/api'},
+    {ADVISOR_PROVIDER:'local',ADVISOR_DATA_POLICY:'cloud',ADVISOR_LOCAL_URL:'https://openrouter.ai/api/v1',ADVISOR_MODEL:'m'},
+    {ADVISOR_PROVIDER:'openrouter',OPENROUTER_API_KEY:'x'}
+  ]){const config=advisorLib.loadConfig(env);assert.equal(config.enabled,false,JSON.stringify(env));assert.match(config.disabledReason,/OpenRouter/)}
+  // Bộ định tuyến: ngoại lệ duy nhất (chủ cho phép 2026-11-23) — đúng API decisions của OpenRouter, câu hỏi đã che; cần mô hình chat đang chạy.
+  const serverLater=advisorLib.loadConfig({ADVISOR_COMPAT:'openrouter',OPENROUTER_API_KEY:'or-key',ADVISOR_MODEL:'qwen3:14b',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free',ADVISOR_LOCAL_URL:'http://ollama:11434/v1'});
+  assert.deepEqual([serverLater.enabled,serverLater.provider,serverLater.decision.enabled,serverLater.decision.key,serverLater.decision.url],[true,'local',true,'or-key','https://openrouter.ai/api/alpha/decisions'],'có ADVISOR_LOCAL_URL thì bỏ qua dòng ADVISOR_COMPAT cũ; định tuyến dùng khóa OpenRouter');
+  for(const url of ['https://openrouter.ai/api/v1/chat/completions','https://api.example.com/api/alpha/decisions','https://openrouter.ai/api/alpha/decisions?model=x']){
+    const config=advisorLib.loadConfig({ADVISOR_LOCAL_URL:'http://ollama:11434/v1',ADVISOR_MODEL:'m',ADVISOR_DECISION_MODEL:'d',ADVISOR_DECISION_KEY:'k',ADVISOR_DECISION_URL:url});
+    assert.equal(config.decision.enabled,false,url);
+  }
+  assert.equal(advisorLib.loadConfig({OPENROUTER_API_KEY:'x'}).enabled,false,'chỉ có OPENROUTER_API_KEY thì không bật gì');
+  assert.equal(advisorLib.loadConfig({OPENROUTER_API_KEY:'x',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free'}).decision.enabled,false,'không có mô hình chat thì không gọi bộ định tuyến');
+  const wallet=await startFakeWallet();
+  try{await assert.rejects(()=>ask(advisorLib.createAdvisor({config:legacy,port:wallet.port})),error=>error.code==='not_configured'&&/OpenRouter/.test(error.message));assert.equal(wallet.log.length,0)}
+  finally{await wallet.close()}
+});
+
+test('che câu hỏi cho bộ định tuyến: số, email, tên đã biết (có dấu / không dấu, gạch dưới), không che nhầm từ dài hơn',()=>{
+  const names=['VIB Online','Quỹ đen','Lan','Ví VPB','VPB_70','ab'];
+  const out=advisorLib.redactForRouter('VIB Online còn nợ 43.756.103 đ, lãi 2,5%/tháng từ 01/11/2026; quy den có nên trả cho chị LAN? Hỏi qua tin@example.com. Chuyển 5tr từ ví vpb sang vib_online, sổ VPB_70 và Lananh, ab',names);
+  assert.equal(out,'[tên] còn nợ [số] đ, lãi [số]%/tháng từ [số]/[số]/[số]; [tên] có nên trả cho chị [tên]? Hỏi qua [email]. Chuyển [số]tr từ [tên] sang [tên], sổ [tên] và Lananh, ab');
+  assert.ok(!/\d/.test(out),'không còn chữ số nào');
+  assert.equal(advisorLib.redactForRouter('Tháng này mình chi ăn uống bao nhiêu?',names),'Tháng này mình chi ăn uống bao nhiêu?','câu không có gì để che thì giữ nguyên');
+});
+
+test('chính sách dữ liệu: mặc định chỉ gửi tới mô hình trong mạng riêng; đám mây phải bật rõ',()=>{
+  assert.equal(advisorLib.loadConfig({}).enabled,false,'chưa cấu hình gì thì tắt');
+  assert.equal(advisorLib.loadConfig({ANTHROPIC_API_KEY:'sk-x'}).enabled,false,'có khóa Anthropic nhưng chưa chọn nhà cung cấp thì không tự bật');
+  const cloudOff=advisorLib.loadConfig({ADVISOR_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'sk-x'});
+  assert.equal(cloudOff.enabled,false);assert.match(cloudOff.disabledReason,/api\.anthropic\.com nằm ngoài mạng riêng/);
+  const cloudOn=advisorLib.loadConfig({ADVISOR_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'sk-x',ADVISOR_DATA_POLICY:'cloud'});
+  assert.deepEqual([cloudOn.enabled,cloudOn.provider,cloudOn.model,cloudOn.effort],[true,'anthropic','claude-opus-5-5','medium']);
+  for(const url of ['http://ollama:11434/v1','http://127.0.0.1:8080/v1','http://192.168.1.50:1234/v1','http://100.106.119.10:11434/v1','https://gpu-box.tail2a402b.ts.net/v1','http://[fd7a:115c:a1e0::1]:11434/v1','http://host.docker.internal:11434/v1']){
+    const config=advisorLib.loadConfig({ADVISOR_LOCAL_URL:url,ADVISOR_MODEL:'qwen3:14b'});
+    assert.deepEqual([config.enabled,config.provider],[true,'local'],url);
+  }
+  const local=advisorLib.loadConfig({ADVISOR_LOCAL_URL:'http://ollama:11434/v1',ADVISOR_MODEL:'qwen3:14b'});
+  assert.deepEqual([local.effort,local.cache,local.fallbacks,local.vision,local.maxOutputTokens],['',false,false,false,8192],'không gửi tham số riêng của Claude; ảnh chỉ khi bật rõ');
+  for(const url of ['https://api.example.com/v1','http://8.8.8.8:11434/v1','ftp://ollama/v1','không phải url']){
+    const config=advisorLib.loadConfig({ADVISOR_LOCAL_URL:url,ADVISOR_MODEL:'m'});assert.equal(config.enabled,false,url);
+  }
+  assert.match(advisorLib.loadConfig({ADVISOR_LOCAL_URL:'http://ollama:11434/v1'}).disabledReason,/ADVISOR_MODEL/);
+  assert.equal(advisorLib.describeEndpoint({baseURL:'http://user:secret@ollama:11434/v1?key=abc'}),'http://ollama:11434','nhật ký không lộ khóa trong địa chỉ');
 });
 
 // ---- Thẻ tín dụng: quy tắc điểm phải đến được agent và so sánh được giữa các thẻ ----

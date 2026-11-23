@@ -5,6 +5,7 @@
 // chọn MỘT chuyên gia chính thay vì chạy song song nhiều agent, ngân sách dùng chung toàn pipeline, kết quả công cụ bọc là dữ liệu chống prompt-injection.
 const fs=require('fs');
 const Anthropic=require('@anthropic-ai/sdk');
+const llm=require('./advisor-llm');
 const {TOOLS,toolDefinitions,executeTool,validateInput}=require('./advisor-tools');
 const {createReader}=require('./advisor-reader');
 const path=require('path');
@@ -20,39 +21,63 @@ const PRICES={'claude-opus-5-5':[4,20,0.4],'claude-opus-5':[5,25,0.5],'claude-so
 const FALLBACK_MODELS=new Set(['claude-opus-5-5','claude-opus-5','claude-sonnet-5-5','claude-fable-5-1']);
 
 function loadConfig(env=process.env){
-  const config=buildConfig(env);
-  config.decision.enabled=Boolean(config.decision.model&&config.decision.key);
+  const config=buildConfig(env),d=config.decision;
+  // Bước định tuyến chỉ có ích khi mô hình chat đang chạy; cần đủ model + khóa + địa chỉ được phép (checkRouterEndpoint: mạng riêng hoặc API decisions của OpenRouter).
+  d.enabled=Boolean(config.enabled&&d.model&&d.key&&d.url&&llm.checkRouterEndpoint(d.url).ok);
   return config;
 }
+// Nhà cung cấp mô hình (advisor-llm.js lo việc gọi và chính sách dữ liệu):
+//   local     — mô hình chạy NỘI BỘ qua API tương thích OpenAI: ADVISOR_LOCAL_URL (vd. http://ollama:11434/v1) + ADVISOR_MODEL (vd. qwen3:14b),
+//               ADVISOR_LOCAL_API_KEY nếu máy chủ mô hình đòi khóa. Mặc định khi có ADVISOR_LOCAL_URL.
+//   anthropic — Claude trên đám mây: phải đặt RÕ ADVISOR_PROVIDER=anthropic + ADVISOR_DATA_POLICY=cloud + ANTHROPIC_API_KEY (dữ liệu rời khỏi nhà).
+//   off       — mặc định khi chưa cấu hình gì: cố vấn và "nhập tệp bằng AI" tắt, không gọi đi đâu.
+// ADVISOR_COMPAT=openrouter (cấu hình cũ) không còn tác dụng: mô hình chat qua OpenRouter bị tắt từ 2026-11-23 (có ADVISOR_LOCAL_URL / ADVISOR_PROVIDER thì bỏ qua dòng cũ).
 function buildConfig(env){
-  let apiKey=String(env.ANTHROPIC_API_KEY||'').trim();
-  if(!apiKey&&env.ANTHROPIC_API_KEY_FILE){try{apiKey=fs.readFileSync(env.ANTHROPIC_API_KEY_FILE,'utf8').trim()}catch{}}
-  let authToken=String(env.ANTHROPIC_AUTH_TOKEN||'').trim(),model=String(env.ADVISOR_MODEL||'claude-opus-5-5').trim(),baseURL=String(env.ANTHROPIC_BASE_URL||'').trim();
-  // Chế độ OpenRouter (chỉ để thử với model khác, vd. Nemotron free): dùng đầu Messages tương thích Anthropic của OpenRouter, bỏ các tham số riêng của Claude (effort, fallback, cache).
-  // Chỉ bật khi đặt ADVISOR_COMPAT=openrouter; không bao giờ tự chuyển sang OpenRouter chỉ vì có OPENROUTER_API_KEY.
-  const openrouter=env.ADVISOR_COMPAT==='openrouter';
-  if(openrouter){authToken=authToken||String(env.OPENROUTER_API_KEY||'').trim();baseURL=baseURL||'https://openrouter.ai/api';if(!env.ADVISOR_MODEL)model='nvidia/nemotron-3.5-super-vl:free'}
   const number=(name,fallback)=>{const value=Number(env[name]);return Number.isFinite(value)&&value>0?value:fallback};
+  const policy=String(env.ADVISOR_DATA_POLICY||'').trim().toLowerCase()==='cloud'?'cloud':'local';
+  const localUrl=String(env.ADVISOR_LOCAL_URL||'').trim(),requested=String(env.ADVISOR_PROVIDER||'').trim().toLowerCase()||(localUrl?'local':'off');
+  let provider=requested,disabledReason='',apiKey='',authToken='',baseURL='',model=String(env.ADVISOR_MODEL||'').trim();
+  if(requested==='openrouter'||(env.ADVISOR_COMPAT==='openrouter'&&!env.ADVISOR_PROVIDER&&!localUrl)){
+    provider='off';disabledReason='OpenRouter đã tắt: số liệu tài chính không gửi qua dịch vụ trung gian. Cố vấn sẽ chạy bằng mô hình AI nội bộ khi có (ADVISOR_LOCAL_URL + ADVISOR_MODEL).';
+  }else if(provider==='local'){
+    baseURL=localUrl;apiKey=String(env.ADVISOR_LOCAL_API_KEY||'').trim();
+    if(!baseURL)disabledReason='Chưa đặt ADVISOR_LOCAL_URL (địa chỉ máy chạy mô hình AI nội bộ, vd. http://ollama:11434/v1).';
+    else if(!model)disabledReason='Chưa đặt ADVISOR_MODEL (tên model trên máy chạy mô hình AI nội bộ, vd. qwen3:14b).';
+  }else if(provider==='anthropic'){
+    apiKey=String(env.ANTHROPIC_API_KEY||'').trim();
+    if(!apiKey&&env.ANTHROPIC_API_KEY_FILE){try{apiKey=fs.readFileSync(env.ANTHROPIC_API_KEY_FILE,'utf8').trim()}catch{}}
+    authToken=String(env.ANTHROPIC_AUTH_TOKEN||'').trim();baseURL=String(env.ANTHROPIC_BASE_URL||'').trim()||'https://api.anthropic.com';model=model||'claude-opus-5-5';
+    if(!apiKey&&!authToken)disabledReason='Chưa có ANTHROPIC_API_KEY.';
+  }else if(provider==='off'){
+    disabledReason='Cố vấn AI đang tắt: chưa có mô hình AI chạy nội bộ (đặt ADVISOR_LOCAL_URL và ADVISOR_MODEL).';
+  }else{
+    disabledReason=`ADVISOR_PROVIDER không hỗ trợ "${requested}" (dùng local hoặc anthropic).`;provider='off';
+  }
+  if(!disabledReason){const allowed=llm.checkEndpoint(baseURL,{allowCloud:policy==='cloud'});if(!allowed.ok)disabledReason=allowed.reason}
+  const enabled=provider!=='off'&&!disabledReason,anthropic=enabled&&provider==='anthropic',local=enabled&&provider==='local';
   return {
-    enabled:Boolean(apiKey||authToken),apiKey,authToken,model,baseURL,openrouter,
-    effort:openrouter?'':env.ADVISOR_EFFORT===undefined?'medium':String(env.ADVISOR_EFFORT).trim(),
-    cache:!openrouter&&env.ADVISOR_CACHE!=='0',
-    fallbacks:!openrouter&&env.ADVISOR_FALLBACKS!=='0'&&FALLBACK_MODELS.has(model),
-    maxOutputTokens:number('ADVISOR_MAX_OUTPUT_TOKENS',32000),
-    vision:env.ADVISOR_VISION!=='0',
-    // Bước ĐỊNH TUYẾN bằng model "decisions" của OpenRouter (vd. parallel/decisions-fast:free): chỉ nhận câu hỏi của người dùng (không có số liệu), trả về chuyên gia nào nên xử lý.
-    // Model này tra cứu web dựa trên nội dung gửi lên nên tuyệt đối không gửi số liệu tài chính. Lỗi/hết hạn thì bỏ qua và để agent điều phối tự quyết như cũ.
+    enabled,provider:enabled?provider:'off',policy,disabledReason:enabled?'':disabledReason,apiKey,authToken,model,baseURL,
+    effort:anthropic?(env.ADVISOR_EFFORT===undefined?'medium':String(env.ADVISOR_EFFORT).trim()):'',
+    cache:anthropic&&env.ADVISOR_CACHE!=='0',
+    fallbacks:anthropic&&env.ADVISOR_FALLBACKS!=='0'&&FALLBACK_MODELS.has(model),
+    // Mô hình nội bộ thường có ngữ cảnh ngắn và chạy chậm hơn: trần câu trả lời thấp hơn, chờ lâu hơn; ảnh chỉ gửi khi bật rõ (đa số model nội bộ không đọc ảnh).
+    maxOutputTokens:number('ADVISOR_MAX_OUTPUT_TOKENS',local?8192:32000),
+    vision:local?env.ADVISOR_VISION==='1':env.ADVISOR_VISION!=='0',
+    timeoutMs:number('ADVISOR_LOCAL_TIMEOUT_SECONDS',300)*1000,
+    // Bước ĐỊNH TUYẾN bằng model "decisions" (API /alpha/decisions, vd. parallel/decisions-fast:free của OpenRouter — chủ cho phép 2026-11-23): chỉ nhận câu hỏi
+    // ĐÃ CHE số, email và tên đã biết (redactForRouter), trả về chuyên gia nào nên xử lý. Tắt / lỗi thì agent điều phối tự chọn chuyên gia.
     decision:{model:String(env.ADVISOR_DECISION_MODEL||'').trim(),key:String(env.ADVISOR_DECISION_KEY||env.OPENROUTER_API_KEY||'').trim(),url:String(env.ADVISOR_DECISION_URL||'https://openrouter.ai/api/alpha/decisions').trim(),timeoutMs:number('ADVISOR_DECISION_TIMEOUT_MS',25000),minConfidence:0.45,secondMin:0.6},
-    budget:{maxUsd:number('ADVISOR_MAX_USD_PER_QUESTION',1),maxWallMs:number('ADVISOR_MAX_SECONDS',180)*1000,maxToolCalls:number('ADVISOR_MAX_TOOL_CALLS',30)},
+    budget:{maxUsd:number('ADVISOR_MAX_USD_PER_QUESTION',1),maxWallMs:number('ADVISOR_MAX_SECONDS',local?600:180)*1000,maxToolCalls:number('ADVISOR_MAX_TOOL_CALLS',30)},
     limits:{perHour:number('ADVISOR_MAX_QUESTIONS_PER_HOUR',30),tokensPerDay:number('ADVISOR_MAX_TOKENS_PER_DAY',3_000_000)},
     // Lịch sử trò chuyện lưu trên server theo từng tài khoản: giữ bao nhiêu ngày kể từ lần hoạt động cuối; ADVISOR_HISTORY_DAYS=0 để tắt hẳn (không lưu gì).
     history:(()=>{const raw=env.ADVISOR_HISTORY_DAYS===undefined||env.ADVISOR_HISTORY_DAYS===''?180:Number(env.ADVISOR_HISTORY_DAYS),days=Number.isFinite(raw)&&raw>=0?Math.min(3650,Math.floor(raw)):180;return {enabled:days>0,days}})()
   };
 }
 
-// Gọi model quyết định của OpenRouter (/alpha/decisions): hai câu hỏi có kiểu `choice` (chuyên gia chính, chuyên gia phụ). Trả {primary,second,confidence,ms} hoặc ném lỗi.
+// Gọi model quyết định (API /alpha/decisions): hai câu hỏi có kiểu `choice` (chuyên gia chính, chuyên gia phụ). Trả {primary,second,confidence,ms} hoặc ném lỗi.
 async function decide(config,{question,previousQuestion,signal}){
-  const d=config.decision,criteria=Object.fromEntries([...Object.entries(SPECIALISTS).map(([key,def])=>[key,def.when]),['none','Chào hỏi, giải thích khái niệm hoặc câu trả lời đã nằm trong bản tổng quan tài chính; không cần tra cứu sâu']]);
+  const d=config.decision,allowed=llm.checkRouterEndpoint(d.url);
+  if(!allowed.ok)throw new Error(allowed.reason);criteria=Object.fromEntries([...Object.entries(SPECIALISTS).map(([key,def])=>[key,def.when]),['none','Chào hỏi, giải thích khái niệm hoặc câu trả lời đã nằm trong bản tổng quan tài chính; không cần tra cứu sâu']]);
   const started=Date.now(),secondCriteria={...criteria,none:'KHÔNG cần chuyên gia thứ hai (mặc định): một chuyên gia chính đã trả lời trọn vẹn'};
   const body={model:d.model,state:{current_question:String(question).slice(0,1200),...(previousQuestion?{previous_user_question:String(previousQuestion).slice(0,300)}:{}),context:'Cố vấn tài chính cá nhân bằng tiếng Việt: phân loại câu hỏi của người dùng về tiền của chính họ để chọn đúng chuyên gia xử lý.'},
     questions:{primary:{type:'choice',instructions:'Chọn ĐÚNG MỘT chuyên gia phải xử lý current_question (dựa vào chủ đề chính của câu hỏi, không phải thông tin trên web).',criteria},
@@ -66,9 +91,39 @@ async function decide(config,{question,previousQuestion,signal}){
   return {primary:primary.choice,confidence:primary.confidence||primary.probability,second:second&&second.choice!=='none'&&second.choice!==primary.choice&&second.probability>=config.decision.secondMin?second.choice:null,ms:Date.now()-started};
 }
 
+// Địa chỉ máy chạy mô hình để ghi nhật ký: chỉ giao thức + máy + cổng (đường dẫn hay tham số có thể chứa khóa).
+function describeEndpoint(config){try{const url=new URL(config.baseURL);return `${url.protocol}//${url.host}`}catch{return '(không rõ địa chỉ)'}}
+
+// Che câu hỏi trước khi gửi cho bộ định tuyến (có thể là OpenRouter): chọn chuyên gia chỉ cần CHỦ ĐỀ câu hỏi, nên bỏ hết những gì định danh được.
+// - Tên đã biết (hồ sơ, tài khoản, thẻ, khoản nợ / người vay, người trong sổ hiếu hỉ): dài trước ngắn sau, không phân biệt hoa thường VÀ có dấu / không dấu
+//   ("quy den" cũng che "Quỹ đen"), đúng ranh giới từ; tên dưới 3 ký tự bỏ qua để không che nhầm chữ thường.
+// - Email → [email]; mọi con số (số tiền, số tài khoản, ngày, %, năm) → [số].
+// Tên người lạ mà app chưa biết vẫn có thể lọt: chỉ che được tên có trong dữ liệu.
+const VIET_LETTERS='aàáảãạăằắẳẵặâầấẩẫậeèéẻẽẹêềếểễệiìíỉĩịoòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵdđ';
+const foldChar=char=>char.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d');
+const LETTER_CLASS=(()=>{const groups={};for(const char of VIET_LETTERS)(groups[foldChar(char)]=groups[foldChar(char)]||[]).push(char);return groups})();
+const escapeRegex=text=>text.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&');
+function namePattern(name){
+  return [...name.toLowerCase()].map(char=>{const group=LETTER_CLASS[foldChar(char)];return group?`[${group.join('')}]`:/\s/.test(char)?'[\\s_-]+':escapeRegex(char)}).join('');
+}
+function redactForRouter(text,names=[]){
+  let out=String(text||'').normalize('NFC');
+  const list=[...new Set((names||[]).map(name=>String(name||'').normalize('NFC').trim().replace(/\s+/g,' ')).filter(name=>name.length>=3))].sort((a,b)=>b.length-a.length);
+  for(const name of list)out=out.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${namePattern(name)}(?=$|[^\\p{L}\\p{N}])`,'giu'),'$1[tên]');
+  return out.replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,'[email]').replace(/\d(?:[\d.,]*\d)?/g,'[số]');
+}
+
 class AdvisorError extends Error{constructor(message,code='error',status=500){super(message);this.code=code;this.status=status}}
 function friendlyError(error){
   if(error instanceof AdvisorError)return error;
+  if(error instanceof llm.LlmError){
+    if(error.code==='not_configured')return new AdvisorError(error.message,'not_configured',503);
+    if(error.code==='auth')return new AdvisorError('Máy chạy mô hình AI từ chối khóa truy cập (ADVISOR_LOCAL_API_KEY). Hãy kiểm tra lại cấu hình.','auth',502);
+    if(error.code==='rate_limit')return new AdvisorError('Mô hình AI đang bận. Hãy thử lại sau ít phút.','rate_limit',429);
+    if(error.code==='network'||error.code==='timeout')return new AdvisorError(error.message,error.code,502);
+    console.error(`advisor: ${error.message}`);
+    return new AdvisorError(error.code==='bad_request'?'Mô hình AI từ chối yêu cầu (có thể model không hỗ trợ gọi công cụ hoặc ngữ cảnh quá dài). Chi tiết đã ghi vào nhật ký máy chủ.':'Mô hình AI đang gặp sự cố, hãy thử lại sau.',error.code==='bad_request'?'bad_request':'upstream',502);
+  }
   if(error instanceof Anthropic.APIUserAbortError||error?.name==='AbortError')return new AdvisorError('Đã hủy.','aborted',499);
   if(error instanceof Anthropic.AuthenticationError||error instanceof Anthropic.PermissionDeniedError)return new AdvisorError('Khóa API Anthropic của cố vấn không hợp lệ hoặc không đủ quyền. Hãy kiểm tra lại cấu hình.','auth',502);
   if(error instanceof Anthropic.RateLimitError)return new AdvisorError('Dịch vụ AI đang giới hạn tốc độ. Hãy thử lại sau ít phút.','rate_limit',429);
@@ -84,7 +139,8 @@ function friendlyError(error){
 
 // Ngân sách dùng chung cho điều phối và mọi chuyên gia trong một câu hỏi.
 class Budget{
-  constructor(config,model){this.config=config;this.prices=model.endsWith(':free')?[0,0,0]:PRICES[model]||PRICES['claude-opus-5-5'];this.startedAt=Date.now();this.usd=0;this.toolCalls=0;this.usage={input:0,output:0,cacheRead:0}}
+  // free: mô hình chạy nội bộ không tính tiền theo token (trần chi phí không áp dụng; vẫn còn trần thời gian và số lượt tra cứu).
+  constructor(config,model,free=false){this.config=config;this.prices=free?[0,0,0]:PRICES[model]||PRICES['claude-opus-5-5'];this.startedAt=Date.now();this.usd=0;this.toolCalls=0;this.usage={input:0,output:0,cacheRead:0}}
   charge(usage={}){
     const input=(usage.input_tokens||0)+(usage.cache_creation_input_tokens||0),output=usage.output_tokens||0,cacheRead=usage.cache_read_input_tokens||0;
     this.usage.input+=input;this.usage.output+=output;this.usage.cacheRead+=cacheRead;
@@ -223,12 +279,11 @@ function echoContent(content){
 
 function createAdvisor({config,port,hostHeader,proposalStore=actions.createProposalStore()}){
   let client=null;
-  const getClient=()=>client||(client=new Anthropic({apiKey:config.apiKey||undefined,authToken:config.authToken||undefined,...(config.baseURL?{baseURL:config.baseURL}:{}),maxRetries:2,timeout:240_000}));
+  const getClient=()=>client||(client=llm.createLlm(config));   // chỉ tạo khi thật sự hỏi; createLlm kiểm lại chính sách dữ liệu
 
   async function callModel({system,tools,messages,streamText,emit,signal,budget,noTools}){
     const params={model:config.model,max_tokens:config.maxOutputTokens,system,tools,messages,...(config.cache?{cache_control:{type:'ephemeral'}}:{}),...(config.effort?{output_config:{effort:config.effort}}:{}),...(config.fallbacks?{betas:['server-side-fallback-2026-07-01'],fallbacks:'default'}:{}),...(noTools?{tool_choice:{type:'none'}}:{})};
-    // Đường beta chỉ cần khi dùng fallback phía máy chủ; còn lại dùng đường Messages thường cho tương thích rộng nhất.
-    const stream=(config.fallbacks?getClient().beta.messages:getClient().messages).stream(params,{signal});
+    const stream=getClient().stream(params,{signal});
     if(streamText)stream.on('text',delta=>emit({type:'delta',text:delta}));
     const message=await stream.finalMessage();
     budget.charge(message.usage);
@@ -312,9 +367,10 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
   }
 
   // Một lượt hỏi: trả {text, usage, trace}. emit nhận các sự kiện tiến độ (status/delta/...).
-  async function ask({messages,today,cookieHeader,emit=()=>{},signal,email='',attachments=[],restrictedNames=[]}){
-    if(!config.enabled)throw new AdvisorError('Cố vấn chưa được cấu hình khóa API Anthropic.','not_configured',503);
-    const conversation=normalizeConversation(messages),budget=new Budget(config.budget,config.model);
+  // knownNames: tên đã biết để che trước khi gửi cho bộ định tuyến (mảng hoặc hàm trả mảng; server.js gom từ hồ sơ, tài khoản, sổ hiếu hỉ).
+  async function ask({messages,today,cookieHeader,emit=()=>{},signal,email='',attachments=[],restrictedNames=[],knownNames=[]}){
+    if(!config.enabled)throw new AdvisorError(config.disabledReason||'Cố vấn AI đang tắt.','not_configured',503);
+    const conversation=normalizeConversation(messages),budget=new Budget(config.budget,config.model,config.provider==='local');
     const reader=createReader({port,cookieHeader,hostHeader});
     const proposals={store:proposalStore,email,list:[]},toolCtx={reader,today,proposals},trace={tools:[],agents:['orchestrator'],specialists:0,reports:[],notices:[]};
     const ctx={emit,signal,budget,toolCtx,today,trace,attachments,limits:{maxSpecialistsPerTurn:2,maxSpecialistsPerQuestion:3}};
@@ -323,12 +379,16 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
       ctx.currentAgent='orchestrator';
       emit({type:'start',scope:current?.name||null});
       const last=conversation[conversation.length-1],previousUser=conversation.slice(0,-1).filter(item=>item.role==='user').at(-1)?.content;
-      // Định tuyến: có tài liệu đính kèm thì chắc chắn là việc ghi chép; còn lại hỏi model quyết định (nếu cấu hình). Chạy song song với việc nạp tổng quan; lỗi thì bỏ qua (fail-open).
+      // Định tuyến: có tài liệu đính kèm thì chắc chắn là việc ghi chép; còn lại hỏi model quyết định (nếu cấu hình); lỗi thì bỏ qua (fail-open).
+      // Chờ nạp tổng quan xong (thường lấy từ bộ nhớ đệm, vài ms) để danh sách tài khoản đã có trong đệm của server, rồi mới che tên và gửi đi.
+      const overview=prefetch(['get_financial_overview'],undefined,ctx);
       const routing=(async()=>{
         if(attachments.length)return {primary:'bookkeeping',source:'attachments',confidence:1};
         if(!config.decision.enabled)return null;
         try{
-          const plan=await decide(config,{question:last.content,previousQuestion:previousUser,signal});
+          await overview.catch(()=>{});
+          const names=[...(typeof knownNames==='function'?knownNames():knownNames),...scopes.list.map(item=>item.name),...restrictedNames];
+          const plan=await decide(config,{question:redactForRouter(last.content,names),previousQuestion:previousUser&&redactForRouter(previousUser,names),signal});
           trace.tools.push({agent:'decision',name:config.decision.model,scope:null,ok:true,ms:plan.ms});
           return {...plan,source:'decision'};
         }catch(error){
@@ -339,7 +399,7 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
           return null;
         }
       })();
-      const [loaded,plan]=await Promise.all([prefetch(['get_financial_overview'],undefined,ctx),routing]);
+      const [loaded,plan]=await Promise.all([overview,routing]);
       // Chuyên gia được chọn chạy NGAY (code quyết, không phụ thuộc model nhỏ có nhớ gọi ask_specialist không); điều phối chỉ tổng hợp.
       let pre='';
       const chosen=plan&&plan.primary!=='none'&&(plan.source==='attachments'||plan.confidence>=config.decision.minConfidence)?[plan.primary,...(plan.second?[plan.second]:[])]:[];
@@ -367,8 +427,8 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
 
   // Kiểm tra khóa API và tham số gọi (model, effort, fallback, vòng công cụ) bằng một câu hỏi tính toán, không đọc dữ liệu ví.
   async function selfTest(){
-    if(!config.enabled)throw new AdvisorError('Chưa cấu hình khóa API Anthropic.','not_configured',503);
-    const budget=new Budget(config.budget,config.model),trace={tools:[],agents:[],specialists:0};
+    if(!config.enabled)throw new AdvisorError(config.disabledReason||'Cố vấn AI đang tắt.','not_configured',503);
+    const budget=new Budget(config.budget,config.model,config.provider==='local'),trace={tools:[],agents:[],specialists:0};
     try{
       const ctx={emit:()=>{},budget,toolCtx:{reader:null,today:'2026-01-01'},trace,limits:{maxSpecialistsPerTurn:2,maxSpecialistsPerQuestion:3}};
       const result=await runAgent({name:'selftest',system:'Bạn là trợ lý kiểm tra hệ thống. Hãy dùng công cụ calculate rồi trả lời ngắn gọn bằng tiếng Việt.',toolNames:['calculate'],messages:[{role:'user',content:'100 triệu gửi lãi 6%/năm, góp thêm 2 triệu mỗi tháng, sau 5 năm được bao nhiêu?'}],maxTurns:3,streamText:false,ctx});
@@ -379,4 +439,4 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
   return {ask,selfTest,config};
 }
 
-module.exports={loadConfig,createAdvisor,decide,SKILLS,normalizeConversation,specialistQuestion,echoContent,AdvisorError,friendlyError,Budget,SPECIALISTS,COMMON_RULES,ORCHESTRATOR_PROMPT,SPECIALIST_PROMPT,TOOL_LABELS};
+module.exports={describeEndpoint,redactForRouter,loadConfig,createAdvisor,decide,SKILLS,normalizeConversation,specialistQuestion,echoContent,AdvisorError,friendlyError,Budget,SPECIALISTS,COMMON_RULES,ORCHESTRATOR_PROMPT,SPECIALIST_PROMPT,TOOL_LABELS};

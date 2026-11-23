@@ -112,28 +112,42 @@ Nút đồng hồ ở trang Cố vấn mở danh sách các cuộc trò chuyện
 - Dữ liệu nằm trong SQLite không mã hóa như phần còn lại của `wallet-ui.db`: ai đọc được tệp DB (hoặc backup của nó) đọc được lịch sử. Không có thời hạn nào cho bản sao ngoài ý muốn, nên nếu sao lưu DB hãy coi nó nhạy cảm như dữ liệu Firefly.
 - Trình duyệt vẫn giữ cuộc đang mở trong `sessionStorage` để tải lại trang không mất; xóa khi đăng xuất.
 
-### Bật cố vấn
+### Mô hình AI và chính sách dữ liệu (`advisor-llm.js`)
 
-1. Tạo `firefly-iii/import/anthropic.env` (đã gitignore, chỉ container `wallet-ui` đọc): `ANTHROPIC_API_KEY=sk-ant-...`
-2. `cd firefly-iii && docker compose up -d --build wallet-ui`
-3. Kiểm tra khóa và tham số gọi (không đọc dữ liệu ví, tốn chưa tới 1 cent): `docker exec wallet_ui node advisor-selftest.js`
+Mọi lần gọi mô hình AI của app (cố vấn, nhập tệp mục tiêu bằng AI) đi qua **một cổng duy nhất** `advisor-llm.js`, áp một chính sách dữ liệu:
 
-Khi chưa có khóa, trang hiện hướng dẫn và các phần khác của app không bị ảnh hưởng.
+- **Mặc định chỉ gửi tới mô hình chạy NỘI BỘ** (`ADVISOR_DATA_POLICY=local`): địa chỉ mô hình phải là máy này, mạng nội bộ (10/8, 172.16/12, 192.168/16), Tailscale (100.64/10, `*.ts.net`, `fd7a:…`) hoặc tên dịch vụ trong mạng Docker (vd. `http://ollama:11434/v1`). Địa chỉ khác → cố vấn tắt và nói rõ lý do; `createLlm` kiểm lại ngay trước mỗi lần gọi.
+- **Mô hình chat qua OpenRouter bị chặn hẳn** (từ 2026-11-23, để số liệu tài chính không đi qua dịch vụ trung gian và model miễn phí có thể lưu lời nhắc): cấu hình cũ `ADVISOR_COMPAT=openrouter` (bị bỏ qua khi đã có `ADVISOR_LOCAL_URL`) và mọi địa chỉ `openrouter.ai` cho mô hình chat đều không có tác dụng, kể cả khi bật `cloud`. Muốn mở lại phải sửa `BLOCKED_HOSTS` trong code. Ngoại lệ duy nhất là **bộ định tuyến** (mục dưới), chỉ nhận câu hỏi đã che.
+- Mô hình trên đám mây (Claude của Anthropic) chỉ chạy khi đặt RÕ cả `ADVISOR_PROVIDER=anthropic` và `ADVISOR_DATA_POLICY=cloud`; có `ANTHROPIC_API_KEY` thôi thì không tự bật.
+- Chưa cấu hình gì → cố vấn và "Đọc bằng AI" khi nhập tệp mục tiêu **tắt**, không gọi đi đâu; trang Cố vấn nói rõ đang tạm tắt (chủ thấy cách bật). Khi khởi động, nhật ký `wallet_ui` ghi một dòng `Cố vấn AI: …` (nhà cung cấp, máy, model; không in khóa).
+
+**Mô hình nội bộ** nói chuyện qua API tương thích OpenAI (`POST {ADVISOR_LOCAL_URL}/chat/completions`, có stream và gọi công cụ), nên dùng được Ollama, llama.cpp (`llama-server`), vLLM, LM Studio, LocalAI. Code trong app vẫn dùng định dạng Messages; `advisor-llm.js` dịch qua lại (công cụ ↔ `tools`/`tool_calls`, kết quả công cụ ↔ tin `role: tool`, ảnh ↔ `image_url`), gom tham số công cụ bị chia nhỏ khi stream, lọc phần `<think>…</think>` của model suy luận, không tính tiền theo token. Cần model **biết gọi công cụ** (function calling); model càng nhỏ càng hay quên giao việc cho chuyên gia.
+
+### Bật cố vấn bằng mô hình nội bộ
+
+1. Chạy một máy chủ mô hình trong mạng riêng, vd. Ollama trên một máy có GPU trong Tailscale: `ollama pull qwen3:14b` (hoặc thêm dịch vụ `ollama` vào docker-compose cùng mạng với `wallet-ui`).
+2. Trong `firefly-iii/import/anthropic.env` (tệp cấu hình cố vấn, đã gitignore, chỉ container `wallet-ui` đọc): `ADVISOR_LOCAL_URL=http://<máy>:11434/v1` và `ADVISOR_MODEL=qwen3:14b`.
+3. `cd firefly-iii && docker compose up -d wallet-ui` (đổi biến môi trường chỉ cần tạo lại container).
+4. Kiểm tra: `docker exec wallet_ui node advisor-selftest.js` (một câu hỏi nhỏ có gọi công cụ `calculate`, không đọc dữ liệu ví).
 
 ### Cấu hình (biến môi trường, đặt trong `anthropic.env`)
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `ADVISOR_MODEL` | `claude-opus-5-5` | Model cho mọi agent. Rẻ hơn: `claude-sonnet-5-5`; rẻ nhất: `claude-haiku-5-5` |
-| `ADVISOR_EFFORT` | `medium` | Mức suy nghĩ `low`…`max`; để trống để bỏ tham số |
-| `ADVISOR_FALLBACKS` | bật | `0` = tắt model dự phòng khi bị từ chối an toàn |
-| `ADVISOR_MAX_USD_PER_QUESTION` | `1` | Trần chi phí ước tính cho một câu hỏi (vượt thì ép trả lời bằng dữ liệu đã có) |
-| `ADVISOR_MAX_SECONDS` / `ADVISOR_MAX_TOOL_CALLS` | `180` / `30` | Trần thời gian và số lượt tra cứu mỗi câu hỏi |
+| `ADVISOR_PROVIDER` | `local` nếu có `ADVISOR_LOCAL_URL`, không thì tắt | `local` (mô hình nội bộ) hoặc `anthropic` (đám mây, cần thêm `ADVISOR_DATA_POLICY=cloud`) |
+| `ADVISOR_DATA_POLICY` | `local` | `local` = chỉ gửi tới máy trong mạng riêng; `cloud` = cho phép Anthropic (OpenRouter vẫn bị chặn) |
+| `ADVISOR_LOCAL_URL` | (trống) | Địa chỉ API tương thích OpenAI của máy chạy mô hình, gồm `/v1`, vd. `http://ollama:11434/v1` |
+| `ADVISOR_LOCAL_API_KEY` | (trống) | Khóa nếu máy chủ mô hình đòi (vLLM, LM Studio có bật khóa); gửi dạng `Bearer` |
+| `ADVISOR_MODEL` | bắt buộc với `local`; `claude-opus-5-5` với `anthropic` | Tên model trên máy chủ mô hình (vd. `qwen3:14b`) hoặc model Claude |
+| `ADVISOR_LOCAL_TIMEOUT_SECONDS` | `300` | Chờ một lần gọi mô hình nội bộ tối đa bao lâu |
+| `ADVISOR_VISION` | tắt với `local`, bật với `anthropic` | `1` = gửi ảnh (PDF quét, ảnh chụp) cho model đọc; chỉ bật khi model nội bộ đọc được ảnh |
+| `ADVISOR_MAX_OUTPUT_TOKENS` | `8192` (local) / `32000` | Trần độ dài một câu trả lời |
+| `ADVISOR_EFFORT` / `ADVISOR_FALLBACKS` / `ADVISOR_CACHE` | `medium` / bật / bật | Chỉ dùng với `anthropic` |
+| `ADVISOR_MAX_USD_PER_QUESTION` | `1` | Trần chi phí ước tính cho một câu hỏi (mô hình nội bộ tính 0 đ) |
+| `ADVISOR_MAX_SECONDS` / `ADVISOR_MAX_TOOL_CALLS` | `600` (local) hoặc `180` / `30` | Trần thời gian và số lượt tra cứu mỗi câu hỏi |
 | `ADVISOR_MAX_QUESTIONS_PER_HOUR` / `ADVISOR_MAX_TOKENS_PER_DAY` | `30` / `3000000` | Giới hạn theo từng tài khoản |
 | `ADVISOR_HISTORY_DAYS` | `180` | Lịch sử trò chuyện giữ bao nhiêu ngày kể từ lần hoạt động cuối rồi tự xóa. `0` = tắt hẳn: không lưu nữa và xóa sạch lịch sử cũ khi khởi động |
-| `ANTHROPIC_BASE_URL` | (mặc định của SDK) | Chỉ dùng khi thử nghiệm với máy chủ giả |
-
-**Thử với model khác qua OpenRouter** (vd. Nemotron free): đặt `ADVISOR_COMPAT=openrouter`, `OPENROUTER_API_KEY=...` và tùy chọn `ADVISOR_MODEL=...` (mặc định `nvidia/nemotron-3.5-super-vl:free`; đã chạy thử cả bộ agent với model này và với `nvidia/nemotron-3-ultra-550b-a55b:free`). Chế độ này dùng đầu Messages tương thích Anthropic của OpenRouter và bỏ các tham số riêng của Claude (effort, fallback, cache). Chạy thử cả bộ agent trên dữ liệu giả: `OPENROUTER_API_KEY=... node test/live-openrouter.js`. Model free có thể bị nhà cung cấp ghi log hoặc dùng huấn luyện, nên đừng bật chế độ này trên dữ liệu thật.
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` | (trống) / `https://api.anthropic.com` | Chỉ với `anthropic`; `ANTHROPIC_BASE_URL` dùng cho máy chủ giả khi kiểm thử |
 
 ### Ghi chép và nhập sao kê (có xác nhận)
 
@@ -144,21 +158,26 @@ Cố vấn có thêm chuyên gia **Ghi chép & sao kê** (`bookkeeping`) và ki�
 - **Sao kê thẻ**: `audit_card_statement` đối chiếu từng dòng với sổ (dùng đúng `auditStatement` của app) và tự kiểm các dòng có cộng ra tổng in trên sao kê, sao kê có cân không; lệch thì từ chối để agent đọc lại. Thẻ phải đã thiết lập trong app.
 - **Sao kê bảo hiểm và hồ sơ bồi thường**: xem trước bằng đúng phép kiểm của app (`POST /api/insurance/contracts/:id/values/preview`, `POST /api/insurance/claims/preview`), chỉ chủ tài khoản ghi được.
 
-### Định tuyến bằng model "decisions"
+### Định tuyến bằng model "decisions" (OpenRouter, câu hỏi đã che)
 
-`ADVISOR_DECISION_MODEL=parallel/decisions-fast:free` (cùng `OPENROUTER_API_KEY`) bật bước định tuyến: model này không sinh chữ mà trả lời câu hỏi có kiểu (`choice`) qua `POST https://openrouter.ai/api/alpha/decisions`. Cố vấn hỏi nó "chuyên gia nào nên xử lý câu này" và nếu độ tin cậy ≥ 0,45 thì code chạy ngay chuyên gia đó (chuyên gia phụ chỉ khi xác suất ≥ 0,6), rồi agent điều phối tổng hợp. Cách này không phụ thuộc việc model chat có nhớ gọi chuyên gia không. Có tài liệu đính kèm thì luôn giao cho `bookkeeping`, không hỏi model decisions. Lỗi hoặc quá hạn thì bỏ qua và điều phối tự quyết như cũ. **Quyền riêng tư**: model này tra cứu web dựa trên nội dung gửi lên, nên chỉ nhận câu hỏi của người dùng (kèm câu hỏi liền trước), tuyệt đối không có số liệu tài chính.
+Bước định tuyến hỏi model `decisions` (API `/alpha/decisions`, trả lời câu hỏi kiểu `choice`; mặc định `parallel/decisions-fast:free` của OpenRouter) "chuyên gia nào nên xử lý câu này"; độ tin cậy ≥ 0,45 thì code chạy ngay chuyên gia đó rồi agent điều phối tổng hợp, nên không phụ thuộc mô hình chat (nhất là model nhỏ chạy nội bộ) có nhớ giao việc hay không. Có tài liệu đính kèm thì luôn giao cho `bookkeeping`. Lỗi hoặc quá hạn thì agent điều phối tự chọn chuyên gia như cũ.
 
-### Dữ liệu nào ra ngoài
+Bật khi mô hình chat đang chạy và có `ADVISOR_DECISION_MODEL` + khóa (`ADVISOR_DECISION_KEY`, mặc định lấy `OPENROUTER_API_KEY`). Địa chỉ (`ADVISOR_DECISION_URL`) chỉ được là `https://openrouter.ai/api/alpha/decisions` hoặc một máy trong mạng riêng (`advisor-llm.checkRouterEndpoint`); mọi địa chỉ OpenRouter khác (vd. `/v1/chat/completions`) bị từ chối.
 
-Chỉ câu hỏi, các **bản tóm tắt số liệu** do công cụ trả về (đã che số tài khoản) và nội dung tài liệu bạn đính kèm được gửi tới model chat (Anthropic hoặc OpenRouter), và chỉ phần thuộc phạm vi mà người hỏi được xem. Tên người vay, tên tài khoản, diễn giải giao dịch vẫn có trong bản tóm tắt vì cần để tư vấn.
+**Model decisions chỉ nhận câu hỏi ĐÃ CHE** (`redactForRouter`, chủ chọn 2026-11-23): mọi con số → `[số]`, email → `[email]`, tên đã biết → `[tên]` — tên hồ sơ, tên mọi tài khoản / thẻ / khoản nợ có trong bộ nhớ đệm của server (mọi hồ sơ), tên người và tên gọi khác trong sổ hiếu hỉ; so khớp không phân biệt hoa thường và có dấu / không dấu. Chọn chuyên gia chỉ cần chủ đề câu hỏi nên không ảnh hưởng độ chính xác. Không gửi số liệu nào từ sổ. Còn lọt: chủ đề câu hỏi, và tên người mà app chưa biết (không có trong tài khoản hay sổ hiếu hỉ). Model này còn tự tìm trên web theo nội dung gửi lên, và mọi câu hỏi gắn với khóa OpenRouter.
+
+### Dữ liệu nào gửi cho mô hình
+
+Câu hỏi, các **bản tóm tắt số liệu** do công cụ trả về (đã che số tài khoản) và nội dung tài liệu bạn đính kèm được gửi tới mô hình AI, chỉ phần thuộc phạm vi mà người hỏi được xem. Tên người vay, tên tài khoản, diễn giải giao dịch vẫn có trong bản tóm tắt vì cần để tư vấn. Với chính sách mặc định (`local`), tất cả chỉ đi tới máy chạy mô hình trong mạng riêng, không ra Internet; riêng bộ định tuyến nhận câu hỏi đã che (mục trên).
 
 ### Kiểm thử
 
 ```bash
 cd WalletUIClone && npm install
-node --test test/advisor.test.js test/advisor-write.test.js test/advisor-history.test.js   # Anthropic/decisions giả + API ví giả: phân quyền, định tuyến, đề xuất ghi sổ, đọc PDF (có mật khẩu), lịch sử trò chuyện theo email/hồ sơ
+node --test test/advisor.test.js test/advisor-write.test.js test/advisor-history.test.js   # Anthropic/decisions giả + API ví giả: phân quyền, chính sách dữ liệu, định tuyến, đề xuất ghi sổ, đọc PDF (có mật khẩu), lịch sử trò chuyện
+node --test test/advisor-local.test.js   # máy chủ mô hình nội bộ giả (kiểu Ollama/OpenAI): dịch định dạng, stream, lọc <think>, lỗi kết nối, nhập tệp bằng AI
 ```
-Kiểm thử đầu-cuối trên dữ liệu thật trong container (Anthropic vẫn là máy chủ giả): xem hướng dẫn đầu `test/e2e-container.js`.
+Kiểm thử đầu-cuối trên dữ liệu thật trong container (mô hình vẫn là máy chủ giả): xem hướng dẫn đầu `test/e2e-container.js`.
 
 ### Mở rộng
 

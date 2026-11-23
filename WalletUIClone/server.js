@@ -2975,6 +2975,16 @@ function recordInsuranceClaim(entry,{dryRun,profileId=null}){
 // Cố vấn không có đường riêng tới dữ liệu: nó đọc lại chính các API ở trên (chỉ GET) bằng phiên đăng nhập của người hỏi, nên chủ/không chủ, hồ sơ, nhóm, hồ sơ quỹ riêng
 // đều do code phân quyền sẵn có quyết định. Route này đứng TRƯỚC handleApi vì nó là POST nhưng không ghi dữ liệu nào, nên không bị chặn bởi quy tắc "hồ sơ tổng hợp chỉ để xem".
 const advisorConfig=advisorLib.loadConfig(),proposalStore=advisorActions.createProposalStore(),attachmentStore=advisorFiles.createAttachmentStore();
+// Tên đã biết để cố vấn CHE trước khi gửi câu hỏi cho bộ định tuyến (có thể là OpenRouter): tên mọi hồ sơ, tên mọi tài khoản / thẻ / khoản nợ đang có
+// trong bộ nhớ đệm (mọi hồ sơ, kể cả hồ sơ người hỏi không xem được — danh sách chỉ dùng để che, không rời máy chủ), tên người trong sổ hiếu hỉ.
+function routerNames(){
+  const names=new Set(profiles.map(item=>item.name));
+  for(const [key,entry] of dataCaches)if(/:accounts:/.test(key)&&Array.isArray(entry?.data))for(const item of entry.data){if(item?.name)names.add(item.name);for(const fund of item?.funds||[])if(fund?.name)names.add(fund.name)}
+  try{for(const name of store.giftPeopleNames())names.add(name)}catch(error){console.error(`Không đọc được tên sổ hiếu hỉ để che: ${error.message}`)}
+  return [...names];
+}
+// Một dòng nhật ký lúc khởi động: cố vấn đang gọi mô hình nào, dữ liệu có rời mạng riêng không (không in khóa).
+console.log(advisorConfig.enabled?`Cố vấn AI: ${advisorConfig.provider} · model ${advisorConfig.model} · ${advisorLib.describeEndpoint(advisorConfig)} · chính sách dữ liệu ${advisorConfig.policy}${advisorConfig.decision.enabled?' · có bước định tuyến':''}`:`Cố vấn AI: tắt — ${advisorConfig.disabledReason}`);
 const advisor=advisorLib.createAdvisor({config:advisorConfig,port,hostHeader:'localhost',proposalStore});
 const advisorRunning=new Map(),ADVISOR_MAX_PARALLEL=4;
 // Lưu lượt hỏi–đáp vào lịch sử của chính người hỏi. Lỗi lưu không bao giờ làm hỏng câu trả lời: chỉ ghi log và trả null.
@@ -2999,7 +3009,7 @@ function purgeAdvisorHistory(){
 }
 async function readBodyLimited(req,limit){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>limit)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
 async function handleAdvisor(req,res,url,session){
-  if(req.method==='GET'&&url.pathname==='/api/advisor/status')return json(res,200,{data:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null,decision:advisorConfig.decision.enabled?advisorConfig.decision.model:null,specialists:Object.entries(advisorLib.SPECIALISTS).map(([key,item])=>({key,title:item.title})),limits:advisorConfig.limits,history:advisorConfig.history}});
+  if(req.method==='GET'&&url.pathname==='/api/advisor/status')return json(res,200,{data:{enabled:advisorConfig.enabled,model:advisorConfig.enabled?advisorConfig.model:null,provider:advisorConfig.provider,policy:advisorConfig.policy,disabledReason:advisorConfig.disabledReason||null,decision:advisorConfig.decision.enabled?advisorConfig.decision.model:null,specialists:Object.entries(advisorLib.SPECIALISTS).map(([key,item])=>({key,title:item.title})),limits:advisorConfig.limits,history:advisorConfig.history}});
   // Lịch sử trò chuyện (lưu trên server theo email): chỉ trả cuộc của CHÍNH phiên này và của hồ sơ/nhóm đang chọn (đã được selectedProfile kiểm tra theo quyền xem),
   // nên đổi sang hồ sơ khác hay mất quyền xem hồ sơ thì cuộc cũ không lộ ra. Xóa luôn được phép, kể cả khi tính năng lưu đã tắt.
   if(url.pathname==='/api/advisor/conversations'||/^\/api\/advisor\/conversations\/[0-9a-f]{16}$/.test(url.pathname)){
@@ -3014,7 +3024,7 @@ async function handleAdvisor(req,res,url,session){
   }
   // Tài liệu đính kèm (PDF/ảnh/văn bản, kể cả PDF có mật khẩu): đọc chữ ngay, giữ trong bộ nhớ vài giờ theo từng người dùng; mật khẩu không được lưu.
   if(req.method==='POST'&&url.pathname==='/api/advisor/attachments'){
-    if(!advisorConfig.enabled)return json(res,503,{message:'Cố vấn chưa được cấu hình khóa API.',code:'not_configured'});
+    if(!advisorConfig.enabled)return json(res,503,{message:advisorConfig.disabledReason||'Cố vấn AI đang tắt.',code:'not_configured'});
     const input=await readBodyLimited(req,17_500_000);
     try{
       const result=await advisorFiles.extractFile({name:input.name,data:input.data,password:input.password});
@@ -3051,7 +3061,7 @@ async function handleAdvisor(req,res,url,session){
     return json(res,outcome.failed?207:200,{data:{...outcome,remaining:remaining?advisorActions.publicView(remaining):null}});
   }
   if(!(req.method==='POST'&&url.pathname==='/api/advisor/chat'))return json(res,404,{message:'Không tìm thấy.'});
-  if(!advisorConfig.enabled)return json(res,503,{message:'Cố vấn chưa được cấu hình khóa API Anthropic (xem README).',code:'not_configured'});
+  if(!advisorConfig.enabled)return json(res,503,{message:advisorConfig.disabledReason||'Cố vấn AI đang tắt.',code:'not_configured'});
   const email=session.email,input=await readBodyLimited(req,150_000);
   const hour=store.advisorUsageSince(email,new Date(Date.now()-3600_000).toISOString()),day=store.advisorUsageSince(email,new Date(Date.now()-24*3600_000).toISOString());
   if(hour.turns>=advisorConfig.limits.perHour)return json(res,429,{message:`Đã dùng hết ${advisorConfig.limits.perHour} câu hỏi trong giờ này. Hãy thử lại sau.`,code:'quota'});
@@ -3070,7 +3080,7 @@ async function handleAdvisor(req,res,url,session){
   let status='ok',usage={},trace={agents:[],tools:[]};
   try{
     const seenIds=new Set([...visibleProfiles(session),...sharedProfiles(session)].map(item=>item.id)),restrictedNames=profiles.filter(item=>!seenIds.has(item.id)).map(item=>item.name);
-    const result=await advisor.ask({messages,today:todayLocal(),cookieHeader:req.headers.cookie,emit,signal:controller.signal,email,attachments,restrictedNames});
+    const result=await advisor.ask({messages,today:todayLocal(),cookieHeader:req.headers.cookie,emit,signal:controller.signal,email,attachments,restrictedNames,knownNames:routerNames});
     usage=result.usage;trace=result.trace;
     const saved=saveAdvisorTurn({email,scope:profile,conversationId:typeof input.conversationId==='string'?input.conversationId:null,question:messages[messages.length-1].content,answer:result,attachments});
     emit({type:'done',conversation:saved?{id:saved.id,title:saved.created?historyTitle(messages[messages.length-1].content):null}:null,text:result.text,scope:result.scope,notice:result.notice||null,proposals:result.proposals||[],notices:result.notices||[],route:result.route||null,truncated:Boolean(result.truncated),usage:{input:usage.input,output:usage.output,cacheRead:usage.cacheRead},usd:Math.round(result.usd*10000)/10000});
