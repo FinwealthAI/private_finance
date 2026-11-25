@@ -223,9 +223,11 @@
       "key": "vpb-mastercard-platinum",
       "label": "VPBank Mastercard Platinum",
       "source": "https://www.vpbank.com.vn/ca-nhan/the-tin-dung/the-tin-dung-vpbank-platinum-mastercard-loyalty",
-      "note": "Theo thông tin người dùng cung cấp ngày 25/11/2026 (trang VPBank không công bố chi tiết): phí thường niên 699.000 đ thu ngày 25/7; mỗi 1.000 đ chi tiêu ở 5 nhóm mua sắm, du lịch, vận tải, ăn uống, làm đẹp được 12 điểm, chi tiêu khác 6 điểm. Điểm chỉ đổi được voucher, chưa biết giá trị quy ra tiền nên giá trị mỗi điểm để 0 (chỉ đếm điểm): khi biết, nhập giá trị mỗi điểm ở màn hình thiết lập thẻ. Ngân hàng xét nhóm theo mã ngành của đơn vị bán; sổ không có mã ngành nên mẫu ước tính theo hạng mục chi. Ngày chốt sao kê, hạn trả, hạn mức và lãi suất do VPBank cấp riêng, bạn tự nhập hoặc gửi sao kê.",
+      "note": "Theo người dùng (25/11/2026) và email VPBank gửi chủ thẻ (2018, 2021); trang VPBank không công bố chi tiết. Phí thường niên 699.000 đ thu ngày 25/7. Mỗi 1.000 đ: 12 điểm ở siêu thị, cửa hàng tiện lợi, mua sắm, làm đẹp, ăn uống, vận tải, du lịch; 6 điểm ở chi tiêu khác (gồm cả online). KHÔNG tích điểm: rút tiền mặt, trả góp, xăng dầu, điện/gas/nước, dịch vụ công nghệ thông tin, viễn thông. Email năm 2021: chốt sao kê ngày 10, hạn trả trước 17h ngày 24. Email năm 2018: thưởng thêm 55.000 điểm khi có từ 8 giao dịch trong kỳ (chưa rõ còn áp dụng không, mẫu không tính). Điểm chỉ đổi voucher, chưa biết giá trị quy ra tiền nên giá trị mỗi điểm để 0: khi biết thì nhập ở màn hình thiết lập thẻ. Ngân hàng xét theo mã ngành của đơn vị bán, sổ không có mã ngành nên mẫu ước tính theo hạng mục chi. Hạn mức và lãi suất do VPBank cấp riêng.",
       "meta": {
         "bank": "VPBank",
+        "statementDay": 10,
+        "dueDay": 24,
         "annualFee": { "amount": 699000, "month": 7, "day": 25, "waiveSpend": 0 },
         "reward": {
           "mode": "points",
@@ -233,7 +235,9 @@
           "pointValue": 0,
           "cap": 0,
           "minSpend": 0,
-          "excluded": ["Cho vay", "Trả nợ", "Đi vay", "Thu nợ", "Dự phòng nợ phải thu"],
+          "excluded": ["Cho vay", "Trả nợ", "Đi vay", "Thu nợ", "Dự phòng nợ phải thu", "Xăng xe", "Dịch vụ sinh hoạt"],
+          "excludedKeywords": ["xăng", "rút tiền", "trả góp", "tiền điện", "tiền nước", "tiền gas", "internet", "cước điện thoại", "nạp tiền điện thoại"],
+          "excludedMcc": ["5541", "5542", "4900", "4814", "4816", "7372", "6010", "6011"],
           "rules": [
             { "name": "5 nhóm ưu đãi (12 điểm)", "categories": ["Ăn tiệm", "Ăn ở nhà", "Đi lại", "Hưởng thụ", "Trang phục", "Đồ công nghệ", "Nhà cửa"], "keywords": [], "rate": 12, "cap": 0 },
             { "name": "Chi tiêu khác (6 điểm)", "categories": [], "keywords": [], "rate": 6, "cap": 0 }
