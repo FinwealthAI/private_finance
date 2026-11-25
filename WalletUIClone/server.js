@@ -2439,6 +2439,8 @@ async function handleApi(req, res, url) {
     let raw='';for await(const chunk of req)raw+=chunk;const input=JSON.parse(raw||'{}'),id=accountMatch[1],current=await firefly(`/accounts/${id}`),attributes=current.data?.attributes||{};
     const payload={name:String(input.name??attributes.name).trim(),type:attributes.type,active:typeof input.active==='boolean'?input.active:attributes.active};
     if(attributes.account_role)payload.account_role=attributes.account_role;
+    // Firefly bắt buộc hai trường này với thẻ tín dụng (ccAsset); thẻ tạo từ lâu có thể chưa có nên điền mặc định.
+    if(attributes.account_role==='ccAsset'){payload.credit_card_type=attributes.credit_card_type||'monthlyFull';payload.monthly_payment_date=String(attributes.monthly_payment_date||'').slice(0,10)||new Date().toISOString().slice(0,10)}
     if(attributes.currency_code)payload.currency_code=attributes.currency_code;
     if(typeof input.includeNetWorth==='boolean')payload.include_net_worth=input.includeNetWorth;else if(typeof attributes.include_net_worth==='boolean')payload.include_net_worth=attributes.include_net_worth;
     if(input.saving===true){const interest=Number(input.interest),termMonths=Number(input.termMonths);if(!Number.isFinite(interest)||interest<0||![1,3,6,9,12,24].includes(termMonths)||!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(input.maturityDate||'')||!String(input.bank||'').trim())throw Object.assign(new Error('Thông tin sổ tiết kiệm không hợp lệ.'),{status:400});payload.interest=String(interest);payload.interest_period='yearly';payload.notes=`[FINWEALTH_SAVING]${JSON.stringify({bank:String(input.bank),termMonths,startDate:input.startDate,maturityDate:input.maturityDate})}`;}
