@@ -382,8 +382,9 @@ async function groupBudgetReport(month){
     // Chi đột xuất theo NĂM dương lịch của tháng đang xem (khoản bất thường trong hạng mục chi đều tháng); hạn mức gợi ý = tổng của 12 tháng gần nhất đã kết thúc.
     const inYear=big.filter(item=>item.date.startsWith(year)).sort((a,b)=>b.amount-a.amount),lastYear=big.filter(item=>item.date.slice(0,7)>=yearMonths[0]&&item.date.slice(0,7)<=yearMonths.at(-1)).reduce((sum,item)=>sum+item.amount,0);
     const bigLine={scope:budgetLib.BIG,name:`Chi đột xuất · năm ${year}`,...budgetLib.status({limit:saved.get(budgetLib.BIG)||0,spent:inYear.reduce((sum,item)=>sum+item.amount,0),current:false,day:1,days:1}),suggested:budgetLib.roundUp(lastYear),average:lastYear,year,threshold,count:inYear.length,ids:inYear.map(item=>item.key),items:inYear.slice(0,60),monthItems:big.filter(item=>item.date.startsWith(monthKey)).sort((a,b)=>b.amount-a.amount)};
-    // Hạng mục theo dõi theo NĂM dương lịch của tháng đang xem: dự báo cuối năm theo số ngày đã qua (chỉ năm hiện tại); gợi ý = chi 12 tháng gần nhất đã kết thúc.
-    const yearStart=Date.UTC(Number(year),0,1),daysInYear=Math.round((Date.UTC(Number(year)+1,0,1)-yearStart)/864e5),yearContext={current:year===today.slice(0,4),day:Math.floor((Date.parse(`${today}T00:00:00Z`)-yearStart)/864e5)+1,days:daysInYear};
+    // Hạng mục theo dõi theo NĂM dương lịch của tháng đang xem; gợi ý = chi 12 tháng gần nhất đã kết thúc. Không dự báo theo nhịp ngày:
+    // hạng mục theo năm vốn chi dồn (mua máy, đóng phí bảo hiểm) nên nhân đều số đã chi ra cả năm sẽ báo động sai. Mức chỉ theo % đã chi, như Chi đột xuất.
+    const yearContext={current:false,day:1,days:1};
     const yearlyLines=yearlyNames.map(name=>{
       const all=yearlyItems.filter(item=>item.category===name),inYearItems=all.filter(item=>item.date.startsWith(year)).sort((a,b)=>String(b.date).localeCompare(String(a.date))),last=all.filter(item=>item.date.slice(0,7)>=yearMonths[0]&&item.date.slice(0,7)<=yearMonths.at(-1)).reduce((sum,item)=>sum+item.amount,0);
       const membersSpent={};for(const item of inYearItems)membersSpent[item.member]=(membersSpent[item.member]||0)+item.amount;
@@ -395,7 +396,7 @@ async function groupBudgetReport(month){
       const label=contributorOf(profile),found=memberAverage.get(label),limit=saved.get(`member:${profile.id}`)||0;
       return {scope:`member:${profile.id}`,id:profile.id,label,profileName:profile.name,name:`Phần của ${label}`,...budgetLib.status({...context,limit,spent:row.members[label]||0}),suggested:budgetLib.roundUp(found?.average||0),average:found?.average||0,rawAverage:found?.raw||0,spike:found?.spike?{month:yearMonths[found.spike.index],amount:found.spike.amount}:null,ids:row.memberIds?.[label]||[]};
     });
-    return {groupId,groupName:groups.find(item=>item.id===groupId)?.name||'',big:bigLine,yearly:yearlyLines,yearlyCandidates,yearDay:yearContext.day,yearDays:yearContext.days,members:memberLines,allocated:memberLines.reduce((sum,item)=>sum+item.limit,0),threshold,regular:[...regular],annualKeywords,month:monthKey,today,current:context.current,day:context.day,days:context.days,hasBudget:saved.size>0,memberLabels:members.map(contributorOf),
+    return {groupId,groupName:groups.find(item=>item.id===groupId)?.name||'',big:bigLine,yearly:yearlyLines,yearlyCandidates,members:memberLines,allocated:memberLines.reduce((sum,item)=>sum+item.limit,0),threshold,regular:[...regular],annualKeywords,month:monthKey,today,current:context.current,day:context.day,days:context.days,hasBudget:saved.size>0,memberLabels:members.map(contributorOf),
       living:line(budgetLib.LIVING,saved.get(budgetLib.LIVING)||0,row.total,{members:row.members,ids:row.ids}),categories,byMember:row.members,averageMonths:yearMonths.length,spikes:[...average.spikes].map(([name,spike])=>({name,...spike})).sort((a,b)=>b.amount-a.amount),suggested:{living:suggested.living,categories:Object.fromEntries(suggested.categories),members:Object.fromEntries(memberLines.map(item=>[item.scope,item.suggested]))}};
   });
 }
@@ -2279,8 +2280,7 @@ async function handleApi(req, res, url) {
       if(categoryGroup!==budgetLib.LIVING&&!yearlyLine)continue;
       const isBig=!yearlyLine&&(Boolean(budgetLib.annualMatcher(report.annualKeywords)({description,category,tags}))||(amount>=report.threshold&&!report.regular.includes(parentCategoryOf(category)))),mine=!groupMembers()&&!isBig&&!yearlyLine?report.members.find(item=>item.id===profileKey()):null;
       const scopes=(yearlyLine?[yearlyLine]:isBig?[report.big]:[report.living,report.categories.find(item=>item.scope===budgetLib.catScope(parentCategoryOf(category))),mine]).filter(item=>item&&item.limit>0);
-      const yearPace={current:report.yearDay<=report.yearDays&&date.slice(0,4)===todayLocal().slice(0,4),day:report.yearDay,days:report.yearDays};
-      if(scopes.length)out.push({groupId:group.id,groupName:group.name,month,items:scopes.map(item=>{const next=budgetLib.after(item,amount,yearlyLine?yearPace:isBig?{current:false,day:1,days:1}:context);return {name:item.name,limit:item.limit,spentBefore:item.spent,spentAfter:next.spent,percentAfter:next.percent,remainingAfter:next.remaining,levelBefore:item.level,levelAfter:next.level}})});
+      if(scopes.length)out.push({groupId:group.id,groupName:group.name,month,items:scopes.map(item=>{const next=budgetLib.after(item,amount,yearlyLine||isBig?{current:false,day:1,days:1}:context);return {name:item.name,limit:item.limit,spentBefore:item.spent,spentAfter:next.spent,percentAfter:next.percent,remainingAfter:next.remaining,levelBefore:item.level,levelAfter:next.level}})});
     }
     return json(res,200,{data:out});
   }

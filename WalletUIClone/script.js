@@ -510,7 +510,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const lines=data.yearly||[];
     return `<h4 class="gb-title">Hạn mức theo năm</h4>${lines.map(item=>{
       const width=item.limit>0?Math.min(100,item.percent):0,left=item.remaining>=0?`còn ${money(item.remaining)}`:`vượt ${money(-item.remaining)}`;
-      const detail=item.limit>0?`Đã chi <b>${money(item.spent)}</b> / ${money(item.limit)} · ${left} (${Math.round(item.percent)}%)${item.projected!==null&&item.year===String(data.today||'').slice(0,4)?` · dự kiến cả năm ${money(Math.round(item.projected))}`:''}`:`Đã chi <b>${money(item.spent)}</b> trong năm · chưa đặt hạn mức năm`;
+      const detail=item.limit>0?`Đã chi <b>${money(item.spent)}</b> / ${money(item.limit)} · ${left} (${Math.round(item.percent)}%)`:`Đã chi <b>${money(item.spent)}</b> trong năm · chưa đặt hạn mức năm`;
       return `<div class="gb-row ${item.level}">${gbHead(item.scope,item.name,item.level)}<div class="gb-bar ${item.level}"><i style="width:${width}%"></i></div><div class="gb-detail">${detail}</div><div class="gb-sub">Chỉ đặt hạn mức cả năm, không tính vào ngân sách tháng.${item.monthSpent>0?` Tháng ${monthShort(data.month)} chi ${money(item.monthSpent)}.`:''}${item.average>0?` 12 tháng gần nhất: ${money(Math.round(item.average))}.`:''}</div><div class="gb-members">${gbMembers(item.members)}</div></div>`;
     }).join('')}${gbBig(data)}`;
   }
