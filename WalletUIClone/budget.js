@@ -2,12 +2,15 @@
 // Ngân sách chung của nhóm (hồ sơ tổng hợp, ví dụ "Cả nhà"): hạn mức theo tháng cho tổng "Chi phí sinh hoạt" (scope 'living') và từng hạng mục cha ('cat:<tên>').
 // Số đã chi tính tự động từ giao dịch chi thật của mọi hồ sơ thành viên (bỏ vay/nợ, góp vốn, chuyển nội bộ), không phải gán tay từng giao dịch.
 // Hạn mức gợi ý = chi bình quân tháng của 12 tháng gần nhất đã kết thúc (bỏ tháng đột biến, xem baseline), làm tròn lên 100.000.
-// Chi lớn một lần: khoản chi sinh hoạt từ ngưỡng (mặc định 10 triệu) trở lên (mua máy, xe, Tết, du lịch...) không tính vào ngân sách tháng mà theo dõi riêng theo năm.
+// Hạn mức theo năm có hai loại: (1) hạng mục chỉ đặt hạn mức năm ('yearly:<tên>', vd. Trang phục, Đồ công nghệ, Bảo hiểm: cả hạng mục chi không đều);
+// (2) "Chi đột xuất" (scope 'big'): khoản bất thường trong hạng mục vốn chi đều mỗi tháng (từ ngưỡng, mặc định 10 triệu, trở lên; khớp từ khóa một lần/năm như
+// lì xì, Tết, đăng kiểm; hoặc gắn thẻ "chi lớn năm"). Cả hai không tính vào ngân sách tháng.
 const LIVING='living',CAT='cat:',BIG='big',THRESHOLD='threshold',BIG_DEFAULT=10_000_000;
 const STEP=100_000,WARN_PERCENT=80,PACE_MIN_ELAPSED=0.2,PACE_TOLERANCE=1.05,MIN_CATEGORY_AVERAGE=50_000,SPIKE_RATIO=2,SPIKE_MIN_REGULAR_MONTHS=6;
-// Nhóm hạng mục (Cài đặt › Nhóm hạng mục) mà MỌI khoản chi đều tính vào "Chi lớn một lần" theo năm, bất kể số tiền: bảo hiểm.
-// Chúng không thuộc nhóm sinh hoạt nên không vào ngân sách tháng; quy tắc theo nhóm, không theo từng giao dịch.
-const BIG_GROUPS=new Set(['insurance']);
+// Nhóm hạng mục (Cài đặt › Nhóm hạng mục) không phải chi tiêu nên không đặt hạn mức năm được: đầu tư, khấu hao, vay/trả nợ.
+// Hạng mục ngoài nhóm sinh hoạt (vd. Bảo hiểm) chỉ vào ngân sách khi được chọn theo dõi theo năm.
+const NOT_SPENDING_GROUPS=new Set(['investment','depreciation','debt']);
+const yearlyAllowed=group=>!NOT_SPENDING_GROUPS.has(group);
 const catScope=name=>`${CAT}${name}`,yearlyScope=name=>`yearly:${name}`;
 // Bảng đăng ký các loại "mục" lưu trong ngân sách của một nhóm (group_budgets: scope -> số). Thêm một loại mới = thêm một dòng ở đây;
 // limit: số là hạn mức tiền; setting: số chỉ là cờ/cấu hình (ngưỡng, hạng mục luôn tính tháng, từ khóa) nên "đặt lại theo gợi ý" không xóa.
@@ -43,25 +46,25 @@ const roundUp=value=>value>1?Math.ceil(value/STEP-1e-9)*STEP:0;
 // big = danh sách khoản chi từ ngưỡng trở lên (không nằm trong months).
 // regular = Set hạng mục cha luôn tính vào ngân sách tháng dù khoản lớn (vd. Con cái: chi cho con là sinh hoạt đều đặn, không phải "một lần"). Mỗi dòng kèm ids (mã giao dịch) để mở lại lịch sử đúng các khoản.
 // Lý do một khoản chi sinh hoạt là "chi lớn một lần" (không tính vào mức chi tháng), '' nếu là chi thường xuyên. Dùng chung cho ngân sách nhóm
-// và báo cáo Tự do tài chính (health.js) để hai nơi tách chi lớn giống hệt nhau: always = hạng mục thuộc BIG_GROUPS (bảo hiểm),
+// và báo cáo Tự do tài chính (health.js) để hai nơi tách chi lớn giống hệt nhau:
 // rồi từ khóa một lần/năm, rồi số tiền từ ngưỡng trở lên (trừ hạng mục cha luôn tính tháng, regular).
-function bigReason({item,name,amount,always=false,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>''}){
-  if(always)return 'bảo hiểm';
+function bigReason({item,name,amount,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>''}){
   const keyword=annual(item);if(keyword)return `một lần/năm: ${keyword}`;
   return amount>=threshold&&!regular.has(name)?'khoản lớn':'';
 }
-// yearly = Set hạng mục cha theo dõi theo năm: khoản chi của chúng vào danh sách yearly (không vào months, không vào big; bảo hiểm vẫn là chi lớn).
+// yearly = Set hạng mục cha theo dõi theo năm: mọi khoản chi của chúng vào danh sách yearly (không vào months, không vào big), kể cả hạng mục
+// ngoài nhóm sinh hoạt như Bảo hiểm; hạng mục ngoài nhóm sinh hoạt không chọn theo năm thì không thuộc ngân sách.
 function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>'',yearly=new Set()}){
   const months=new Map(),big=[],yearlyItems=[];
   for(const item of transactions){
     if(item.type!=='withdrawal'||!counted(item))continue;
-    const group=groupOf(item.category||''),always=BIG_GROUPS.has(group);
-    if(group!==LIVING&&!always)continue;
+    const group=groupOf(item.category||''),name=parentOf(item.category)||'Chưa phân loại',isYearly=yearly.has(name)&&yearlyAllowed(group);
+    if(group!==LIVING&&!isYearly)continue;
     const month=String(item.date||'').slice(0,7),amount=Number(item.amount)||0;if(!month||!(amount>0))continue;
-    const name=parentOf(item.category)||'Chưa phân loại',label=item.profileLabel||item.profileName||'';
+    const label=item.profileLabel||item.profileName||'';
     const key=`${item.id}:${item.journalId}`;
-    if(!always&&yearly.has(name)){yearlyItems.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label});continue}
-    const reason=bigReason({item,name,amount,always,threshold,regular,annual});
+    if(isYearly){yearlyItems.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label});continue}
+    const reason=bigReason({item,name,amount,threshold,regular,annual});
     if(reason){big.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label,reason});continue}
     const row=months.get(month)||{total:0,categories:new Map(),members:{},memberIds:{},ids:[]};row.ids.push(key);(row.memberIds[label]=row.memberIds[label]||[]).push(key);
     row.total+=amount;row.members[label]=(row.members[label]||0)+amount;
@@ -119,4 +122,4 @@ function status({limit,spent,current,day,days}){
 // Khoản chi mới (amount) làm trạng thái đổi thế nào: dùng cho cảnh báo lúc nhập.
 function after(base,amount,context){return {...status({...context,limit:base.limit,spent:base.spent+amount}),before:base.level,spentBefore:base.spent}}
 const worst=levels=>['over','warn','pace','ok','none'].find(level=>levels.includes(level))||'none';
-module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,BIG_GROUPS,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,bigReason,memberAverages,WARN_PERCENT,catScope,yearlyScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};
+module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,yearlyAllowed,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,bigReason,memberAverages,WARN_PERCENT,catScope,yearlyScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};

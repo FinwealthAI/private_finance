@@ -2413,6 +2413,7 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .bs-edit .amount-input{width:190px;max-width:100%}
 .bs-actions{display:flex;flex-wrap:wrap;gap:10px}
 .bs-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:8px 0;border-top:1px solid var(--border)}
+.bs-subhead{margin:18px 0 4px;font-size:15px;color:var(--text-h)}
 .bs-label{min-width:170px;font-weight:600;color:var(--text-h)}
 .bs-table td{vertical-align:middle}
 .bs-table td small{display:block}
