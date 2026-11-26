@@ -2416,8 +2416,9 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .bs-label{min-width:170px;font-weight:600;color:var(--text-h)}
 .bs-table td{vertical-align:middle}
 .bs-table td small{display:block}
-.bs-flag label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;white-space:nowrap}
+.bs-flag label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;white-space:nowrap}
 .bs-flag input{width:auto}
+.bs-flag label+label{margin-top:6px}
 @media (max-width:860px){.bs-edit .amount-input{width:100%}.bs-group select{min-width:0;width:100%}}
 
 /* "+ Tạo người vay mới" ở tab Cho vay / Đi vay: nút nằm trên dòng nhãn (bên phải), bấm vào thì form tên thay đúng chỗ ô chọn nên chiều cao hàng không đổi. */

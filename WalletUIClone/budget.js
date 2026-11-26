@@ -8,13 +8,16 @@ const STEP=100_000,WARN_PERCENT=80,PACE_MIN_ELAPSED=0.2,PACE_TOLERANCE=1.05,MIN_
 // Nhóm hạng mục (Cài đặt › Nhóm hạng mục) mà MỌI khoản chi đều tính vào "Chi lớn một lần" theo năm, bất kể số tiền: bảo hiểm.
 // Chúng không thuộc nhóm sinh hoạt nên không vào ngân sách tháng; quy tắc theo nhóm, không theo từng giao dịch.
 const BIG_GROUPS=new Set(['insurance']);
-const catScope=name=>`${CAT}${name}`;
+const catScope=name=>`${CAT}${name}`,yearlyScope=name=>`yearly:${name}`;
 // Bảng đăng ký các loại "mục" lưu trong ngân sách của một nhóm (group_budgets: scope -> số). Thêm một loại mới = thêm một dòng ở đây;
 // limit: số là hạn mức tiền; setting: số chỉ là cờ/cấu hình (ngưỡng, hạng mục luôn tính tháng, từ khóa) nên "đặt lại theo gợi ý" không xóa.
 const SCOPE_KINDS={
   living:{exact:LIVING,limit:true},big:{exact:BIG,limit:true},
   threshold:{exact:THRESHOLD,setting:true},
   cat:{prefix:CAT,limit:true},member:{prefix:'member:',limit:true},
+  // Hạng mục cha chỉ đặt hạn mức theo NĂM (vd. Trang phục: mua dồn dịp Tết, khuyến mãi): mọi khoản chi của hạng mục ra khỏi ngân sách tháng
+  // và khỏi "Chi lớn một lần", gom riêng theo năm dương lịch. Số lưu là hạn mức cả năm.
+  yearly:{prefix:'yearly:',limit:true},
   regular:{prefix:'regular:',setting:true},annual:{prefix:'annual:',setting:true}
 };
 function parseScope(scope){
@@ -47,8 +50,9 @@ function bigReason({item,name,amount,always=false,threshold=BIG_DEFAULT,regular=
   const keyword=annual(item);if(keyword)return `một lần/năm: ${keyword}`;
   return amount>=threshold&&!regular.has(name)?'khoản lớn':'';
 }
-function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>''}){
-  const months=new Map(),big=[];
+// yearly = Set hạng mục cha theo dõi theo năm: khoản chi của chúng vào danh sách yearly (không vào months, không vào big; bảo hiểm vẫn là chi lớn).
+function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,regular=new Set(),annual=()=>'',yearly=new Set()}){
+  const months=new Map(),big=[],yearlyItems=[];
   for(const item of transactions){
     if(item.type!=='withdrawal'||!counted(item))continue;
     const group=groupOf(item.category||''),always=BIG_GROUPS.has(group);
@@ -56,6 +60,7 @@ function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,reg
     const month=String(item.date||'').slice(0,7),amount=Number(item.amount)||0;if(!month||!(amount>0))continue;
     const name=parentOf(item.category)||'Chưa phân loại',label=item.profileLabel||item.profileName||'';
     const key=`${item.id}:${item.journalId}`;
+    if(!always&&yearly.has(name)){yearlyItems.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label});continue}
     const reason=bigReason({item,name,amount,always,threshold,regular,annual});
     if(reason){big.push({id:item.id,key,date:String(item.date).slice(0,10),amount,description:item.description||'',category:name,subcategory:item.subcategory||'',member:label,reason});continue}
     const row=months.get(month)||{total:0,categories:new Map(),members:{},memberIds:{},ids:[]};row.ids.push(key);(row.memberIds[label]=row.memberIds[label]||[]).push(key);
@@ -63,7 +68,7 @@ function bucket({transactions,counted,groupOf,parentOf,threshold=BIG_DEFAULT,reg
     const category=row.categories.get(name)||{amount:0,members:{},ids:[]};category.ids.push(key);category.amount+=amount;category.members[label]=(category.members[label]||0)+amount;row.categories.set(name,category);
     months.set(month,row);
   }
-  return {months,big};
+  return {months,big,yearly:yearlyItems};
 }
 const median=values=>{const sorted=[...values].sort((a,b)=>a-b),middle=sorted.length>>1;return sorted.length?(sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2):0};
 // Mức chi tháng "thường" của một dãy chi theo tháng. Sự kiện một năm một lần (Tết, đám cưới lớn...) làm bình quân phình lên nên bị bỏ ra:
@@ -114,4 +119,4 @@ function status({limit,spent,current,day,days}){
 // Khoản chi mới (amount) làm trạng thái đổi thế nào: dùng cho cảnh báo lúc nhập.
 function after(base,amount,context){return {...status({...context,limit:base.limit,spent:base.spent+amount}),before:base.level,spentBefore:base.spent}}
 const worst=levels=>['over','warn','pace','ok','none'].find(level=>levels.includes(level))||'none';
-module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,BIG_GROUPS,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,bigReason,memberAverages,WARN_PERCENT,catScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};
+module.exports={LIVING,CAT,BIG,THRESHOLD,BIG_DEFAULT,BIG_GROUPS,STEP,SCOPE_KINDS,parseScope,isSetting,plain,annualMatcher,bigReason,memberAverages,WARN_PERCENT,catScope,yearlyScope,scopeName,roundUp,bucket,baseline,averages,suggestions,status,after,worst};
