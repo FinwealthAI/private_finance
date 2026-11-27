@@ -3617,3 +3617,18 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   #wc-my-accounts > .wallet-filter-bar { order:-2; }
   #wc-my-accounts > .wallet-total-line { order:-1; flex-basis:100%; flex-direction:row; justify-content:space-between; align-items:baseline; }
 }
+/* Báo cáo › Nợ trên điện thoại (2026-11-27): mỗi khách nợ là một khối 3 hàng thay vì 4 phần chung một hàng
+   (cột tên bị ép còn ~50px nên "Đã thu …" gãy từng chữ). Hàng 1: tên, "Đã thu …", thanh nhóm, nhãn nhóm (rộng hết);
+   hàng 2: dư nợ + dự phòng; hàng 3: ô chọn nhóm (16px để iOS không phóng to khi chạm). Nút Thu/Trả nợ ở cột phải. */
+@media (max-width:720px) {
+  #page-reports .debt-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 10px; padding:12px 2px; border-bottom:1px solid var(--border-light); border-radius:0; }
+  #page-reports .debt-list > .debt-row:last-child { border-bottom:0; }
+  #page-reports .debt-row > .debt-account-link { grid-column:1 / -1; grid-row:1; align-items:flex-start; gap:10px; }
+  #page-reports .debt-row .debt-name { display:block; white-space:normal; font-size:14px; font-weight:600; }
+  #page-reports .debt-row .debt-row-meta { font-size:12px; line-height:1.4; }
+  #page-reports .debt-row > .debt-amount { grid-column:1; grid-row:2; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; margin-left:48px; font-size:15px; }
+  #page-reports .debt-row > .debt-amount small { display:inline; margin:0; text-align:left; font-size:12px; }
+  #page-reports .debt-row > .debt-level { grid-column:1; grid-row:3; justify-self:start; width:calc(100% - 48px); max-width:240px; min-height:40px; margin-left:48px; font-size:16px; }
+  #page-reports .debt-row > .debt-quick-action { grid-column:2; grid-row:2; align-self:center; width:44px; height:44px; min-width:44px; padding:0; }
+  #page-reports .debt-row > .debt-level ~ .debt-quick-action { grid-row:2 / span 2; }
+}
