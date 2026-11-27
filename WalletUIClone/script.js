@@ -3252,14 +3252,24 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(message);removeDueItem(`goal:${item.id}`);refreshGoalViews();
     }catch(error){toast(error.message,true)}
   }
+  // Điền sẵn form theo cấu hình của khoản định kỳ: loại thu/chi/chuyển, tài khoản, hạng mục, số tiền mỗi kỳ.
+  // Khoản tự động: gắn dấu kỳ sắp tới để máy chủ không ghi trùng kỳ đó nữa.
   async function openBillPay(bill){
-    const toInvest=bill.rule?.direction==='invest';
-    resetTransactionEdit();state.prefillAccountId=null;selectType(toInvest?'transfer':'expense');
-    setAmountInput(Math.round(bill.amountAvg||bill.amountMax||bill.amountMin)||'');
+    const rule=bill.rule,direction=rule?.direction||'expense',type=direction==='invest'?'transfer':direction==='income'?'income':'expense';
+    if(!state.assets.length)try{state.assets=(await api('/accounts?type=asset')).data}catch(error){toast(`Không tải được danh sách tài khoản: ${error.message}`,true)}
+    resetTransactionEdit();state.prefillAccountId=null;selectType(type);
+    setAmountInput(Math.round(rule?.amount||bill.amountAvg||bill.amountMax||bill.amountMin)||'');
     $('#txnNote').value=bill.name;
-    if(toInvest){ensureAccountOption($('#txnSourceAccount'),bill.rule.accountId);ensureAccountOption($('#txnDestinationAccount'),bill.rule.targetId);$('#txnSourceAccount').value=String(bill.rule.accountId);$('#txnDestinationAccount').value=String(bill.rule.targetId)}
-    else{await ensureBillOptions();$('#txnBill').value=String(bill.id);setAdvancedOpen(true)}
-    $('#addTxnModal').classList.add('open');ensureCategories();$('#txnAmount').focus();
+    if(rule){
+      if(type!=='income'){ensureAccountOption($('#txnSourceAccount'),rule.accountId);$('#txnSourceAccount').value=String(rule.accountId)}
+      const destination=type==='income'?rule.accountId:type==='transfer'?rule.targetId:'';
+      if(destination){ensureAccountOption($('#txnDestinationAccount'),destination);$('#txnDestinationAccount').value=String(destination)}
+      if(rule.auto&&bill.nextDate)state.editingMarkers=`[FINWEALTH_BILL_RUN]${JSON.stringify({bill:String(bill.id),due:bill.nextDate})}`;
+    }
+    if(type==='expense'){await ensureBillOptions();$('#txnBill').value=String(bill.id);setAdvancedOpen(true)}
+    $('#addTxnModal').classList.add('open');$('#txnAmount').focus();
+    await ensureCategories();
+    if(rule?.category&&type!=='transfer'){state.categoryTouched=true;renderCategories(rule.category,rule.subcategory||'')}
   }
   $('#dueList').addEventListener('click',async event=>{
     const button=event.target.closest('[data-due-action]');if(!button)return;
