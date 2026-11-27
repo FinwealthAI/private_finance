@@ -6,7 +6,7 @@
 // + các hạng mục đặc biệt đã cấu hình (nhóm đầu tư/khấu hao/bảo hiểm/tài chính/nợ, chuyển vốn, phí thẻ, lãi lỗ đầu tư...)
 // + hạng mục người dùng đã xếp vào một nhóm KHÔNG phải sinh hoạt ở Cài đặt › Phân nhóm (Bảo hiểm, Khấu hao, Mua nhà...).
 // Tên hạng mục con gửi làm hạng mục chính ("Thờ cúng") được đổi thành hạng mục cha + hạng mục con ("Lễ nghĩa" › "Thờ cúng"),
-// trừ khi chính tên đó là hạng mục đặc biệt (vd. "Bảo hiểm xe" thuộc nhóm Bảo hiểm, không được nhập vào "Đi lại" sinh hoạt).
+// trừ khi chính tên đó là hạng mục đặc biệt (vd. một hạng mục đã xếp nhóm Bảo hiểm thì không bị nhập vào hạng mục cha sinh hoạt nào).
 const fs=require('fs');
 const path=require('path');
 

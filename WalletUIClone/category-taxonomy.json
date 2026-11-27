@@ -2,6 +2,11 @@
   "version": 1,
   "source": "TK gia đình.xlsx (khôi phục từ ghi chú 1.072 giao dịch đã nhập)",
   "categories": [
+    {"name": "Bảo hiểm", "usage": 21, "children": [
+      {"name": "Bảo hiểm nhân thọ", "usage": 14},
+      {"name": "Bảo hiểm sức khỏe", "usage": 1},
+      {"name": "Bảo hiểm xe", "usage": 6}
+    ]},
     {"name": "Cho vay", "usage": 6, "children": []},
     {"name": "Con cái", "usage": 23, "children": [
       {"name": "Học phí", "usage": 1},
@@ -29,9 +34,6 @@
     ]},
     {"name": "Khác", "usage": 40, "children": []},
     {"name": "Lương", "usage": 11, "children": []},
-    {"name": "Ngân hàng", "usage": 4, "children": [
-      {"name": "Lãi suất", "usage": 4}
-    ]},
     {"name": "Nhà cửa", "usage": 34, "children": [
       {"name": "Mua sắm đồ đạc", "usage": 11},
       {"name": "Thuê nhà", "usage": 12},
@@ -63,7 +65,6 @@
       {"name": "Đi chợ/siêu thị", "usage": 129}
     ]},
     {"name": "Đi lại", "usage": 72, "children": [
-      {"name": "Bảo hiểm xe", "usage": 11},
       {"name": "Phí đường bộ", "usage": 0},
       {"name": "Gửi xe", "usage": 11},
       {"name": "Sửa chữa, bảo dưỡng xe", "usage": 1},

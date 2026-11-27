@@ -94,7 +94,7 @@ test('hạng mục hợp lệ khi ghi: tên hạng mục con → cha + con, tên
   assert.deepEqual(rules.resolve('Giao lưu, quan hệ'),{category:'Phát triển bản thân',subcategory:'Giao lưu, quan hệ',changed:'child',valid:true});
   assert.equal(rules.resolve('Giao lưu, quan hệ','Học hành').valid,false,'hạng mục con gửi kèm phải trùng');
   assert.deepEqual(rules.resolve('Tư thiện'),{category:'Từ thiện',subcategory:'',changed:'alias',valid:true});
-  assert.deepEqual(rules.resolve('Bảo hiểm xe'),{category:'Bảo hiểm xe',subcategory:'',changed:'',valid:true},'hạng mục nhóm Bảo hiểm không bị nhập vào Đi lại');
+  assert.deepEqual(rules.resolve('Bảo hiểm xe'),{category:'Bảo hiểm',subcategory:'Bảo hiểm xe',changed:'child',valid:true},'Bảo hiểm xe là hạng mục con của Bảo hiểm, không thuộc Đi lại');
   assert.equal(rules.resolve('Mua nhà').valid,true,'hạng mục đã xếp nhóm đặc biệt ở Cài đặt');
   assert.equal(rules.resolve('Cafe').changed,'child','xếp nhóm sinh hoạt không biến tên con thành hạng mục cha');
   for(const name of ['Lãi tiết kiệm','Blaim bảo hiểm','Góp vốn','Tình yêu','Phát triển nhóm','Mất tiền','Phát triển aladin','Đồ công nghệ'])assert.equal(rules.resolve(name).valid,true,name);
