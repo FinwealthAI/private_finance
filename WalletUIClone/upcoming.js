@@ -44,7 +44,7 @@ function billItems(rows,today,until){
     if(!row.active)continue;
     const rule=row.rule||null,direction=rule?.direction==='income'?'in':'out';
     const amount=num(rule?.amount)>0?num(rule.amount):num(row.amountAvg)||(num(row.amountMin)+num(row.amountMax))/2;
-    const paid=new Set((row.paidDates||[]).map(entry=>entry.date)),last=row.endDate&&row.endDate<until?row.endDate:until;
+    const paid=new Set((row.paidDates||[]).map(entry=>entry.due||entry.date)),last=row.endDate&&row.endDate<until?row.endDate:until;
     // Firefly đã trả về kỳ chưa trả kế tiếp; các kỳ sau nó trong khoảng nhìn tính tiếp theo lịch của hóa đơn.
     const dates=new Set();
     if(isDay(row.nextDate)&&row.nextDate>=addDays(today,-MAX_OVERDUE_BILL_DAYS)&&row.nextDate<=last)dates.add(row.nextDate);

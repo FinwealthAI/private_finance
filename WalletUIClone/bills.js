@@ -59,9 +59,10 @@ function plannedRuns({bills,transactions,today}){
   return planned.sort((a,b)=>a.due.localeCompare(b.due)||a.billId.localeCompare(b.billId,undefined,{numeric:true}));
 }
 // Firefly không đánh dấu "đã trả" cho giao dịch chuyển khoản, nên với hóa đơn đầu tư lấy các kỳ đã ghi từ dấu trong ghi chú giao dịch.
+// date là ngày của giao dịch (ghi tay trước hạn thì sớm hơn kỳ), due là kỳ mà giao dịch đó trả.
 function paidRuns(billId,transactions,start,end){
   const found=[];
-  for(const item of transactions){const run=parseBillRun(item.notes);if(run&&run.bill===String(billId)&&run.due>=start&&run.due<=end)found.push({date:run.due,transactionId:item.id||null,journalId:item.journalId||null})}
+  for(const item of transactions){const run=parseBillRun(item.notes);if(run&&run.bill===String(billId)&&run.due>=start&&run.due<=end)found.push({date:/^\d{4}-\d{2}-\d{2}/.test(String(item.date||''))?String(item.date).slice(0,10):run.due,due:run.due,transactionId:item.id||null,journalId:item.journalId||null})}
   return found.sort((a,b)=>a.date.localeCompare(b.date));
 }
 // Giao dịch tương ứng với một kỳ: chi thì rút từ tài khoản (gắn hóa đơn để Firefly đánh dấu đã trả), thu thì nạp vào tài khoản,
@@ -74,4 +75,4 @@ function runTransaction(run,expenseAccountName='chi tiêu khác',incomeAccountNa
     :{...base,type:'withdrawal',source_id:run.rule.accountId,destination_name:expenseAccountName,bill_id:run.billId};
 }
 
-module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,dueDates,nextDue,plannedRuns,runTransaction,paidRuns};
+module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,addDays,dueDates,nextDue,plannedRuns,runTransaction,paidRuns};

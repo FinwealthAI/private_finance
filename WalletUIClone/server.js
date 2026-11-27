@@ -444,7 +444,12 @@ async function getBills(month){
     const markerRows=rows.filter(row=>row.rule?.direction==='invest'||row.rule?.direction==='income');
     if(markerRows.length){
       const monthTransactions=await getTransactions(start,end);
-      for(const row of markerRows){row.paidDates=billsLib.paidRuns(row.id,monthTransactions,start,end);row.paid=row.paidDates.length>0}
+      for(const row of markerRows){
+        row.paidDates=billsLib.paidRuns(row.id,monthTransactions,start,end);row.paid=row.paidDates.length>0;
+        // Kỳ tới đã được ghi (ghi tay trước hạn) thì nhảy sang kỳ sau, giống Firefly làm với hóa đơn chi.
+        const lastDue=row.paidDates.map(item=>item.due).sort().at(-1);
+        if(lastDue&&row.nextDate&&row.nextDate<=lastDue)row.nextDate=billsLib.nextDue({first:row.date,freq:row.repeatFreq,skip:row.skip,from:billsLib.addDays(lastDue,1),endDate:row.endDate});
+      }
     }
     const expected=rows.filter(item=>item.active).reduce((sum,item)=>sum+(item.amountAvg||(item.amountMin+item.amountMax)/2),0);
     const paid=rows.filter(item=>item.paid).length;
