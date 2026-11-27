@@ -564,103 +564,6 @@
                         </div>
 
                     </div>
-
-                    <!-- Add Saving Modal -->
-                    <div class="modal-overlay" id="addSavingModal">
-                        <div class="modal-box">
-                            <div class="modal-header">
-                                <h3 id="savingModalTitle">Thêm sổ tiết kiệm</h3>
-                                <button class="modal-close" id="closeAddSavingModal"><i data-lucide="x"></i></button>
-                            </div>
-                            <div class="modal-body">
-                                <div class="form-row">
-                                    <label>Tên sổ tiết kiệm</label>
-                                    <input type="text" class="form-input" id="savingName" placeholder="VD: Tiết kiệm mua nhà...">
-                                </div>
-                                <div class="form-row">
-                                    <label>Ngân hàng</label>
-                                    <select class="form-select" id="savingBank">
-                                        <option value="">Chọn ngân hàng</option><option>VIB</option><option>VPBank</option><option>Vietcombank</option><option>MB Bank</option><option>Techcombank</option>
-                                    </select>
-                                </div>
-                                <div class="form-row">
-                                    <label id="savingAmountLabel">Số tiền gốc</label>
-                                    <div class="amount-input">
-                                        <input type="number" id="savingAmount" placeholder="0" min="0">
-                                        <span class="currency">đ</span>
-                                    </div>
-                                </div>
-                                <div class="form-row" id="savingSourceRow">
-                                    <label>Lấy tiền từ</label>
-                                    <select class="form-select" id="savingSource"></select>
-                                    <small class="form-hint" id="savingSourceHint"></small>
-                                </div>
-                                <div class="form-row">
-                                    <label>Lãi suất (% / năm)</label>
-                                    <input type="number" class="form-input" id="savingInterest" placeholder="6.5" step="0.1" min="0">
-                                </div>
-                                <div class="form-row">
-                                    <label>Kỳ hạn</label>
-                                    <select class="form-select" id="savingTerm">
-                                        <option value="1">1 tháng</option><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="9">9 tháng</option><option value="12">12 tháng</option><option value="24">24 tháng</option>
-                                    </select>
-                                </div>
-                                <div class="form-row">
-                                    <label>Ngày gửi</label>
-                                    <input type="date" class="form-input" id="savingStartDate">
-                                </div>
-                                <div class="form-row">
-                                    <label>Ngày đáo hạn</label>
-                                    <input type="date" class="form-input" id="savingMaturityDate" readonly>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button class="sav-btn-danger" id="deleteSaving" hidden><i data-lucide="trash-2"></i> Xóa sổ</button>
-                                <button class="btn-cancel" id="cancelAddSaving">Hủy</button>
-                                <button class="btn-save" id="saveSaving"><i data-lucide="save"></i> Lưu</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Settle Saving Modal -->
-                    <div class="modal-overlay" id="settleSavingModal">
-                        <div class="modal-box">
-                            <div class="modal-header">
-                                <h3>Tất toán sổ tiết kiệm</h3>
-                                <button class="modal-close" id="closeSettleSavingModal"><i data-lucide="x"></i></button>
-                            </div>
-                            <div class="modal-body">
-                                <div class="settle-summary" id="settleSummary"></div>
-                                <div class="form-row">
-                                    <label>Ngày tất toán</label>
-                                    <input type="date" class="form-input" id="settleDate">
-                                </div>
-                                <div class="form-row">
-                                    <label>Tài khoản nhận tiền</label>
-                                    <select class="form-select" id="settleDestination"></select>
-                                </div>
-                                <div class="form-row">
-                                    <label>Lãi suất không kỳ hạn (% / năm)</label>
-                                    <input type="number" class="form-input" id="settleDemandRate" value="0.1" step="0.01" min="0">
-                                    <small class="form-hint">Áp dụng khi rút trước hạn và cho những ngày gửi quá hạn.</small>
-                                </div>
-                                <div class="settle-calc" id="settleCalc"></div>
-                                <div class="form-row">
-                                    <label>Tiền lãi thực nhận</label>
-                                    <div class="amount-input">
-                                        <input type="number" id="settleInterest" placeholder="0" min="0" step="1">
-                                        <span class="currency">đ</span>
-                                    </div>
-                                    <small class="form-hint">Tự tính theo ngày tất toán; sửa lại nếu ngân hàng trả số khác.</small>
-                                </div>
-                                <div class="settle-total"><span>Tổng nhận về</span><strong id="settleTotal">—</strong></div>
-                            </div>
-                            <div class="modal-footer">
-                                <button class="btn-cancel" id="cancelSettleSaving">Hủy</button>
-                                <button class="btn-save" id="confirmSettleSaving"><i data-lucide="log-out"></i> Xác nhận tất toán</button>
-                            </div>
-                        </div>
-                    </div>
                 </section>
 
                 <!-- ======= TRANSACTIONS PAGE ======= -->
@@ -1070,6 +973,103 @@
                 </section>
 
             </div><!-- end .pages -->
+
+            <!-- Add Saving Modal -->
+            <div class="modal-overlay" id="addSavingModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3 id="savingModalTitle">Thêm sổ tiết kiệm</h3>
+                        <button class="modal-close" id="closeAddSavingModal"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-row">
+                            <label>Tên sổ tiết kiệm</label>
+                            <input type="text" class="form-input" id="savingName" placeholder="VD: Tiết kiệm mua nhà...">
+                        </div>
+                        <div class="form-row">
+                            <label>Ngân hàng</label>
+                            <select class="form-select" id="savingBank">
+                                <option value="">Chọn ngân hàng</option><option>VIB</option><option>VPBank</option><option>Vietcombank</option><option>MB Bank</option><option>Techcombank</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label id="savingAmountLabel">Số tiền gốc</label>
+                            <div class="amount-input">
+                                <input type="number" id="savingAmount" placeholder="0" min="0">
+                                <span class="currency">đ</span>
+                            </div>
+                        </div>
+                        <div class="form-row" id="savingSourceRow">
+                            <label>Lấy tiền từ</label>
+                            <select class="form-select" id="savingSource"></select>
+                            <small class="form-hint" id="savingSourceHint"></small>
+                        </div>
+                        <div class="form-row">
+                            <label>Lãi suất (% / năm)</label>
+                            <input type="number" class="form-input" id="savingInterest" placeholder="6.5" step="0.1" min="0">
+                        </div>
+                        <div class="form-row">
+                            <label>Kỳ hạn</label>
+                            <select class="form-select" id="savingTerm">
+                                <option value="1">1 tháng</option><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="9">9 tháng</option><option value="12">12 tháng</option><option value="24">24 tháng</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Ngày gửi</label>
+                            <input type="date" class="form-input" id="savingStartDate">
+                        </div>
+                        <div class="form-row">
+                            <label>Ngày đáo hạn</label>
+                            <input type="date" class="form-input" id="savingMaturityDate" readonly>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="sav-btn-danger" id="deleteSaving" hidden><i data-lucide="trash-2"></i> Xóa sổ</button>
+                        <button class="btn-cancel" id="cancelAddSaving">Hủy</button>
+                        <button class="btn-save" id="saveSaving"><i data-lucide="save"></i> Lưu</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settle Saving Modal -->
+            <div class="modal-overlay" id="settleSavingModal">
+                <div class="modal-box">
+                    <div class="modal-header">
+                        <h3>Tất toán sổ tiết kiệm</h3>
+                        <button class="modal-close" id="closeSettleSavingModal"><i data-lucide="x"></i></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="settle-summary" id="settleSummary"></div>
+                        <div class="form-row">
+                            <label>Ngày tất toán</label>
+                            <input type="date" class="form-input" id="settleDate">
+                        </div>
+                        <div class="form-row">
+                            <label>Tài khoản nhận tiền</label>
+                            <select class="form-select" id="settleDestination"></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Lãi suất không kỳ hạn (% / năm)</label>
+                            <input type="number" class="form-input" id="settleDemandRate" value="0.1" step="0.01" min="0">
+                            <small class="form-hint">Áp dụng khi rút trước hạn và cho những ngày gửi quá hạn.</small>
+                        </div>
+                        <div class="settle-calc" id="settleCalc"></div>
+                        <div class="form-row">
+                            <label>Tiền lãi thực nhận</label>
+                            <div class="amount-input">
+                                <input type="number" id="settleInterest" placeholder="0" min="0" step="1">
+                                <span class="currency">đ</span>
+                            </div>
+                            <small class="form-hint">Tự tính theo ngày tất toán; sửa lại nếu ngân hàng trả số khác.</small>
+                        </div>
+                        <div class="settle-total"><span>Tổng nhận về</span><strong id="settleTotal">—</strong></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn-cancel" id="cancelSettleSaving">Hủy</button>
+                        <button class="btn-save" id="confirmSettleSaving"><i data-lucide="log-out"></i> Xác nhận tất toán</button>
+                    </div>
+                </div>
+            </div>
 
             <!-- Add Transaction Modal (global — reachable from any page via sidebar "Thêm ghi chép") -->
             <div class="modal-overlay" id="addTxnModal" data-txn-type="expense">
