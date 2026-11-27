@@ -14,7 +14,8 @@ function openDatabase(file){
   const db=new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode=WAL;
-    PRAGMA busy_timeout=3000;
+    PRAGMA synchronous=NORMAL;
+    PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS market_prices(
       day TEXT NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL, value REAL NOT NULL, source TEXT,
       PRIMARY KEY(day,kind,code)
@@ -214,7 +215,7 @@ function openDatabase(file){
   const selectOverrides=db.prepare('SELECT account_id,level,since FROM debt_overrides WHERE profile_id=?');
   const upsertOverride=db.prepare('INSERT INTO debt_overrides(profile_id,account_id,level,since,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,account_id) DO UPDATE SET level=excluded.level,since=excluded.since,updated_at=excluded.updated_at');
   const deleteOverride=db.prepare('DELETE FROM debt_overrides WHERE profile_id=? AND account_id=?');
-  const transaction=work=>{db.exec('BEGIN');try{work();db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}};
+  const transaction=work=>{db.exec('BEGIN IMMEDIATE');try{const out=work();db.exec('COMMIT');return out}catch(error){try{db.exec('ROLLBACK')}catch{}throw error}};
   // Hợp đồng bảo hiểm: cột snake_case trong bảng, camelCase ở phía ứng dụng; hai bảng danh sách (lãi cam kết, chi phí theo tuổi) lưu dạng JSON.
   const CONTRACT_FIELDS=[['profileId','profile_id'],['kind','kind'],['name','name'],['insurer','insurer'],['policyNo','policy_no'],['policyholder','policyholder'],['insured','insured'],['insuredBirth','insured_birth'],['beneficiary','beneficiary'],['startDate','start_date'],['endDate','end_date'],['status','status'],['premiumAmount','premium_amount'],['premiumPeriod','premium_period'],['anchorDate','anchor_date'],['graceDays','grace_days'],['mandatoryYears','mandatory_years'],['sumAssured','sum_assured'],['asset','asset'],['accountId','account_id'],['openingCost','opening_cost'],['assumedRate','assumed_rate'],['adminFeeMonth','admin_fee_month'],['guarantee','guarantee'],['initialFees','initial_fees'],['costSchedule','cost_schedule'],['benefits','benefits'],['notes','notes']];
   const JSON_FIELDS=new Set(['guarantee','initialFees','costSchedule']),NULLABLE_NUMBERS=new Set(['mandatoryYears','assumedRate']);

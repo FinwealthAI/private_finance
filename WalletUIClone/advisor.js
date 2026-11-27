@@ -77,7 +77,7 @@ function buildConfig(env){
 // Gọi model quyết định (API /alpha/decisions): hai câu hỏi có kiểu `choice` (chuyên gia chính, chuyên gia phụ). Trả {primary,second,confidence,ms} hoặc ném lỗi.
 async function decide(config,{question,previousQuestion,signal}){
   const d=config.decision,allowed=llm.checkRouterEndpoint(d.url);
-  if(!allowed.ok)throw new Error(allowed.reason);criteria=Object.fromEntries([...Object.entries(SPECIALISTS).map(([key,def])=>[key,def.when]),['none','Chào hỏi, giải thích khái niệm hoặc câu trả lời đã nằm trong bản tổng quan tài chính; không cần tra cứu sâu']]);
+  if(!allowed.ok)throw new Error(allowed.reason);const criteria=Object.fromEntries([...Object.entries(SPECIALISTS).map(([key,def])=>[key,def.when]),['none','Chào hỏi, giải thích khái niệm hoặc câu trả lời đã nằm trong bản tổng quan tài chính; không cần tra cứu sâu']]);
   const started=Date.now(),secondCriteria={...criteria,none:'KHÔNG cần chuyên gia thứ hai (mặc định): một chuyên gia chính đã trả lời trọn vẹn'};
   const body={model:d.model,state:{current_question:String(question).slice(0,1200),...(previousQuestion?{previous_user_question:String(previousQuestion).slice(0,300)}:{}),context:'Cố vấn tài chính cá nhân bằng tiếng Việt: phân loại câu hỏi của người dùng về tiền của chính họ để chọn đúng chuyên gia xử lý.'},
     questions:{primary:{type:'choice',instructions:'Chọn ĐÚNG MỘT chuyên gia phải xử lý current_question (dựa vào chủ đề chính của câu hỏi, không phải thông tin trên web).',criteria},

@@ -16,6 +16,7 @@ function openMcpStore(file){
   const db=new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode=WAL;
+    PRAGMA synchronous=NORMAL;
     PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS mcp_grants(
       id TEXT PRIMARY KEY, email TEXT NOT NULL, owner INTEGER NOT NULL, profile_ids TEXT NOT NULL, label TEXT NOT NULL,
