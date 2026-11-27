@@ -143,7 +143,9 @@ function buildSecurities(account,transactions,today,config,kind='securities'){
   const entries=transactions.filter(item=>categories.has(norm(item.category))&&((item.type==='deposit'&&String(item.destinationId)===id)||(item.type==='withdrawal'&&String(item.sourceId)===id)))
     .sort((a,b)=>day(b.date).localeCompare(day(a.date))||String(b.id).localeCompare(String(a.id),undefined,{numeric:true})).slice(0,30)
     .map(item=>({id:item.id,date:day(item.date),amount:item.type==='deposit'?num(item.amount):-num(item.amount),description:item.description||''}));
-  const moves=transactions.filter(item=>item.type==='transfer'&&(String(item.destinationId)===id||String(item.sourceId)===id))
+  // Tiền vào/ra: chuyển khoản trong hồ sơ, và Góp vốn từ hồ sơ khác (ghi là khoản thu/chi hạng mục góp vốn ở tài khoản này).
+  const capital=new Set((config.capitalCategories||[]).map(norm)),isMove=item=>item.type==='transfer'||(capital.has(norm(item.category))&&((item.type==='deposit'&&String(item.destinationId)===id)||(item.type==='withdrawal'&&String(item.sourceId)===id)));
+  const moves=transactions.filter(item=>isMove(item)&&(String(item.destinationId)===id||String(item.sourceId)===id))
     .sort((a,b)=>day(b.date).localeCompare(day(a.date))||String(b.id).localeCompare(String(a.id),undefined,{numeric:true})).slice(0,30)
     .map(item=>{const incoming=String(item.destinationId)===id;return {id:item.id,date:day(item.date),amount:incoming?num(item.amount):-num(item.amount),counterpart:(incoming?item.sourceName:item.destinationName)||'',description:item.description||''}});
   return {id:account.id,name:account.name,kind,balance:num(account.balance),totalProfit:sum([...pnl.values()]),years,entries,moves,pendingYear:pnl.has(currentYear)?null:currentYear,...(kind==='realEstate'?{ledger:buildLedger(account,transactions,config),residence:Boolean((account.invest||parseInvestMeta(account.notes)||{}).residence)}:{})};

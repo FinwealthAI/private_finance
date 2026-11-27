@@ -3882,8 +3882,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     $('#tradePreview').innerHTML=html;
   }
-  function fillCounterpartSelect(select,excludeId,selected=''){
-    const accounts=state.assets.filter(item=>item.active&&String(item.id)!==String(excludeId)&&item.typeLabel!=='savingAsset'&&item.group!=='provision').sort((a,b)=>(a.group==='cash'?0:1)-(b.group==='cash'?0:1)||a.name.localeCompare(b.name,'vi'));
+  function fillCounterpartSelect(select,excludeId,selected='',allow=()=>true){
+    const accounts=state.assets.filter(item=>item.active&&String(item.id)!==String(excludeId)&&item.typeLabel!=='savingAsset'&&item.group!=='provision'&&allow(item)).sort((a,b)=>(a.group==='cash'?0:1)-(b.group==='cash'?0:1)||a.name.localeCompare(b.name,'vi'));
     select.innerHTML='<option value="">Chọn tài khoản</option>'+accounts.map(item=>`<option value="${item.id}">${esc(item.name)} (${money(item.balance)})</option>`).join('');
     if(selected&&accounts.some(item=>String(item.id)===String(selected)))select.value=String(selected);
   }
@@ -3928,18 +3928,27 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#investCashSummary').innerHTML=`<div><p class="sav-name">${esc(item.name)}</p><p class="sav-bank">${land?'Giá vốn sổ sách':'Giá trị tài khoản'} ${money(item.balance)}</p></div>`;
     $('#cashAmount').value='';$('#cashNote').value='';$('#cashDate').value=isoDate();
     $('#cashCounterpartLabel').textContent=direction==='in'?'Lấy tiền từ tài khoản':'Chuyển tiền về tài khoản';
-    fillCounterpartSelect($('#cashCounterpart'),id);
+    // Tiền nạp/rút là tiền: không lấy từ (hay trả về) vàng, ngoại tệ, bất động sản.
+    const select=$('#cashCounterpart');fillCounterpartSelect(select,id,'',item=>!['gold','forex','realEstate'].includes(item.group));
     $('#investCashModal').classList.add('open');$('#cashAmount').focus();
+    // Hồ sơ chung: thêm tài khoản của hồ sơ cá nhân, ghi thành Góp vốn (Boss chi, hồ sơ chung nhận).
+    if(direction==='in')api('/investments/cash-sources').then(result=>{
+      if(state.cashContext?.id!==String(id)||!(result.data||[]).length)return;
+      const own=[...select.options].slice(1),profileName=state.profiles.find(item=>item.id===state.currentProfileId)?.name||'hồ sơ này';
+      if(own.length){const group=document.createElement('optgroup');group.label=`Tài khoản của ${profileName}`;own.forEach(option=>group.appendChild(option));select.appendChild(group)}
+      for(const group of result.data||[])select.insertAdjacentHTML('beforeend',`<optgroup label="Góp vốn từ ${esc(group.profileName)}">${group.accounts.map(item=>`<option value="p:${esc(group.profileId)}:${item.id}">${esc(item.name)} (${money(item.balance)})</option>`).join('')}</optgroup>`);
+    }).catch(()=>{});
   }
   const closeCashModal=()=>{state.cashContext=null;$('#investCashModal').classList.remove('open')};
   async function confirmCash(){
     const context=state.cashContext;if(!context)return;
-    const amount=Math.round(Number($('#cashAmount').value)),counterpartId=$('#cashCounterpart').value,button=$('#confirmInvestCash');
+    const picked=$('#cashCounterpart').value,cross=picked.match(/^p:([^:]+):(\d+)$/),counterpartId=cross?cross[2]:picked,fromProfileId=cross?cross[1]:undefined;
+    const amount=Math.round(Number($('#cashAmount').value)),button=$('#confirmInvestCash');
     if(!Number.isFinite(amount)||amount<=0)return toast('Vui lòng nhập số tiền lớn hơn 0.',true);
     if(!$('#cashDate').value)return toast('Vui lòng chọn ngày.',true);
     if(!counterpartId)return toast('Vui lòng chọn tài khoản đối ứng.',true);
     button.disabled=true;
-    try{await api(`/investments/${context.id}/cash`,{method:'POST',body:JSON.stringify({direction:context.direction,amount,date:$('#cashDate').value,counterpartId,note:$('#cashNote').value})});closeCashModal();toast(context.direction==='in'?'Đã nạp tiền vào tài khoản chứng khoán.':'Đã rút tiền về tài khoản.');invalidateLoaded();await load(true);await reloadActivePanels()}
+    try{await api(`/investments/${context.id}/cash`,{method:'POST',body:JSON.stringify({direction:context.direction,amount,date:$('#cashDate').value,counterpartId,fromProfileId,note:$('#cashNote').value})});closeCashModal();toast(fromProfileId?'Đã ghi góp vốn: chi ở hồ sơ cá nhân, nạp vào tài khoản này.':context.direction==='in'?'Đã nạp tiền vào tài khoản.':'Đã rút tiền về tài khoản.');invalidateLoaded();await load(true);await reloadActivePanels()}
     catch(error){toast(error.message,true)}finally{button.disabled=false}
   }
   const pnlAccount=()=>state.assets.find(item=>String(item.id)===String(state.pnlAccountId));

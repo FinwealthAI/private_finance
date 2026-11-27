@@ -1816,6 +1816,13 @@ async function postCapital(session,input){
   clearProfileCaches(current.id);clearProfileCaches(target.id);
   return {pair,amount,from:{profile:current.name,account:from.name,id:out.data.id},to:{profile:target.name,account:to.name,id:received.data.id},contributor};
 }
+// Nạp tiền vào tài khoản đầu tư của hồ sơ chung: ngoài tài khoản của chính hồ sơ, được lấy tiền từ hồ sơ cá nhân (ghi thành Góp vốn hai chân).
+async function investCashSources(session){
+  const current=profiles.find(item=>item.id===profileKey());if(!current?.common)return [];
+  const list=await Promise.all(visibleProfiles(session).filter(item=>item.id!==current.id&&!item.common&&!item.fund).map(async profile=>({profileId:profile.id,profileName:profile.name,
+    accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(item=>capitalLib.canGiveFrom(item)&&!['realEstate','savings'].includes(item.group)).map(accountOption)})));
+  return list.filter(item=>item.accounts.length);
+}
 // ---- Chuyển nội bộ giữa Boss (hoặc Madam) và Quỹ đen: hai chân, không tính thu chi. Chân ở hồ sơ không phải quỹ đen ghi nhãn trung tính.
 const FUND_CATEGORY='Chuyển nội bộ',FUND_NEUTRAL='Chuyển khoản nội bộ';
 // Quỹ đen (fund:true) gắn với đúng một chủ quỹ (fundOwner = id hồ sơ): chỉ hai hồ sơ đó chuyển cho nhau.
@@ -2657,6 +2664,7 @@ async function handleApi(req, res, url) {
     for(const linkedId of linked)await firefly(`/transactions/${linkedId}`,{method:'DELETE'});
     clearProfileCaches();return json(res,200,{data:{deleted:[tradeId,...linked]}});
   }
+  if(req.method==='GET'&&url.pathname==='/api/investments/cash-sources')return json(res,200,{data:await investCashSources(session)});
   const investMatch=url.pathname.match(/^\/api\/investments\/(\d+)\/(setup|trade|cash|unset|import-trades)$/);
   if(investMatch&&req.method==='POST'){
     const [,id,action]=investMatch,input=await readJsonBody(req),{attributes,item}=await investAccount(id),meta=item.invest;
@@ -2690,6 +2698,12 @@ async function handleApi(req, res, url) {
       const amount=Math.round(Number(input.amount)),direction=input.direction==='out'?'out':'in';
       if(!['securities','realEstate'].includes(kind))throw badRequest('Chỉ nạp/rút tiền cho tài khoản chứng khoán hoặc bất động sản.');
       if(!Number.isFinite(amount)||amount<=0)throw badRequest('Số tiền phải lớn hơn 0.');
+      if(input.fromProfileId&&String(input.fromProfileId)!==profileKey()){
+        const from=visibleProfiles(session).find(item=>item.id===String(input.fromProfileId)),toProfileId=profileKey();
+        if(direction!=='in'||!from)throw badRequest('Chỉ góp vốn từ hồ sơ cá nhân bạn quản lý khi nạp tiền vào.');
+        const result=await inProfile(from.id,()=>postCapital(session,{toProfileId,toAccountId:id,fromAccountId:input.counterpartId,amount,date,description:String(input.note||'').trim()}));
+        clearProfileCaches();return json(res,201,{data:{id:result.to.id,direction,amount,capital:true,from:result.from}});
+      }
       await counterpartAccount(input.counterpartId,id);
       const description=String(input.note||'').trim().slice(0,255)||(kind==='realEstate'?(direction==='in'?`Đầu tư thêm vào ${attributes.name}`:`Thu tiền về từ ${attributes.name}`):(direction==='in'?`Nạp tiền vào ${attributes.name}`:`Rút tiền từ ${attributes.name}`));
       const [created]=await postTransactions([{type:'transfer',date,amount:String(amount),description,source_id:direction==='in'?String(input.counterpartId):id,destination_id:direction==='in'?id:String(input.counterpartId)}]);
