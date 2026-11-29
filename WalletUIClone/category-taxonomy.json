@@ -45,7 +45,7 @@
     ]},
     {"name": "Phụng dưỡng ba mẹ", "usage": 252, "children": []},
     {"name": "Sức khỏe", "usage": 62, "children": [
-      {"name": "Khám  chữa bệnh", "usage": 14},
+      {"name": "Khám chữa bệnh", "usage": 14},
       {"name": "Thuốc men", "usage": 5},
       {"name": "Thể thao", "usage": 39}
     ]},
@@ -81,8 +81,8 @@
     {"name": "Mất tiền", "usage": 0, "children": []},
     {"name": "Phát triển aladin", "usage": 0, "children": []}
   ],
-  "income": ["Lãi tiết kiệm", "Được cho/tặng", "Hoàn tiền phí", "Blaim bảo hiểm"],
-  "aliases": {"Tư thiện": "Từ thiện", "Tình phí": "Tình yêu", "Pay it forward": "Từ thiện"},
+  "income": ["Lãi tiết kiệm", "Được cho/tặng", "Hoàn tiền phí", "Claim bảo hiểm"],
+  "aliases": {"Tư thiện": "Từ thiện", "Tình phí": "Tình yêu", "Pay it forward": "Từ thiện", "Blaim bảo hiểm": "Claim bảo hiểm"},
   "_notes": {
       "income": "Hạng mục thu hợp lệ ngoài các hạng mục cha (dùng khi kiểm hạng mục lúc ghi, xem categories.js).",
       "aliases": "Tên cũ → tên đúng: giao dịch MỚI ghi bằng tên cũ được đổi sang tên đúng. Giao dịch cũ giữ nguyên tới khi phiên dọn dữ liệu đổi tên trong Firefly.",

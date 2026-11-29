@@ -72,7 +72,7 @@ test('hiện đại: server/discover và tools/list mang resultType, serverInfo,
     assert.ok(read.tools.every(item=>item.annotations.readOnlyHint===true&&item.title));
     assert.deepEqual((await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name),read.tools.map(item=>item.name),'thứ tự cố định');
     const {token:writeToken}=env.grant({canWrite:true}),write=(await rpc(env.base,writeToken,'tools/list')).json.result.tools;
-    assert.equal(write.length,34);
+    assert.equal(write.length,37);
     assert.equal(write.find(item=>item.name==='confirm_proposal').annotations.destructiveHint,true);
     // Schema công bố không còn "format" tự chế ("YYYY-MM") và không có required rỗng
     const schemas=JSON.stringify(write.map(item=>item.inputSchema));
@@ -414,7 +414,7 @@ test('OAuth: quyền ghi và giới hạn hồ sơ đi theo mã ghép nối; cli
     assert.equal(approved.status,302);
     const issued=await (await tokenRequest(env,{grant_type:'authorization_code',client_id:clientId,redirect_uri:REDIRECT,code:new URL(approved.headers.get('location')).searchParams.get('code'),code_verifier:pair.verifier})).json();
     assert.equal(issued.scope,'read write');
-    assert.equal((await rpc(env.base,issued.access_token,'tools/list')).json.result.tools.length,34);
+    assert.equal((await rpc(env.base,issued.access_token,'tools/list')).json.result.tools.length,37);
     assert.deepEqual(payload((await tool(env.base,issued.access_token,'list_scopes')).text).available.map(item=>item.name),['Boss']);
     // client_id URL ở máy chủ lạ bị từ chối
     assert.equal((await authorize(env,'https://evil.example/client.json',pair.challenge,'AAAAAAAAAA')).status,400);

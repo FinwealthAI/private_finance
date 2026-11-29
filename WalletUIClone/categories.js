@@ -12,7 +12,7 @@ const path=require('path');
 
 // Cùng cách chuẩn hóa với skill sync-family-expenses (normalize): chữ thường, đ→d, bỏ dấu, ký tự khác chữ/số thành một khoảng trắng.
 const plain=value=>String(value??'').trim().toLowerCase().replace(/đ/g,'d').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-const key=value=>String(value??'').normalize('NFC').trim().toLowerCase();
+const key=value=>String(value??'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
 
 function loadRules(file=path.join(__dirname,'category-rules.json')){return JSON.parse(fs.readFileSync(file,'utf8'))}
 
@@ -49,13 +49,13 @@ function createCategoryRules({taxonomy={},rules=null,config={},savedGroups=new M
   }
   for(const name of taxonomy.income||[])addParent(name);
   for(const [alias,target] of Object.entries(taxonomy.aliases||{}))if(parents.has(key(target)))aliases.set(key(alias),parents.get(key(target)));
-  // Hạng mục con hợp lệ theo hạng mục cha (đúng tên trong taxonomy).
-  const childrenOf=new Map((taxonomy.categories||[]).map(parent=>[key(parent.name),new Set((parent.children||[]).map(child=>child.name))]));
+  // Hạng mục con hợp lệ theo hạng mục cha (chuẩn hóa khoảng trắng/chữ hoa thường, trả về đúng tên chuẩn trong taxonomy).
+  const childrenOf=new Map((taxonomy.categories||[]).map(parent=>[key(parent.name),new Map((parent.children||[]).map(child=>[key(child.name),child.name]))]));
 
   const isValid=name=>parents.has(key(name))&&!childParent.has(key(name));
   // Đưa một cặp (hạng mục, hạng mục con) về dạng hợp lệ. Trả {category, subcategory, changed: ''|'child'|'alias', valid}.
   function resolve(category,subcategory=''){
-    const name=String(category||'').trim(),sub=String(subcategory||'').trim();
+    const name=String(category||'').replace(/\s+/g,' ').trim(),sub=String(subcategory||'').replace(/\s+/g,' ').trim();
     if(!name)return {category:'',subcategory:sub,changed:'',valid:!sub};
     const asChild=childParent.get(key(name));
     if(asChild){
@@ -64,8 +64,9 @@ function createCategoryRules({taxonomy={},rules=null,config={},savedGroups=new M
     }
     const alias=aliases.get(key(name));
     const canonical=alias||parents.get(key(name))||name,known=Boolean(alias)||parents.has(key(name));
-    const okSub=!sub||Boolean(childrenOf.get(key(canonical))?.has(sub));
-    return {category:canonical,subcategory:sub,changed:alias?'alias':'',valid:known&&okSub};
+    const subCanonical=sub?(childrenOf.get(key(canonical))?.get(key(sub))||''):'';
+    const okSub=!sub||Boolean(subCanonical);
+    return {category:canonical,subcategory:subCanonical||sub,changed:alias?'alias':'',valid:known&&okSub};
   }
   // Hạng mục cha gần nhất cho một tên không hợp lệ: theo luật diễn giải trước, rồi theo độ giống tên (bigram).
   function nearestParent(name,description=''){
@@ -89,7 +90,8 @@ function createCategoryRules({taxonomy={},rules=null,config={},savedGroups=new M
   }
   function subcategoryFor(category,description){
     const text=plain(description),allowed=childrenOf.get(key(category));if(!text||!allowed?.size)return '';
-    return (compiled.subRules.get(category)||[]).find(item=>allowed.has(item.name)&&item.regex.test(text))?.name||'';
+    const hit=(compiled.subRules.get(category)||[]).find(item=>allowed.has(key(item.name))&&item.regex.test(text));
+    return hit?allowed.get(key(hit.name)):'';
   }
   return {
     plain,isValid,resolve,suggest,subcategoryFor,nearestParent,

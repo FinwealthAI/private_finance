@@ -90,15 +90,30 @@ function cardMetaInput(input,previous){
   if(fee&&(num(fee.amount)>0||num(fee.waiveSpend)>0)){
     meta.annualFee={amount:bounded(fee.amount,0,1e9,'Phí thường niên',{fallback:0}),month:bounded(fee.month,1,12,'Tháng thu phí thường niên'),day:bounded(fee.day,1,31,'Ngày thu phí thường niên',{fallback:1}),waiveSpend:bounded(fee.waiveSpend,0,1e12,'Chi tiêu để miễn phí',{fallback:0})};
   }
+  const parseRules=(list,points)=>{
+    if(list.length>12)fail('Tối đa 12 quy tắc hoàn tiền.');
+    return list.map((rule,index)=>({name:String(rule.name||'').trim().slice(0,40)||`Quy tắc ${index+1}`,categories:nameList(rule.categories,'Hạng mục của quy tắc',20),keywords:nameList(rule.keywords,'Từ khóa của quy tắc',40),rate:bounded(rule.rate,0,points?1000:100,points?'Số điểm':'Tỷ lệ hoàn tiền',{integer:false}),cap:bounded(rule.cap,0,1e12,'Mức tối đa mỗi kỳ',{fallback:0})}));
+  };
   const reward=input.reward;
-  if(reward&&Array.isArray(reward.rules)&&reward.rules.length){
+  if(reward&&((Array.isArray(reward.rules)&&reward.rules.length)||(Array.isArray(reward.tiers)&&reward.tiers.length))){
     const points=reward.mode==='points';
-    if(reward.rules.length>12)fail('Tối đa 12 quy tắc hoàn tiền.');
-    const rules=reward.rules.map((rule,index)=>({name:String(rule.name||'').trim().slice(0,40)||`Quy tắc ${index+1}`,categories:nameList(rule.categories,'Hạng mục của quy tắc',20),keywords:nameList(rule.keywords,'Từ khóa của quy tắc',40),rate:bounded(rule.rate,0,points?1000:100,points?'Số điểm':'Tỷ lệ hoàn tiền',{integer:false}),cap:bounded(rule.cap,0,1e12,'Mức tối đa mỗi kỳ',{fallback:0})}));
-    meta.reward={mode:points?'points':'cashback',minSpend:bounded(reward.minSpend,0,1e12,'Chi tiêu tối thiểu mỗi kỳ',{fallback:0}),cap:bounded(reward.cap,0,1e12,'Mức tối đa mỗi kỳ của cả thẻ',{fallback:0}),excluded:nameList(reward.excluded,'Hạng mục không được hoàn',30),excludedKeywords:nameList(reward.excludedKeywords,'Từ khóa không được hoàn',40),excludedMcc:nameList(reward.excludedMcc,'Mã ngành không được hoàn',30),rules};
+    const rules=Array.isArray(reward.rules)&&reward.rules.length?parseRules(reward.rules,points):[];
+    let tiers=null;
+    if(Array.isArray(reward.tiers)&&reward.tiers.length){
+      if(reward.tiers.length>6)fail('Tối đa 6 bậc hoàn tiền.');
+      tiers=reward.tiers.map((tier,index)=>{
+        const tierRules=Array.isArray(tier.rules)&&tier.rules.length?parseRules(tier.rules,points):rules;
+        if(!tierRules.length)fail(`Bậc hoàn tiền #${index+1} cần ít nhất một quy tắc.`);
+        return {minSpend:bounded(tier.minSpend,0,1e12,`Ngưỡng chi tiêu bậc ${index+1}`,{fallback:0}),...(tier.cap!==undefined&&tier.cap!==null&&tier.cap!==''?{cap:bounded(tier.cap,0,1e12,`Trần bậc ${index+1}`,{fallback:0})}:{}),rules:tierRules};
+      }).sort((a,b)=>a.minSpend-b.minSpend);
+    }
+    meta.reward={mode:points?'points':'cashback',minSpend:bounded(reward.minSpend,0,1e12,'Chi tiêu tối thiểu mỗi kỳ',{fallback:0}),cap:bounded(reward.cap,0,1e12,'Mức tối đa mỗi kỳ của cả thẻ',{fallback:0}),excluded:nameList(reward.excluded,'Hạng mục không được hoàn',30),excludedKeywords:nameList(reward.excludedKeywords,'Từ khóa không được hoàn',40),excludedMcc:nameList(reward.excludedMcc,'Mã ngành không được hoàn',30),rules:rules.length?rules:tiers[0].rules,...(tiers?{tiers}:{})};
     if(points){meta.reward.unit=bounded(reward.unit,1,1e9,'Số đồng cho mỗi lần tích điểm',{fallback:10000});meta.reward.pointValue=bounded(reward.pointValue,0,1e6,'Giá trị mỗi điểm',{integer:false,fallback:0});if(reward.rounding==='round')meta.reward.rounding='round'}
   }
-  if(previous?.ref)meta.ref=previous.ref;
+  const ref={...(previous?.ref||{})};
+  if(input.last4!==undefined||input.ref?.last4!==undefined){const val=String(input.last4??input.ref?.last4??'').trim().slice(0,8);if(val)ref.last4=val;else delete ref.last4}
+  if(input.accountNo!==undefined||input.ref?.accountNo!==undefined){const val=String(input.accountNo??input.ref?.accountNo??'').trim().slice(0,40);if(val)ref.accountNo=val;else delete ref.accountNo}
+  if(Object.keys(ref).length)meta.ref=ref;
   if(previous?.points)meta.points=previous.points;
   if(previous?.statements)meta.statements=previous.statements;
   return meta;
@@ -153,19 +168,26 @@ function ruleFor(rules,item){
 function computeReward(reward,items){
   const spend=Math.round(sum(items,item=>item.amount));
   if(!reward)return {spend,reward:0,value:0,eligible:false,rows:[],excludedSpend:0};
+  let activeRules=reward.rules||[],effectiveCap=num(reward.cap),activeTier=null;
+  if(Array.isArray(reward.tiers)&&reward.tiers.length){
+    const sorted=[...reward.tiers].sort((a,b)=>num(a.minSpend)-num(b.minSpend));
+    activeTier=sorted.filter(tier=>spend>=num(tier.minSpend)).at(-1)||null;
+    if(activeTier){activeRules=activeTier.rules?.length?activeTier.rules:activeRules;if(activeTier.cap!==undefined)effectiveCap=num(activeTier.cap)}
+    else{activeRules=sorted[0].rules?.length?sorted[0].rules:activeRules}
+  }
   const points=reward.mode==='points',unit=num(reward.unit)||10000,excluded=new Set((reward.excluded||[]).map(norm));
-  const rows=reward.rules.map(rule=>({name:rule.name,categories:rule.categories,keywords:rule.keywords||[],rate:rule.rate,cap:rule.cap,spend:0,raw:0}));
+  const rows=activeRules.map(rule=>({name:rule.name,categories:rule.categories,keywords:rule.keywords||[],rate:rule.rate,cap:rule.cap,spend:0,raw:0}));
   let excludedSpend=0;
   for(const item of items){
     if(categoryNames(item).some(name=>excluded.has(name))||mentions(norm(item.description),reward.excludedKeywords)||(item.mcc&&(reward.excludedMcc||[]).includes(String(item.mcc)))){excludedSpend+=num(item.amount);continue}
-    const rule=ruleFor(reward.rules,item);if(!rule)continue;
-    const row=rows[reward.rules.indexOf(rule)];
+    const rule=ruleFor(activeRules,item);if(!rule)continue;
+    const row=rows[activeRules.indexOf(rule)];
     row.spend+=num(item.amount);row.raw+=points?(reward.rounding==='round'?Math.round(num(item.amount)*rule.rate/unit):Math.floor(num(item.amount)/unit)*rule.rate):num(item.amount)*rule.rate/100;
   }
-  const eligible=spend>=num(reward.minSpend);
+  const eligible=spend>=num(reward.minSpend)&&(!reward.tiers?.length||Boolean(activeTier));
   for(const row of rows){row.spend=Math.round(row.spend);row.capped=row.cap>0&&row.raw>row.cap;row.reward=eligible?Math.floor(row.cap>0?Math.min(row.raw,row.cap):row.raw):0;row.raw=Math.floor(row.raw)}
-  const uncapped=sum(rows,row=>row.reward),cap=num(reward.cap),total=cap>0?Math.min(uncapped,cap):uncapped;
-  return {spend,reward:total,value:Math.round(points?total*num(reward.pointValue):total),eligible,minSpend:num(reward.minSpend),cap,totalCapped:cap>0&&uncapped>cap,uncapped,rows,excludedSpend:Math.round(excludedSpend)};
+  const uncapped=sum(rows,row=>row.reward),cap=effectiveCap,total=cap>0?Math.min(uncapped,cap):uncapped;
+  return {spend,reward:total,value:Math.round(points?total*num(reward.pointValue):total),eligible,minSpend:num(reward.minSpend),cap,totalCapped:cap>0&&uncapped>cap,uncapped,rows,excludedSpend:Math.round(excludedSpend),...(activeTier?{activeTier:{minSpend:num(activeTier.minSpend),cap}}:{})};
 }
 // Kỳ đang mở rồi tới 12 kỳ đã chốt, mỗi kỳ tính riêng vì mức tối đa áp dụng theo kỳ sao kê.
 function rewardCycles(meta,spending,lastClose){

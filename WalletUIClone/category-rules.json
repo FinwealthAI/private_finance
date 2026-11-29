@@ -47,7 +47,7 @@
     "Sức khỏe": [
       ["Thuốc men", "\\b(thuoc|kem danh rang|ban chai|bao cao su)\\b"],
       ["Thể thao", "\\b(cau long|the thao|gym)\\b"],
-      ["Khám  chữa bệnh", "\\b(kham|benh|vac ?xin|nha khoa|vet thuong)\\b"]
+      ["Khám chữa bệnh", "\\b(kham|benh|vac ?xin|nha khoa|vet thuong)\\b"]
     ],
     "Con cái": [
       ["Học phí", "\\b(hoc phi)\\b"],

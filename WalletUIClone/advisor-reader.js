@@ -8,15 +8,17 @@ const http=require('http');
 const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
 // Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
 const READ_PATHS=new Set(['/api/profiles','/api/health','/api/health/runway-scenario','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/category-rules','/api/budgets','/api/group-budget','/api/group/breakdown','/api/capital-report','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/reservations','/api/goals/plan','/api/gifts/lookup']);
-// Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu).
-const READ_PATTERNS=[/^\/api\/goals\/\d+$/];
+// Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu / giao dịch).
+const READ_PATTERNS=[/^\/api\/goals\/\d+$/,/^\/api\/transactions\/\d+$/];
 // POST chỉ-đọc: gửi nội dung dài (sao kê, hồ sơ) để app đối chiếu/kiểm tra mà KHÔNG ghi gì (dùng được trong công cụ của agent).
 // /api/goals/import: chỉ ĐỌC tệp bảng bóc tách và trả bản nháp (không lưu gì), dùng để kiểm và xem trước đề xuất propose_goal_breakdown.
 const READ_POST_ROUTES=[/^\/api\/goals\/import$/,/^\/api\/cards\/\d+\/audit$/,/^\/api\/insurance\/contracts\/\d+\/values\/preview$/,/^\/api\/insurance\/claims\/preview$/];
 // Đường GHI: chỉ chạy khi người dùng bấm xác nhận một đề xuất (advisor-actions.executeProposal). Công cụ của agent KHÔNG có hàm write.
-const WRITE_ROUTES=[/^\/api\/goals$/,/^\/api\/goals\/\d+\/entries$/,/^\/api\/transactions$/,/^\/api\/cards\/\d+\/(statement|points|entry)$/,/^\/api\/insurance\/contracts\/\d+\/values$/,/^\/api\/insurance\/claims$/];
-// Ghi bằng PUT (sửa bản ghi có sẵn): chỉ gắn bảng bóc tách vào mục tiêu; nội dung gửi do advisor-actions dựng ({breakdown, annualRate}), agent không chọn.
-const WRITE_PUT_ROUTES=[/^\/api\/goals\/\d+$/];
+const WRITE_ROUTES=[/^\/api\/goals$/,/^\/api\/goals\/\d+\/entries$/,/^\/api\/transactions$/,/^\/api\/debt-accounts$/,/^\/api\/cards$/,/^\/api\/cards\/\d+\/(setup|statement|points|entry)$/,/^\/api\/insurance\/contracts\/\d+\/values$/,/^\/api\/insurance\/claims$/];
+// Ghi bằng PUT (sửa bản ghi có sẵn): gắn bảng bóc tách vào mục tiêu hoặc sửa giao dịch; nội dung gửi do advisor-actions dựng, agent không chọn đường dẫn.
+const WRITE_PUT_ROUTES=[/^\/api\/goals\/\d+$/,/^\/api\/transactions\/\d+$/];
+// Xóa bằng DELETE: chỉ xóa giao dịch đã qua đề xuất & xác nhận.
+const WRITE_DELETE_ROUTES=[/^\/api\/transactions\/\d+$/];
 // Ghi được cả khi đang xem NHÓM: khoản góp tay vào mục tiêu của nhóm. Máy chủ vẫn tự kiểm quyền (chỉ chủ tài khoản sửa mục tiêu của nhóm).
 const GROUP_WRITE_ROUTES=[/^\/api\/goals$/,/^\/api\/goals\/\d+$/,/^\/api\/goals\/\d+\/entries$/];
 const MAX_BYTES=8*1024*1024;
@@ -40,10 +42,11 @@ function cookieValue(header,name){
   if(!match)return null;
   try{return decodeURIComponent(match.slice(name.length+1))}catch{return null}
 }
-const plain=text=>String(text||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();
+const plain=text=>String(text||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').replace(/\s+/g,' ').toLowerCase().trim();
 
-// Số tài khoản, số thẻ, số điện thoại... không cần cho tư vấn: giữ 4 số cuối để còn phân biệt được tài khoản.
-const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d{5})[A-Za-z0-9]{9,}(?![A-Za-z0-9])/g,value=>`***${value.slice(-4)}`);
+// Số tài khoản, số thẻ, số điện thoại, số TK chứng khoán (vd 011C066203)... giữ 4 số cuối để còn phân biệt được.
+// Không khớp chuỗi dính chữ cái phía trước (vd PAYOO-NTLONGCHAU58089, PAYOO-BACHHOAXANH36089) để không mất tên cửa hàng.
+const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?:\d{4}(?:[ -]\d{4}){2,3}|\d{2,4}[A-Za-z]\d{5,}|\d{9,19})(?![A-Za-z0-9])/g,value=>`***${value.replace(/\D/g,'').slice(-4)}`);
 
 // host: mặc định loopback (cố vấn chạy cùng tiến trình); máy chủ MCP chạy ở container riêng nên truyền tên dịch vụ wallet-ui.
 // scopeFilter: tùy chọn, thu hẹp danh sách hồ sơ/nhóm được xem (hàm nhận mục {id,name,kind,...}, trả true nếu giữ). Chỉ THU HẸP thêm, không bao giờ mở rộng quyền của phiên.
@@ -67,6 +70,7 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
         const chunks=[];let size=0;
         res.on('data',chunk=>{size+=chunk.length;if(size>MAX_BYTES){req.destroy(new ReaderError('Dữ liệu quá lớn để đọc.',502,'too_large'));return}chunks.push(chunk)});
         res.on('end',()=>{
+          if(res.statusCode===204)return resolve(null);
           let body=null;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{}
           if(res.statusCode>=200&&res.statusCode<300&&body)return resolve(body.data);
           const message=body?.message||`Máy chủ trả về HTTP ${res.statusCode}.`;
@@ -131,7 +135,8 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   }
   // GHI: chỉ cho hồ sơ không ở chế độ chỉ xem; dùng riêng cho bước xác nhận đề xuất.
   async function write(path,body,scope,method='POST'){
-    if(!(method==='PUT'?WRITE_PUT_ROUTES:method==='POST'?WRITE_ROUTES:[]).some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn ghi không được phép.',403,'path_not_allowed');
+    const routes=method==='PUT'?WRITE_PUT_ROUTES:method==='DELETE'?WRITE_DELETE_ROUTES:method==='POST'?WRITE_ROUTES:[];
+    if(!routes.some(pattern=>pattern.test(path)))throw new ReaderError('Đường dẫn ghi không được phép.',403,'path_not_allowed');
     const id=await resolveScope(scope,{write:true}),found=(await scopes()).list.find(item=>item.id===id);
     const groupOk=found?.kind==='group'&&GROUP_WRITE_ROUTES.some(pattern=>pattern.test(path));
     if(!found||(!groupOk&&(found.readOnly||found.kind==='group')))throw new ReaderError('Hồ sơ đang chọn chỉ để xem (nhóm tổng hợp hoặc hồ sơ của thành viên khác). Hãy chọn hồ sơ của chính bạn để ghi.',403,'read_only_scope');

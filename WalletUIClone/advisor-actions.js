@@ -6,7 +6,8 @@ const cardLib=require('./card');
 const goalsLib=require('./goals');
 const {ReaderError,plain,maskIdentifiers}=require('./advisor-reader');
 
-const TTL_MS=6*3600_000,MAX_ITEMS=60,MAX_PENDING_PER_USER=20;
+const TTL_MS=6*3600_000,MAX_ITEMS=200,MAX_PENDING_PER_USER=20,DEFAULT_CONCURRENCY=5;
+const BULK_KINDS=new Set(['transactions','update_transactions','delete_transactions']);
 const UI_TYPES=['expense','income','transfer','lend','borrow','collect','repay'];
 const TYPE_LABEL={expense:'Chi',income:'Thu',transfer:'Chuyển khoản',lend:'Cho vay',borrow:'Đi vay',collect:'Thu nợ',repay:'Trả nợ'};
 const FIRE_TYPE={expense:'withdrawal',lend:'withdrawal',repay:'withdrawal',income:'deposit',borrow:'deposit',collect:'deposit',transfer:'transfer'};
@@ -16,6 +17,34 @@ const day=value=>String(value||'').slice(0,10);
 const clip=(value,max)=>String(value??'').replace(/\s+/g,' ').trim().slice(0,max);
 const isDay=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 const addDays=(date,days)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*86400000).toISOString().slice(0,10);
+
+async function mapPool(list,limit,fn){
+  const out=new Array(list.length);let cursor=0;
+  const workers=Array.from({length:Math.min(limit,list.length)},async()=>{
+    while(cursor<list.length){const i=cursor++;out[i]=await fn(list[i],i)}
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+function tokenSimilarity(a,b){
+  const pa=plain(a),pb=plain(b);
+  if(!pa||!pb)return {exact:false,jaccard:0,prefix:false};
+  if(pa===pb)return {exact:true,jaccard:1,prefix:true};
+  const ta=new Set(pa.split(' ').filter(Boolean)),tb=new Set(pb.split(' ').filter(Boolean));
+  let inter=0;for(const token of ta)if(tb.has(token))inter++;
+  const union=ta.size+tb.size-inter,jaccard=union?inter/union:0;
+  const prefix=(ta.size>=2&&pb.startsWith(`${pa} `))||(tb.size>=2&&pa.startsWith(`${pb} `));
+  return {exact:false,jaccard,prefix};
+}
+function duplicateLevel(entryDesc,entryCat,rowDesc,rowCat){
+  const {exact,jaccard,prefix}=tokenSimilarity(entryDesc,rowDesc);
+  const sameCat=Boolean(entryCat&&rowCat&&plain(entryCat)===plain(rowCat));
+  if(exact||jaccard>=0.75)return 'likely_duplicate';
+  if(sameCat&&(jaccard>=0.65||prefix))return 'likely_duplicate';
+  if((!plain(entryDesc)||!plain(rowDesc))&&sameCat)return 'likely_duplicate';
+  return 'same_day_same_amount';
+}
 
 // ---- Kho đề xuất (bộ nhớ, tự hết hạn; mất khi khởi động lại, người dùng chỉ cần hỏi lại) ----
 function createProposalStore(){
@@ -51,6 +80,45 @@ const resolveByName=(list,ref,label)=>{
   const part=list.filter(item=>plain(item.name).includes(plain(text)));if(part.length===1)return part[0];
   throw bad(part.length||exact.length?`${label} "${text}" khớp nhiều dòng: ${(exact.length?exact:part).slice(0,6).map(item=>`#${item.id} ${maskIdentifiers(item.name)}`).join(' | ')}. Dùng id.`:`Không có ${label.toLowerCase()} "${text}". Xem danh sách bằng get_accounts.`);
 };
+const findByNameOptional=(list,ref,label)=>{
+  const text=String(ref??'').trim();
+  if(!text)return null;
+  const byId=list.find(item=>String(item.id)===text);if(byId)return byId;
+  const exact=list.filter(item=>plain(item.name)===plain(text));if(exact.length===1)return exact[0];
+  const part=list.filter(item=>plain(item.name).includes(plain(text)));if(part.length===1)return part[0];
+  if(part.length||exact.length)throw bad(`${label} "${text}" khớp nhiều dòng: ${(exact.length?exact:part).slice(0,6).map(item=>`#${item.id} ${maskIdentifiers(item.name)}`).join(' | ')}. Dùng id.`);
+  return null;
+};
+
+function buildCategoryIndex(categories,taxonomy,rules){
+  // Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn...) chỉ làm bằng nút riêng của app: không cho ghi bằng đề xuất thông thường.
+  const capital=new Set([...categories.filter(item=>item.capital).map(item=>plain(item.name)),'chuyen noi bo','gop von']);
+  // Chỉ hạng mục cha HỢP LỆ (máy chủ quyết, /api/category-rules: cây hạng mục + hạng mục đặc biệt như Bảo hiểm, Khấu hao...), không phải mọi tên đang có trong Firefly.
+  const categoryNames=[...new Set([...(rules.parents||[]),...(rules.special||[])])].filter(name=>!capital.has(plain(name)));
+  const children=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),new Set((item.children||[]).map(child=>child.name))]));
+  const childParent=new Map((taxonomy.categories||[]).flatMap(item=>(item.children||[]).map(child=>[plain(child.name),{parent:item.name,child:child.name}])));
+  const aliasOf=new Map(Object.entries(rules.aliases||{}).map(([alias,target])=>[plain(alias),target]));
+  return {capital,categoryNames,children,childParent,aliasOf};
+}
+function resolveCategory(rawCat,rawSub,at,index,warnings){
+  const {capital,categoryNames,children,childParent,aliasOf}=index;
+  let wanted=clip(rawCat,80),wantedSub=clip(rawSub,80);
+  if(!wanted)return {category:'',subcategory:''};
+  if(capital.has(plain(wanted)))throw bad(`${at}: hạng mục "${clip(wanted,40)}" dành cho chuyển nội bộ/góp vốn: hãy dùng nút "Chuyển nội bộ" hoặc "Góp vốn" của app, không ghi bằng đề xuất này.`);
+  const asChild=categoryNames.some(name=>plain(name)===plain(wanted))?null:childParent.get(plain(wanted));
+  if(asChild){
+    if(wantedSub&&plain(wantedSub)!==plain(asChild.child))throw bad(`${at}: "${asChild.child}" là hạng mục con của "${asChild.parent}", không đi kèm hạng mục con "${clip(wantedSub,40)}".`);
+    warnings.push(`${at}: "${asChild.child}" là hạng mục con nên ghi thành "${asChild.parent} › ${asChild.child}".`);wanted=asChild.parent;wantedSub=asChild.child;
+  }else if(aliasOf.has(plain(wanted))){warnings.push(`${at}: hạng mục cũ "${wanted}" ghi thành "${aliasOf.get(plain(wanted))}".`);wanted=aliasOf.get(plain(wanted))}
+  const category=categoryNames.find(name=>plain(name)===plain(wanted))||'';
+  if(!category)throw bad(`${at}: hạng mục "${clip(rawCat,40)}" không có sẵn trong danh sách hạng mục cha hợp lệ. Chọn một hạng mục cha trong get_categories (không tạo hạng mục mới, không dùng tên hạng mục cũ).`);
+  let subcategory='';
+  if(wantedSub){
+    subcategory=[...(children.get(plain(category))||[])].find(name=>plain(name)===plain(wantedSub))||'';
+    if(!subcategory)throw bad(`${at}: hạng mục con "${clip(wantedSub,40)}" không thuộc "${category}".`);
+  }
+  return {category,subcategory};
+}
 
 // ---- Đề xuất ghi giao dịch ----
 async function proposeTransactions({reader,today,input,email}){
@@ -60,19 +128,13 @@ async function proposeTransactions({reader,today,input,email}){
   if(entries.length>MAX_ITEMS)throw bad(`Tối đa ${MAX_ITEMS} khoản mỗi đề xuất; hãy chia nhỏ.`);
   const [assets,liabilities,categories,taxonomy,rules]=await Promise.all([reader.get('/api/accounts',{},scope.id),reader.get('/api/accounts',{type:'liabilities'},scope.id),reader.get('/api/categories',{},scope.id),reader.get('/api/category-taxonomy',{},scope.id),reader.get('/api/category-rules',{},scope.id)]);
   const assetList=assets.filter(item=>item.active!==false),debtList=liabilities.filter(item=>item.active!==false);
-  // Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn...) chỉ làm bằng nút riêng của app: không cho ghi bằng đề xuất thông thường.
-  const capital=new Set([...categories.filter(item=>item.capital).map(item=>plain(item.name)),'chuyen noi bo','gop von']);
-  // Chỉ hạng mục cha HỢP LỆ (máy chủ quyết, /api/category-rules: cây hạng mục + hạng mục đặc biệt như Bảo hiểm, Khấu hao...), không phải mọi tên đang có trong Firefly.
-  // Tên hạng mục con gửi làm hạng mục chính ("Thờ cúng") được đổi thành hạng mục cha + hạng mục con, tên cũ (aliases) thành tên đúng; kèm cảnh báo trong đề xuất.
-  const categoryNames=[...new Set([...(rules.parents||[]),...(rules.special||[])])].filter(name=>!capital.has(plain(name)));
-  const children=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),new Set((item.children||[]).map(child=>child.name))]));
-  const childParent=new Map((taxonomy.categories||[]).flatMap(item=>(item.children||[]).map(child=>[plain(child.name),{parent:item.name,child:child.name}])));
-  const aliasOf=new Map(Object.entries(rules.aliases||{}).map(([alias,target])=>[plain(alias),target]));
+  const catIndex=buildCategoryIndex(categories,taxonomy,rules);
+  const debtNamesText=debtList.map(item=>`#${item.id} ${maskIdentifiers(item.name)}`).join(', ')||'(chưa có)';
   const dates=entries.map(entry=>String(entry?.date||'')).filter(isDay).sort();
   const existing=dates.length?await reader.get('/api/transactions',{start:addDays(dates[0],-1),end:addDays(dates.at(-1),1)},scope.id):[];
   // Phần đang giữ chỗ cho mục tiêu trên từng ví (link một phần): đề xuất làm số dư xuống dưới phần đó thì gắn cờ nhắc (không bỏ chọn, không chặn).
   const reservations=await reader.get('/api/goals/reservations',{},scope.id).catch(()=>[]),outflow=new Map();
-  const items=[],seen=new Map(),warnings=[];
+  const txItems=[],debtsToCreate=new Map(),seen=new Map(),warnings=[];
   entries.forEach((entry,index)=>{
     const at=`Khoản ${index+1}`,uiType=String(entry?.uiType||'');
     if(!UI_TYPES.includes(uiType))throw bad(`${at}: uiType phải là một trong ${UI_TYPES.join(', ')}.`);
@@ -83,56 +145,214 @@ async function proposeTransactions({reader,today,input,email}){
     // Tài khoản nguồn/đích theo loại giao dịch (giống màn hình ghi chép của app).
     const wantsAsset={expense:'source',income:'destination',transfer:'both',lend:'source',borrow:'destination',collect:'destination',repay:'source'}[uiType];
     const wantsDebt={lend:'destination',borrow:'source',collect:'source',repay:'destination'}[uiType];
-    let source=null,destination=null;
+    let source=null,destination=null,pendingDebt=null;
     const asset=(ref,label)=>{const found=resolveByName(assetList,ref,label);if(!found)throw bad(`${at}: thiếu ${label.toLowerCase()}.`);return found};
-    const debt=(ref,label)=>{const found=resolveByName(debtList,ref,label);if(!found)throw bad(`${at}: thiếu ${label.toLowerCase()}.`);return found};
+    const resolveDebt=(ref,field)=>{
+      const raw=String(ref??'').trim();
+      if(!raw)throw bad(`${at}: thiếu trường ${field} (khoản nợ) cho giao dịch ${TYPE_LABEL[uiType]}. Khoản nợ đang có: ${debtNamesText}.`);
+      const found=findByNameOptional(debtList,raw,'Khoản nợ');
+      if(found)return found;
+      const allowCreate=Boolean(entry.createDebtIfMissing??input.createDebtIfMissing);
+      if(allowCreate&&['lend','borrow'].includes(uiType)){
+        const debtName=clip(raw,100),debtKey=plain(debtName),direction=uiType==='lend'?'credit':'debit';
+        if(!debtsToCreate.has(debtKey))debtsToCreate.set(debtKey,{name:debtName,direction,key:debtKey});
+        pendingDebt={key:debtKey,name:debtName,field:field==='destination'?'destinationId':'sourceId'};
+        return null;
+      }
+      throw bad(`${at}: không thấy khoản nợ "${clip(raw,60)}" ở trường ${field}. Khoản nợ đang có: ${debtNamesText}.${['lend','borrow'].includes(uiType)?' Có thể truyền createDebtIfMissing=true để tự đề xuất tạo khoản nợ mới.':''}`);
+    };
     if(uiType==='expense')source=asset(entry.source,'Tài khoản nguồn');
     else if(uiType==='income')destination=asset(entry.destination,'Tài khoản nhận');
     else if(uiType==='transfer'){source=asset(entry.source,'Tài khoản nguồn');destination=asset(entry.destination,'Tài khoản đích');if(String(source.id)===String(destination.id))throw bad(`${at}: nguồn và đích trùng nhau.`)}
     else{
       if(wantsAsset==='source')source=asset(entry.source,'Tài khoản nguồn');else destination=asset(entry.destination,'Tài khoản nhận');
-      if(wantsDebt==='destination')destination=debt(entry.destination,'Khoản nợ');else source=debt(entry.source,'Khoản nợ');
+      if(wantsDebt==='destination')destination=resolveDebt(entry.destination,'destination');else source=resolveDebt(entry.source,'source');
     }
     let category='',subcategory='';
-    if(['expense','income'].includes(uiType)&&clip(entry.category,80)){
-      if(capital.has(plain(entry.category)))throw bad(`${at}: hạng mục "${clip(entry.category,40)}" dành cho chuyển nội bộ/góp vốn: hãy dùng nút "Chuyển nội bộ" hoặc "Góp vốn" của app, không ghi bằng đề xuất này.`);
-      let wanted=clip(entry.category,80),wantedSub=clip(entry.subcategory,80);
-      const asChild=categoryNames.some(name=>plain(name)===plain(wanted))?null:childParent.get(plain(wanted));
-      if(asChild){
-        if(wantedSub&&plain(wantedSub)!==plain(asChild.child))throw bad(`${at}: "${asChild.child}" là hạng mục con của "${asChild.parent}", không đi kèm hạng mục con "${clip(wantedSub,40)}".`);
-        warnings.push(`${at}: "${asChild.child}" là hạng mục con nên ghi thành "${asChild.parent} › ${asChild.child}".`);wanted=asChild.parent;wantedSub=asChild.child;
-      }else if(aliasOf.has(plain(wanted))){warnings.push(`${at}: hạng mục cũ "${wanted}" ghi thành "${aliasOf.get(plain(wanted))}".`);wanted=aliasOf.get(plain(wanted))}
-      category=categoryNames.find(name=>plain(name)===plain(wanted))||'';
-      if(!category)throw bad(`${at}: hạng mục "${clip(entry.category,40)}" không có sẵn trong danh sách hạng mục cha hợp lệ. Chọn một hạng mục cha trong get_categories (không tạo hạng mục mới, không dùng tên hạng mục cũ).`);
-      if(wantedSub){
-        subcategory=[...(children.get(plain(category))||[])].find(name=>plain(name)===plain(wantedSub))||'';
-        if(!subcategory)throw bad(`${at}: hạng mục con "${clip(wantedSub,40)}" không thuộc "${category}".`);
-      }
+    if(['expense','income'].includes(uiType)&&clip(entry.category,80))({category,subcategory}=resolveCategory(entry.category,entry.subcategory,at,catIndex,warnings));
+    // Nghi trùng 2 mức: likely_duplicate (bỏ chọn sẵn) vs same_day_same_amount (giữ chọn, chỉ cảnh báo nhẹ).
+    const kind=FIRE_TYPE[uiType];
+    const candidates=existing.filter(row=>day(row.date)===date&&Math.round(Number(row.amount))===amount&&row.type===kind&&(!source||!row.sourceId||String(row.sourceId)===String(source.id))&&(!destination||!row.destinationId||String(row.destinationId)===String(destination.id))&&!pendingDebt);
+    let dup=null;
+    for(const row of candidates){
+      const level=duplicateLevel(description,category,row.description,row.category);
+      if(!dup||level==='likely_duplicate'){dup={level,row};if(level==='likely_duplicate')break}
     }
-    // Nghi trùng: cùng ngày, cùng số tiền, cùng loại (và cùng tài khoản nếu sổ ghi rõ).
-    const kind=FIRE_TYPE[uiType],duplicate=existing.find(row=>day(row.date)===date&&Math.round(Number(row.amount))===amount&&row.type===kind&&(!source||!row.sourceId||String(row.sourceId)===String(source.id))&&(!destination||!row.destinationId||String(row.destinationId)===String(destination.id)));
-    const signature=`${date}|${amount}|${uiType}|${source?.id||''}|${destination?.id||''}`;
-    const repeated=seen.get(signature);seen.set(signature,(repeated||0)+1);
+    const signature=`${date}|${amount}|${uiType}|${source?.id||''}|${destination?.id||''}|${pendingDebt?.key||''}`;
+    const prior=seen.get(signature)||[];
+    let batchLevel=null;
+    for(const prev of prior){
+      const level=duplicateLevel(description,category,prev.description,prev.category);
+      if(!batchLevel||level==='likely_duplicate'){batchLevel=level;if(level==='likely_duplicate')break}
+    }
+    prior.push({description,category});seen.set(signature,prior);
     const flags=[];
-    if(duplicate)flags.push(`Có thể trùng giao dịch #${duplicate.id} "${clip(duplicate.description,40)}" đã có trong sổ`);
-    if(repeated)flags.push('Giống hệt một khoản khác trong đề xuất này');
+    if(dup?.level==='likely_duplicate')flags.push(`Có thể trùng giao dịch #${dup.row.id} "${clip(dup.row.description,40)}" đã có trong sổ`);
+    else if(dup?.level==='same_day_same_amount')flags.push(`Cùng ngày, cùng số tiền với giao dịch #${dup.row.id} "${clip(dup.row.description,40)}" (vẫn giữ chọn)`);
+    if(batchLevel==='likely_duplicate')flags.push('Giống hệt một khoản khác trong đề xuất này');
+    else if(batchLevel==='same_day_same_amount')flags.push('Cùng ngày và số tiền với một khoản khác trong đề xuất này');
     if(source&&['expense','transfer','lend','repay'].includes(uiType)&&assetList.includes(source)){
       const spent=(outflow.get(String(source.id))||0)+amount;outflow.set(String(source.id),spent);
       const warning=goalsLib.spendWarning({accountName:maskIdentifiers(source.name),balance:Number(source.balance)||0,amount:spent,reserved:(reservations||[]).find(item=>String(item.accountId)===String(source.id))});
       if(warning)flags.push(warning.text);
     }
-    const route=[source?maskIdentifiers(source.name):(uiType==='income'?'Thu nhập khác':''),destination?maskIdentifiers(destination.name):(uiType==='expense'?'chi tiêu khác':'')].filter(Boolean).join(' → ');
-    items.push({
+    const srcLabel=source?maskIdentifiers(source.name):pendingDebt?.field==='sourceId'?`${pendingDebt.name} (tạo mới)`:(uiType==='income'?'Thu nhập khác':'');
+    const dstLabel=destination?maskIdentifiers(destination.name):pendingDebt?.field==='destinationId'?`${pendingDebt.name} (tạo mới)`:(uiType==='expense'?'chi tiêu khác':'');
+    const route=[srcLabel,dstLabel].filter(Boolean).join(' → ');
+    const likelyDup=dup?.level==='likely_duplicate'||batchLevel==='likely_duplicate';
+    txItems.push({
       label:`${date} · ${TYPE_LABEL[uiType]} ${money(amount)} · ${description}`,detail:[category&&(subcategory?`${category} › ${subcategory}`:category),route].filter(Boolean).join(' · '),amount,flags,
-      checked:!duplicate&&!repeated,duplicate:duplicate?{id:duplicate.id,description:clip(duplicate.description,60)}:null,
+      checked:!likelyDup,duplicate:dup?{level:dup.level,id:dup.row.id,description:clip(dup.row.description,60)}:null,
+      ...(pendingDebt?{needsDebtRef:{key:pendingDebt.key,field:pendingDebt.field,name:pendingDebt.name}}:{}),
       action:{path:'/api/transactions',body:{uiType,amount,date,description,category:category||null,subcategory:subcategory||null,sourceId:source?String(source.id):'',destinationId:destination?String(destination.id):'',sourceName:uiType==='income'?'Thu nhập khác':'',destinationName:uiType==='expense'?'chi tiêu khác':'',tags:[],notes:clip(entry.note,200),origin:'ai'}}
     });
   });
-  const flagged=items.filter(item=>!item.checked).length;
+  const debtItems=[...debtsToCreate.values()].map(item=>({
+    label:`Tạo khoản nợ mới "${item.name}" (${item.direction==='credit'?'người khác nợ mình':'mình nợ người khác'})`,
+    detail:'Tài khoản công nợ mới (lãi 0%, không số dư đầu kỳ)',amount:null,flags:[],checked:true,createsDebtKey:item.key,
+    action:{path:'/api/debt-accounts',body:{name:item.name,direction:item.direction}}
+  }));
+  const items=[...debtItems,...txItems];
+  const flagged=txItems.filter(item=>!item.checked).length;
+  const mild=txItems.filter(item=>item.checked&&item.duplicate?.level==='same_day_same_amount').length;
   if(flagged)warnings.push(`${flagged} khoản nghi trùng đã được bỏ chọn sẵn; người dùng quyết định.`);
-  const proposal={email,kind:'transactions',title:`Ghi ${items.length} giao dịch vào "${scope.name}"`,scopeId:scope.id,scopeName:scope.name,items,warnings};
+  if(mild)warnings.push(`${mild} khoản cùng ngày và số tiền với giao dịch khác nhưng khác diễn giải/hạng mục (vẫn giữ chọn).`);
+  if(debtItems.length)warnings.push(`Sẽ tạo ${debtItems.length} tài khoản công nợ mới trước khi ghi giao dịch: ${[...debtsToCreate.values()].map(item=>item.name).join(', ')}.`);
+  const proposal={email,kind:'transactions',title:`Ghi ${txItems.length} giao dịch vào "${scope.name}"`,scopeId:scope.id,scopeName:scope.name,items,warnings};
   const renamed=warnings.filter(text=>/ghi thành/.test(text));
-  return {proposal,text:`Đã lập đề xuất ghi ${items.length} giao dịch (tổng ${money(items.reduce((total,item)=>total+item.amount,0))}) vào hồ sơ "${scope.name}". ${renamed.length?`Đã chỉnh hạng mục: ${renamed.map(text=>text.replace(/\.$/,'')).join('; ')}. `:''}${flagged?`${flagged} khoản nghi trùng sổ nên bỏ chọn sẵn: ${items.filter(item=>item.flags.length).map(item=>`${item.label} (${item.flags[0]})`).join('; ')}. `:''}Chưa ghi gì: người dùng phải xem bảng đề xuất và bấm "Ghi vào sổ".`};
+  const flaggedPreview=txItems.filter(item=>!item.checked).slice(0,15).map(item=>`${item.label} (${item.flags[0]})`).join('; ');
+  return {proposal,text:`Đã lập đề xuất ghi ${txItems.length} giao dịch (tổng ${money(txItems.reduce((total,item)=>total+item.amount,0))})${debtItems.length?` kèm tạo ${debtItems.length} khoản nợ mới`:''} vào hồ sơ "${scope.name}". ${renamed.length?`Đã chỉnh hạng mục: ${renamed.map(text=>text.replace(/\.$/,'')).join('; ')}. `:''}${flagged?`${flagged} khoản nghi trùng sổ nên bỏ chọn sẵn: ${flaggedPreview}${flagged>15?'; ...':''}. `:''}Chưa ghi gì: người dùng phải xem bảng đề xuất và bấm "Ghi vào sổ".`};
+}
+
+// ---- Đề xuất sửa giao dịch hàng loạt theo id ----
+const SOURCE_TAG_PREFIX='finwealth-source:',PROPERTY_TAG_PREFIX='finwealth-property:';
+function inferUiType(tx){
+  const tags=Array.isArray(tx.tags)?tx.tags.map(String):[];
+  for(const kind of ['lend','borrow','collect','repay'])if(tags.includes(`wallet-ui:${kind}`))return kind;
+  if(tx.type==='withdrawal')return 'expense';
+  if(tx.type==='deposit')return 'income';
+  return 'transfer';
+}
+async function proposeUpdateTransactions({reader,today,input,email}){
+  const scope=await writableScope(reader,input.scope);
+  const updates=Array.isArray(input.updates)?input.updates:[];
+  if(!updates.length)throw bad('Danh sách updates trống.');
+  if(updates.length>MAX_ITEMS)throw bad(`Tối đa ${MAX_ITEMS} giao dịch mỗi đề xuất; hãy chia nhỏ.`);
+  const seenIds=new Set();
+  for(const [index,entry] of updates.entries()){
+    const id=String(entry?.id||'').trim();
+    if(!/^\d+$/.test(id))throw bad(`Mục ${index+1}: id giao dịch không hợp lệ.`);
+    if(seenIds.has(id))throw bad(`Giao dịch #${id} bị lặp trong cùng đề xuất.`);
+    seenIds.add(id);
+  }
+  const [assets,liabilities,categories,taxonomy,rules,fetched]=await Promise.all([
+    reader.get('/api/accounts',{},scope.id),reader.get('/api/accounts',{type:'liabilities'},scope.id),
+    reader.get('/api/categories',{},scope.id),reader.get('/api/category-taxonomy',{},scope.id),reader.get('/api/category-rules',{},scope.id),
+    mapPool(updates,DEFAULT_CONCURRENCY,entry=>reader.get(`/api/transactions/${String(entry.id).trim()}`,{},scope.id))
+  ]);
+  const assetList=assets.filter(item=>item.active!==false),debtList=liabilities.filter(item=>item.active!==false);
+  const catIndex=buildCategoryIndex(categories,taxonomy,rules);
+  const items=[],warnings=[];
+  updates.forEach((entry,index)=>{
+    const tx=fetched[index],id=String(entry.id).trim(),at=`Giao dịch #${id}`;
+    if(!tx)throw bad(`${at}: không tìm thấy trong hồ sơ "${scope.name}".`);
+    if(tx.capital)throw bad(`${at}: khoản chuyển nội bộ/góp vốn hai chân không sửa từng dòng được; hãy xóa rồi tạo lại.`);
+    const uiType=inferUiType(tx);
+    const changes=[];
+    let date=day(tx.date);
+    if(entry.date!==undefined){
+      if(!isDay(entry.date))throw bad(`${at}: ngày không hợp lệ (cần YYYY-MM-DD).`);
+      if(entry.date>today)throw bad(`${at}: ngày ${entry.date} ở tương lai.`);
+      if(entry.date!==date)changes.push(`ngày: ${date} → ${entry.date}`);
+      date=entry.date;
+    }
+    let amount=Math.round(Number(tx.amount));
+    if(entry.amount!==undefined){
+      const next=Math.round(Number(entry.amount));
+      if(!Number.isFinite(next)||next<=0||next>1e12)throw bad(`${at}: số tiền phải là số nguyên dương (VND).`);
+      if(next!==amount)changes.push(`số tiền: ${money(amount)} → ${money(next)}`);
+      amount=next;
+    }
+    let description=String(tx.description||'');
+    if(entry.description!==undefined){
+      const next=clip(entry.description,255);
+      if(!next)throw bad(`${at}: diễn giải không được trống.`);
+      if(next!==description)changes.push(`diễn giải: "${clip(description,40)}" → "${clip(next,40)}"`);
+      description=next;
+    }
+    let notes=String(tx.notes||'');
+    if(entry.note!==undefined){
+      const next=clip(entry.note,200);
+      if(next!==notes)changes.push(`ghi chú cập nhật`);
+      notes=next;
+    }
+    let sourceId=tx.sourceId?String(tx.sourceId):'',sourceName=tx.sourceName||'';
+    let destinationId=tx.destinationId?String(tx.destinationId):'',destinationName=tx.destinationName||'';
+    const wantsDebt={lend:'destination',borrow:'source',collect:'source',repay:'destination'}[uiType];
+    if(entry.source!==undefined){
+      const list=wantsDebt==='source'?debtList:assetList;
+      const found=resolveByName(list,entry.source,wantsDebt==='source'?'Khoản nợ':'Tài khoản nguồn');
+      if(String(found.id)!==sourceId)changes.push(`nguồn: ${maskIdentifiers(sourceName||sourceId)} → ${maskIdentifiers(found.name)}`);
+      sourceId=String(found.id);sourceName='';
+    }
+    if(entry.destination!==undefined){
+      const list=wantsDebt==='destination'?debtList:assetList;
+      const found=resolveByName(list,entry.destination,wantsDebt==='destination'?'Khoản nợ':'Tài khoản đích');
+      if(String(found.id)!==destinationId)changes.push(`đích: ${maskIdentifiers(destinationName||destinationId)} → ${maskIdentifiers(found.name)}`);
+      destinationId=String(found.id);destinationName='';
+    }
+    if(uiType==='transfer'&&sourceId&&sourceId===destinationId)throw bad(`${at}: nguồn và đích trùng nhau.`);
+    let category=tx.category||'',subcategory=tx.subcategory||'';
+    if(entry.category!==undefined||entry.subcategory!==undefined){
+      if(!['expense','income'].includes(uiType))throw bad(`${at}: chỉ giao dịch thu/chi mới đổi hạng mục.`);
+      const nextCatRaw=entry.category!==undefined?entry.category:category;
+      const keepSub=entry.category!==undefined&&entry.subcategory===undefined
+        ?(catIndex.children.get(plain(nextCatRaw))?.has(subcategory)?subcategory:''):entry.subcategory;
+      const resolved=resolveCategory(nextCatRaw,entry.subcategory!==undefined?entry.subcategory:keepSub,at,catIndex,warnings);
+      const beforeCat=category?(subcategory?`${category} › ${subcategory}`:category):'(trống)';
+      const afterCat=resolved.category?(resolved.subcategory?`${resolved.category} › ${resolved.subcategory}`:resolved.category):'(trống)';
+      if(beforeCat!==afterCat)changes.push(`hạng mục: ${beforeCat} → ${afterCat}`);
+      category=resolved.category;subcategory=resolved.subcategory;
+    }
+    if(!changes.length)throw bad(`${at}: chưa có trường nào thay đổi so với dữ liệu hiện tại.`);
+    const tags=Array.isArray(tx.tags)?tx.tags.map(String):[];
+    const origin=(tags.find(t=>t.startsWith(SOURCE_TAG_PREFIX))||'').slice(SOURCE_TAG_PREFIX.length)||undefined;
+    const propertyId=(tags.find(t=>t.startsWith(PROPERTY_TAG_PREFIX))||'').slice(PROPERTY_TAG_PREFIX.length)||undefined;
+    items.push({
+      label:`Sửa #${id} · ${day(tx.date)} · ${money(tx.amount)} · ${clip(tx.description,60)}`,
+      detail:changes.join(' · '),amount,checked:true,flags:[],
+      action:{method:'PUT',path:`/api/transactions/${id}`,body:{uiType,journalId:tx.journalId,amount,date,description,category:category||null,subcategory:subcategory||null,sourceId,destinationId,sourceName:sourceId?'':sourceName,destinationName:destinationId?'':destinationName,tags,budgetId:tx.budgetId||'',billId:tx.billId||'',notes,...(origin?{origin}:{}),...(propertyId?{propertyId}:{})}}
+    });
+  });
+  const proposal={email,kind:'update_transactions',title:`Sửa ${items.length} giao dịch trong "${scope.name}"`,scopeId:scope.id,scopeName:scope.name,items,warnings};
+  return {proposal,text:`Đã lập đề xuất sửa ${items.length} giao dịch trong hồ sơ "${scope.name}". Chưa sửa gì: người dùng phải xem bảng đề xuất và bấm "Ghi vào sổ".`};
+}
+
+// ---- Đề xuất xóa giao dịch theo id ----
+async function proposeDeleteTransactions({reader,input,email}){
+  const scope=await writableScope(reader,input.scope);
+  const rawIds=Array.isArray(input.ids)?input.ids:[];
+  if(!rawIds.length)throw bad('Danh sách ids trống.');
+  if(rawIds.length>MAX_ITEMS)throw bad(`Tối đa ${MAX_ITEMS} giao dịch mỗi đề xuất; hãy chia nhỏ.`);
+  const ids=[...new Set(rawIds.map(item=>String(item||'').trim()))];
+  for(const id of ids)if(!/^\d+$/.test(id))throw bad(`Id giao dịch "${id}" không hợp lệ.`);
+  const fetched=await mapPool(ids,DEFAULT_CONCURRENCY,id=>reader.get(`/api/transactions/${id}`,{},scope.id));
+  const items=[],warnings=[];
+  ids.forEach((id,index)=>{
+    const tx=fetched[index];
+    if(!tx)throw bad(`Không tìm thấy giao dịch #${id} trong hồ sơ "${scope.name}".`);
+    const route=[tx.sourceName?maskIdentifiers(tx.sourceName):'',tx.destinationName?maskIdentifiers(tx.destinationName):''].filter(Boolean).join(' → ');
+    const cat=tx.category?(tx.subcategory?`${tx.category} › ${tx.subcategory}`:tx.category):'';
+    const flags=tx.capital?['Khoản chuyển nội bộ/góp vốn hai chân: xóa sẽ xóa cả chân đối ứng ở hồ sơ còn lại']:[];
+    items.push({
+      label:`Xóa #${id} · ${day(tx.date)} · ${money(tx.amount)} · ${clip(tx.description,80)}`,
+      detail:[cat,route].filter(Boolean).join(' · '),amount:Math.round(Number(tx.amount)||0),checked:true,flags,
+      action:{method:'DELETE',path:`/api/transactions/${id}`}
+    });
+  });
+  if(items.some(item=>item.flags.length))warnings.push('Có khoản chuyển nội bộ/góp vốn hai chân: xác nhận sẽ xóa cả hai bên.');
+  const proposal={email,kind:'delete_transactions',title:`Xóa ${items.length} giao dịch trong "${scope.name}"`,scopeId:scope.id,scopeName:scope.name,items,warnings};
+  return {proposal,text:`Đã lập đề xuất XÓA ${items.length} giao dịch (tổng ${money(items.reduce((total,item)=>total+item.amount,0))}) trong hồ sơ "${scope.name}". Chưa xóa gì: người dùng phải xem danh sách và bấm "Ghi vào sổ".`};
 }
 
 // ---- Sao kê thẻ tín dụng ----
@@ -402,18 +622,129 @@ async function auditAccountStatement({reader,today,input}){
   return {account:{id:account.id,name:account.name},start,end,toleranceDays:tolerance,statementLines:lines.length,matched:matched.length,missingInLedger:missing.slice(0,120),onlyInLedger:onlyInLedger.slice(0,120),totals:{statementNet:sum(lines),ledgerNetInRange:sum(ledger.filter(row=>row.date>=start&&row.date<=end))},balance,findings};
 }
 
+// ---- Đề xuất tạo mới / cập nhật cấu hình thẻ tín dụng ----
+async function proposeCardConfig({reader,input,email}){
+  const scope=await writableScope(reader,input.scope);
+  const [cardsData,assets]=await Promise.all([reader.get('/api/cards',{},scope.id),reader.get('/api/accounts',{},scope.id)]);
+  const cards=cardsData.cards||[],nonCardAssets=assets.filter(item=>item.active!==false&&item.typeLabel!=='ccAsset'&&item.account_role!=='ccAsset');
+  let existing=null,cardName='';
+  if(input.card){
+    existing=await locateCard({reader,scope,statement:{},ref:input.card});
+    cardName=existing.name;
+  }else{
+    cardName=clip(input.name,100);
+    if(!cardName)throw bad('Cần truyền card (id/tên thẻ có sẵn để cập nhật) hoặc name (tên thẻ mới để tạo).');
+    if(cards.some(card=>plain(card.name)===plain(cardName)))throw bad(`Thẻ "${cardName}" đã có trong hồ sơ "${scope.name}". Muốn cập nhật cấu hình, truyền card="${cardName}".`);
+  }
+  const prev=existing?.meta||{};
+  let payFromId=prev.payFromId||'';
+  let payFromLabel='';
+  if(input.payFrom!==undefined){
+    const raw=String(input.payFrom||'').trim();
+    if(raw){
+      const found=resolveByName(nonCardAssets,raw,'Tài khoản thanh toán thẻ');
+      payFromId=String(found.id);payFromLabel=maskIdentifiers(found.name);
+    }else payFromId='';
+  }
+  const merged={
+    bank:input.bank!==undefined?input.bank:(prev.bank||''),
+    limit:input.limit!==undefined?input.limit:(prev.limit??0),
+    statementDay:input.statementDay!==undefined?input.statementDay:prev.statementDay,
+    dueDay:input.dueDay!==undefined?input.dueDay:(input.dueOffset!==undefined?undefined:prev.dueDay),
+    dueOffset:input.dueOffset!==undefined?input.dueOffset:(input.dueDay!==undefined?undefined:prev.dueOffset),
+    minPayPct:input.minPayPct!==undefined?input.minPayPct:(prev.minPayPct??0),
+    minPayFloor:input.minPayFloor!==undefined?input.minPayFloor:(prev.minPayFloor??0),
+    apr:input.apr!==undefined?input.apr:(prev.apr??0),
+    lateFeePct:input.lateFeePct!==undefined?input.lateFeePct:(prev.lateFee?.pct??0),
+    lateFeeMin:input.lateFeeMin!==undefined?input.lateFeeMin:(prev.lateFee?.min??0),
+    lateFeeMax:input.lateFeeMax!==undefined?input.lateFeeMax:(prev.lateFee?.max??0),
+    limitGroup:input.limitGroup!==undefined?input.limitGroup:(prev.limitGroup||''),
+    payFromId,
+    annualFee:input.annualFee!==undefined?input.annualFee:prev.annualFee,
+    reward:input.reward!==undefined?input.reward:prev.reward,
+    last4:input.last4!==undefined?input.last4:prev.ref?.last4,
+    accountNo:input.accountNo!==undefined?input.accountNo:prev.ref?.accountNo
+  };
+  let validated;
+  try{validated=cardLib.cardMetaInput(merged,prev)}catch(error){throw apiError(error)}
+  const summaryParts=[
+    validated.bank?`ngân hàng ${validated.bank}`:'',
+    validated.limit?`hạn mức ${money(validated.limit)}`:'',
+    `chốt ngày ${validated.statementDay}`,
+    validated.dueOffset?`hạn +${validated.dueOffset} ngày`:`hạn ngày ${validated.dueDay}`,
+    validated.ref?.last4?`4 số cuối ${validated.ref.last4}`:'',
+    validated.ref?.accountNo?`số TK thẻ ${validated.ref.accountNo}`:'',
+    payFromLabel?`trả từ ${payFromLabel}`:'',
+    validated.annualFee?`phí thường niên ${money(validated.annualFee.amount)} (tháng ${validated.annualFee.month})`:'',
+    validated.reward?`hoàn tiền/điểm (${validated.reward.mode}${validated.reward.tiers?.length?`, ${validated.reward.tiers.length} bậc`:`, ${validated.reward.rules.length} quy tắc`})`:''
+  ].filter(Boolean);
+  const action=existing
+    ?{method:'POST',path:`/api/cards/${existing.id}/setup`,body:merged}
+    :{method:'POST',path:'/api/cards',body:{name:cardName,...merged}};
+  const items=[{
+    label:existing?`Cập nhật cấu hình thẻ "${cardName}" (#${existing.id})`:`Tạo mới thẻ tín dụng "${cardName}"`,
+    detail:summaryParts.join(' · '),amount:validated.limit||null,checked:true,flags:[],action
+  }];
+  const proposal={email,kind:'card_config',title:existing?`Cấu hình thẻ ${cardName}`:`Tạo thẻ mới ${cardName}`,scopeId:scope.id,scopeName:scope.name,items,warnings:[],findings:[]};
+  return {proposal,text:`Đã lập đề xuất ${existing?`cập nhật cấu hình thẻ #${existing.id} "${cardName}"`:`tạo mới thẻ tín dụng "${cardName}"`} (${scope.name}): ${summaryParts.join(', ')}. Chưa lưu gì: người dùng phải xem và bấm "Ghi vào sổ".`};
+}
+
 // ---- Thực thi khi người dùng xác nhận ----
-// Ghi lần lượt từng mục đã chọn; dừng ở lỗi đầu tiên (các mục đã ghi vẫn nằm trong sổ, kết quả cho biết mục nào đã ghi) để không để sổ ở trạng thái khó hiểu.
-async function executeProposal(proposal,include,writer){
+// Ghi các mục phụ thuộc (tạo tài khoản nợ mới) trước; lô lớn (giao dịch) chạy song song có giới hạn (mặc định 5) sau khi thử mục đầu tiên để dừng sớm nếu API lỗi.
+async function executeProposal(proposal,include,writer,options={}){
   const wanted=[...new Set((Array.isArray(include)?include:proposal.items.map((_,index)=>index)).map(Number))].filter(index=>Number.isInteger(index)&&index>=0&&index<proposal.items.length).sort((a,b)=>a-b);
   if(!wanted.length)throw bad('Chưa chọn mục nào để ghi.');
-  const done=[];let failed=null;
-  for(const index of wanted){
+  const done=[],createdDebts=new Map();let failed=null;
+  const runOne=async index=>{
     const item=proposal.items[index];
-    try{const data=await writer.write(item.action.path,item.action.body,proposal.scopeId,item.action.method||'POST');done.push({index,label:item.label,id:data?.id??null})}
-    catch(error){failed={index,label:item.label,message:error.message,status:error.status||500};break}
+    let body=item.action.body;
+    if(item.needsDebtRef){
+      const debtId=createdDebts.get(item.needsDebtRef.key);
+      if(!debtId)throw bad(`Chưa tạo khoản nợ "${item.needsDebtRef.name}" (hãy chọn cả mục tạo khoản nợ tương ứng).`);
+      body={...body,[item.needsDebtRef.field]:debtId};
+    }
+    const data=await writer.write(item.action.path,body,proposal.scopeId,item.action.method||'POST');
+    if(item.createsDebtKey&&data?.id)createdDebts.set(item.createsDebtKey,String(data.id));
+    return {index,label:item.label,id:data?.id??null};
+  };
+  const prereqs=wanted.filter(index=>Boolean(proposal.items[index].createsDebtKey));
+  const rest=wanted.filter(index=>!proposal.items[index].createsDebtKey);
+  // Bước 1: chạy tuần tự các mục tạo tài khoản nợ trước.
+  for(const index of prereqs){
+    try{done.push(await runOne(index))}
+    catch(error){failed={index,label:proposal.items[index].label,message:error.message,status:error.status||500};break}
   }
+  // Bước 2: chạy các mục còn lại.
+  if(!failed&&rest.length){
+    const concurrency=Number.isInteger(options.concurrency)?Math.max(1,options.concurrency):(rest.length>3&&BULK_KINDS.has(proposal.kind)?DEFAULT_CONCURRENCY:1);
+    if(concurrency<=1){
+      for(const index of rest){
+        try{done.push(await runOne(index))}
+        catch(error){failed={index,label:proposal.items[index].label,message:error.message,status:error.status||500};break}
+      }
+    }else{
+      // Chạy mục đầu tiên đơn lẻ (canary) để phát hiện sớm lỗi auth/scope/API trước khi mở song song.
+      try{done.push(await runOne(rest[0]))}
+      catch(error){failed={index:rest[0],label:proposal.items[rest[0]].label,message:error.message,status:error.status||500}}
+      if(!failed&&rest.length>1){
+        const queue=rest.slice(1);let cursor=0,stopped=false;
+        const worker=async()=>{
+          while(!stopped){
+            const pos=cursor++;if(pos>=queue.length)return;
+            const index=queue[pos];
+            try{done.push(await runOne(index))}
+            catch(error){
+              if(!stopped){stopped=true;failed={index,label:proposal.items[index].label,message:error.message,status:error.status||500}}
+              return;
+            }
+          }
+        };
+        await Promise.all(Array.from({length:Math.min(concurrency,queue.length)},worker));
+      }
+    }
+  }
+  done.sort((a,b)=>a.index-b.index);
   return {done,failed,skipped:wanted.filter(index=>!done.some(item=>item.index===index)&&index!==failed?.index)};
 }
 
-module.exports={createProposalStore,publicView,findGoal,proposeGoalEntry,proposeGoalBreakdown,goalBreakdownGuide,breakdownCsvFromInput,auditAccountStatement,proposeTransactions,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,MAX_ITEMS,UI_TYPES};
+module.exports={createProposalStore,publicView,findGoal,proposeGoalEntry,proposeGoalBreakdown,goalBreakdownGuide,breakdownCsvFromInput,auditAccountStatement,proposeTransactions,proposeUpdateTransactions,proposeDeleteTransactions,proposeCardConfig,proposeCardStatement,auditCardStatement,cardFindings,proposeInsuranceValue,proposeInsuranceClaim,executeProposal,duplicateLevel,MAX_ITEMS,DEFAULT_CONCURRENCY,UI_TYPES};
