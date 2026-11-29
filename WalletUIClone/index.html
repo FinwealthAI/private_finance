@@ -1115,6 +1115,17 @@
                             </div>
                             <div class="category-chips" id="txnCategoryChips"></div>
                         </div>
+                        <div class="form-row" id="txnGiftPersonRow" hidden>
+                            <label for="txnGiftPerson">Đối tượng (Sổ hiếu hỉ)</label>
+                            <select class="form-select" id="txnGiftPerson"><option value="">Không gắn đối tượng</option></select>
+                            <small class="form-hint" id="txnGiftPersonInfo">Chọn người trong Sổ hiếu hỉ để ghép nối ngay khi ghi khoản Lễ nghĩa.</small>
+                            <button type="button" class="new-debtor-open" id="txnNewGiftPersonOpen">+ Thêm đối tượng mới vào Sổ hiếu hỉ</button>
+                            <div class="new-debtor-form" id="txnNewGiftPersonForm" hidden>
+                                <input type="text" class="form-input" id="txnNewGiftPersonName" maxlength="80" autocomplete="off" placeholder="Tên đối tượng (vd. Nguyễn Văn A)" aria-label="Tên đối tượng Sổ hiếu hỉ">
+                                <button type="button" class="new-debtor-save" id="txnNewGiftPersonSave">Tạo</button>
+                                <button type="button" class="new-debtor-cancel" id="txnNewGiftPersonCancel">Hủy</button>
+                            </div>
+                        </div>
                         <div class="form-row" id="txnPropertyRow" hidden>
                             <label>Bất động sản liên quan (không bắt buộc)</label>
                             <select class="form-select" id="txnProperty"><option value="">Không gắn</option></select>
@@ -1146,6 +1157,19 @@
                             <div class="big-flag" id="txnBigRow">
                                 <label class="check-row" for="txnBigFlag"><input type="checkbox" id="txnBigFlag"> Chi đột xuất / chỉ chi một lần trong năm</label>
                                 <small class="form-hint">Tính vào <b>chi đột xuất theo năm</b>, không tính vào ngân sách tháng (lưu bằng thẻ “chi lớn năm”).</small>
+                            </div>
+                            <div class="big-flag" id="txnReimburseRow" hidden>
+                                <label class="check-row" for="txnReimburseFlag"><input type="checkbox" id="txnReimburseFlag"> Chi hộ (đồng thời ghi nhận cho vay)</label>
+                                <div id="txnReimburseFields" hidden style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+                                    <select class="form-select" id="txnReimburseDebt"><option value="">Chọn đối tượng được chi hộ...</option></select>
+                                    <button type="button" class="new-debtor-open" id="txnNewReimburseDebtorOpen">+ Tạo người vay mới</button>
+                                    <div class="new-debtor-form" id="txnNewReimburseDebtorForm" hidden>
+                                        <input type="text" class="form-input" id="txnNewReimburseDebtorName" maxlength="100" autocomplete="off" placeholder="Tên người được chi hộ (vd. Huy, Boss)" aria-label="Tên đối tượng chi hộ">
+                                        <button type="button" class="new-debtor-save" id="txnNewReimburseDebtorSave">Tạo</button>
+                                        <button type="button" class="new-debtor-cancel" id="txnNewReimburseDebtorCancel">Hủy</button>
+                                    </div>
+                                    <small class="form-hint">Ghi đủ 2 bút toán riêng: (1) Chi tiêu theo hạng mục này và (2) Cho vay đối tượng đã chọn.</small>
+                                </div>
                             </div>
                         </div>
                         <div class="form-row" id="txnNoteRow">

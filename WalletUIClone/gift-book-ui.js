@@ -410,13 +410,15 @@
       let data=null;try{data=(await api(`/gifts/lookup?description=${encodeURIComponent(description)}`)).data}catch{data=null}
       if(seq!==st.hint.seq)return;
       const people=data?.people||[];st.hint.people=people;st.hint.selected=people.length===1?people[0].id:null;
+      const picker=$('#txnGiftPerson');
+      if(picker&&st.hint.selected&&[...picker.options].some(o=>o.value===String(st.hint.selected))){picker.value=String(st.hint.selected);picker.dispatchEvent(new Event('change'))}
       if(!people.length){box.hidden=true;box.innerHTML='';return}
       box.hidden=false;
       box.innerHTML=`<div class="gift-hint-title"><i data-lucide="gift"></i> Sổ hiếu hỉ</div>`+people.slice(0,4).map(row=>{
         const got=row.received.at(-1),when=got?.event?` (${got.event.title}, ${monthText(got.event.date)})`:'',mine=row.givenCount?` · mình đã đi ${givenText(row)}`:'';
         return `<label class="gift-hint-row"><input type="${people.length>1?'radio':'checkbox'}" name="txnGiftPerson" value="${row.id}" ${st.hint.selected===row.id?'checked':''}><span><b>${esc(row.name)}</b>${row.group?` (${esc(row.group)})`:''}${row.received.length?` đã đi nhà mình ${esc(receivedText(row))}${esc(when)}`:' chưa đi nhà mình dịp nào'}${esc(mine)}${row.suggestion?` · gợi ý <b>${esc(suggestText(row))}</b>`:''}<small class="muted">Liên kết khoản này với ${esc(row.name)}</small></span></label>`;
       }).join('');
-      box.querySelectorAll('input[name="txnGiftPerson"]').forEach(input=>input.addEventListener('change',()=>{st.hint.selected=input.checked?Number(input.value):null;if(input.type==='checkbox'&&!input.checked)st.hint.selected=null}));
+      box.querySelectorAll('input[name="txnGiftPerson"]').forEach(input=>input.addEventListener('change',()=>{st.hint.selected=input.checked?Number(input.value):null;if(input.type==='checkbox'&&!input.checked)st.hint.selected=null;if(picker){picker.value=st.hint.selected?String(st.hint.selected):'';picker.dispatchEvent(new Event('change'))}}));
       icons();
     }
     const selectedGiftPerson=()=>st.hint.selected;

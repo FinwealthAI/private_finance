@@ -14,7 +14,7 @@ const categoriesLib=require('../categories');
 const TOKEN='a'.repeat(64);
 const cookie=`finwealth_session=${TOKEN}; finwealth_profile=primary`;
 
-function startMockWallet({transactions=[],cards=[],liabilities=[],delayMs=0}={}){
+function startMockWallet({transactions=[],cards=[],liabilities=[],gifts=[],delayMs=0}={}){
   const writes=[];
   let nextId=900,inFlight=0,maxInFlight=0;
   const txMap=new Map(transactions.map(tx=>[String(tx.id),tx]));
@@ -38,17 +38,23 @@ function startMockWallet({transactions=[],cards=[],liabilities=[],delayMs=0}={})
       if(url.pathname==='/api/categories')return send(res,200,{data:[
         {name:'Ăn tiệm',types:['expense']},{name:'Con cái',types:['expense']},{name:'Đi lại',types:['expense']},
         {name:'Dịch vụ sinh hoạt',types:['expense']},{name:'Phụng dưỡng ba mẹ',types:['expense']},{name:'Sức khỏe',types:['expense']},
-        {name:'Trang phục',types:['expense']},{name:'Claim bảo hiểm',types:['income']},{name:'Chuyển nội bộ',capital:true}
+        {name:'Trang phục',types:['expense']},{name:'Lễ nghĩa',types:['expense']},{name:'Claim bảo hiểm',types:['income']},{name:'Chuyển nội bộ',capital:true}
       ]});
       if(url.pathname==='/api/category-taxonomy')return send(res,200,{data:{categories:[
         {name:'Ăn tiệm',children:[{name:'Cafe'}]},{name:'Con cái',children:[{name:'Sữa'}]},{name:'Đi lại',children:[{name:'Taxi/thuê xe'}]},
         {name:'Dịch vụ sinh hoạt',children:[{name:'Điện thoại di động'}]},{name:'Phụng dưỡng ba mẹ',children:[]},
-        {name:'Sức khỏe',children:[{name:'Khám chữa bệnh'},{name:'Thuốc men'}]},{name:'Trang phục',children:[{name:'Làm đẹp'}]}
+        {name:'Sức khỏe',children:[{name:'Khám chữa bệnh'},{name:'Thuốc men'}]},{name:'Trang phục',children:[{name:'Làm đẹp'}]},
+        {name:'Lễ nghĩa',children:[{name:'Weddings'},{name:'Biếu tặng'}]}
       ]}});
       if(url.pathname==='/api/category-rules')return send(res,200,{data:{
-        parents:['Ăn tiệm','Con cái','Đi lại','Dịch vụ sinh hoạt','Phụng dưỡng ba mẹ','Sức khỏe','Trang phục','Claim bảo hiểm'],
+        parents:['Ăn tiệm','Con cái','Đi lại','Dịch vụ sinh hoạt','Phụng dưỡng ba mẹ','Sức khỏe','Trang phục','Lễ nghĩa','Claim bảo hiểm'],
         special:[],aliases:{'Blaim bảo hiểm':'Claim bảo hiểm'}
       }});
+      if(url.pathname==='/api/gifts/lookup'){
+        const q=(url.searchParams.get('name')||'').toLowerCase();
+        const people=q?gifts.filter(p=>p.name.toLowerCase().includes(q)):gifts;
+        return send(res,200,{data:{people,count:people.length}});
+      }
       if(url.pathname==='/api/health')return send(res,200,{data:{categories:{map:{'Ăn tiệm':'living'},groups:[{key:'living',label:'Chi phí sinh hoạt'}]}}});
       if(url.pathname==='/api/goals/reservations')return send(res,200,{data:[]});
       if(url.pathname==='/api/cards'&&req.method==='GET')return send(res,200,{data:{asOf:'2026-11-29',cards}});
@@ -294,5 +300,55 @@ test('P2.9: search_transactions chấp nhận tham số limit làm alias của t
     const data=parseJson(res.content);
     assert.equal(data.transactions.length,2);
     assert.equal(data.notListed,1);
+  }finally{await wallet.close()}
+});
+
+// ---- Lễ nghĩa: ghép đối tượng Sổ hiếu hỉ ngay khi ghi chi tiêu ----
+test('Lễ nghĩa: propose_transactions hỗ trợ giftPerson (có sẵn & createGiftPersonIfMissing)',async()=>{
+  const wallet=await startMockWallet({gifts:[{id:42,name:'Nguyễn Văn Huy',group:'Bạn ĐH'}]});
+  try{
+    const reader=createReader({port:wallet.port,cookieHeader:cookie});
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const res=await mcpTools.runTool('propose_transactions',{createGiftPersonIfMissing:true,entries:[
+      {date:'2026-11-29',amount:1000000,uiType:'expense',description:'Đi đám cưới Huy',category:'Lễ nghĩa',subcategory:'Weddings',source:'VPB',giftPerson:'Huy'},
+      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Thôi nôi bé An',category:'Lễ nghĩa',subcategory:'Biếu tặng',source:'VPB',giftPerson:'Chị Lan'}
+    ]},ctx);
+    assert.equal(res.isError,false,res.content);
+    const view=parseProposalView(res.content);
+    assert.match(view.items[0].detail,/Sổ hiếu hỉ: Nguyễn Văn Huy/);
+    assert.match(view.items[1].detail,/Sổ hiếu hỉ: Chị Lan \(tạo mới\)/);
+    const conf=await mcpTools.runTool('confirm_proposal',{proposal_id:parseJson(res.content).proposalId},ctx);
+    assert.equal(conf.isError,false,conf.content);
+    assert.equal(wallet.writes[0].body.giftPersonId,42);
+    assert.equal(wallet.writes[1].body.giftPersonName,'Chị Lan');
+  }finally{await wallet.close()}
+});
+
+// ---- Chi hộ: ghi đủ 2 bút toán Chi tiêu + Cho vay ----
+test('Chi hộ: propose_transactions với reimburseFor lập đủ 2 bút toán Chi tiêu + Cho vay (và tự tạo khoản nợ nếu thiếu)',async()=>{
+  const wallet=await startMockWallet({liabilities:[{id:'50',name:'Boss',active:true}]});
+  try{
+    const reader=createReader({port:wallet.port,cookieHeader:cookie});
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const res=await mcpTools.runTool('propose_transactions',{createDebtIfMissing:true,entries:[
+      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Mua sữa Sonic',category:'Con cái',subcategory:'Sữa',source:'VPB',reimburseFor:'Boss'},
+      {date:'2026-11-29',amount:300000,uiType:'expense',description:'Mua vé xe',category:'Đi lại',source:'VPB',reimburseFor:'Huy'}
+    ]},ctx);
+    assert.equal(res.isError,false,res.content);
+    const view=parseProposalView(res.content);
+    // 1 tạo khoản nợ Huy + 2 bút toán cho Boss + 2 bút toán cho Huy = 5 mục
+    assert.equal(view.items.length,5);
+    assert.match(view.items[0].label,/Tạo khoản nợ mới "Huy"/);
+    assert.match(view.items[1].label,/Chi 500\.000 đ/);
+    assert.match(view.items[2].label,/Cho vay \(chi hộ\) 500\.000 đ/);
+    const conf=await mcpTools.runTool('confirm_proposal',{proposal_id:parseJson(res.content).proposalId},ctx);
+    assert.equal(conf.isError,false,conf.content);
+    assert.equal(wallet.writes[0].path,'/api/debt-accounts');
+    assert.equal(wallet.writes[1].body.uiType,'expense');
+    assert.equal(wallet.writes[2].body.uiType,'lend');
+    assert.equal(wallet.writes[2].body.destinationId,'50');
+    assert.equal(wallet.writes[3].body.uiType,'expense');
+    assert.equal(wallet.writes[4].body.uiType,'lend');
+    assert.equal(wallet.writes[4].body.destinationId,'900','gắn đúng id khoản nợ Huy vừa tạo');
   }finally{await wallet.close()}
 });

@@ -135,7 +135,7 @@ async function proposeTransactions({reader,today,input,email}){
   // Phần đang giữ chỗ cho mục tiêu trên từng ví (link một phần): đề xuất làm số dư xuống dưới phần đó thì gắn cờ nhắc (không bỏ chọn, không chặn).
   const reservations=await reader.get('/api/goals/reservations',{},scope.id).catch(()=>[]),outflow=new Map();
   const txItems=[],debtsToCreate=new Map(),seen=new Map(),warnings=[];
-  entries.forEach((entry,index)=>{
+  for(const [index,entry] of entries.entries()){
     const at=`Khoản ${index+1}`,uiType=String(entry?.uiType||'');
     if(!UI_TYPES.includes(uiType))throw bad(`${at}: uiType phải là một trong ${UI_TYPES.join(', ')}.`);
     const date=String(entry.date||'');if(!isDay(date))throw bad(`${at}: ngày không hợp lệ (cần YYYY-MM-DD).`);
@@ -147,29 +147,56 @@ async function proposeTransactions({reader,today,input,email}){
     const wantsDebt={lend:'destination',borrow:'source',collect:'source',repay:'destination'}[uiType];
     let source=null,destination=null,pendingDebt=null;
     const asset=(ref,label)=>{const found=resolveByName(assetList,ref,label);if(!found)throw bad(`${at}: thiếu ${label.toLowerCase()}.`);return found};
-    const resolveDebt=(ref,field)=>{
+    const resolveDebt=(ref,field,{allowCreateOverride=false,directionOverride=null}={})=>{
       const raw=String(ref??'').trim();
       if(!raw)throw bad(`${at}: thiếu trường ${field} (khoản nợ) cho giao dịch ${TYPE_LABEL[uiType]}. Khoản nợ đang có: ${debtNamesText}.`);
       const found=findByNameOptional(debtList,raw,'Khoản nợ');
-      if(found)return found;
+      if(found)return {found,pending:null};
       const allowCreate=Boolean(entry.createDebtIfMissing??input.createDebtIfMissing);
-      if(allowCreate&&['lend','borrow'].includes(uiType)){
-        const debtName=clip(raw,100),debtKey=plain(debtName),direction=uiType==='lend'?'credit':'debit';
+      if(allowCreate&&(allowCreateOverride||['lend','borrow'].includes(uiType))){
+        const debtName=clip(raw,100),debtKey=plain(debtName),direction=directionOverride||(uiType==='lend'?'credit':'debit');
         if(!debtsToCreate.has(debtKey))debtsToCreate.set(debtKey,{name:debtName,direction,key:debtKey});
-        pendingDebt={key:debtKey,name:debtName,field:field==='destination'?'destinationId':'sourceId'};
-        return null;
+        return {found:null,pending:{key:debtKey,name:debtName,field:field==='destination'||field==='reimburseFor'?'destinationId':'sourceId'}};
       }
-      throw bad(`${at}: không thấy khoản nợ "${clip(raw,60)}" ở trường ${field}. Khoản nợ đang có: ${debtNamesText}.${['lend','borrow'].includes(uiType)?' Có thể truyền createDebtIfMissing=true để tự đề xuất tạo khoản nợ mới.':''}`);
+      throw bad(`${at}: không thấy khoản nợ "${clip(raw,60)}" ở trường ${field}. Khoản nợ đang có: ${debtNamesText}.${allowCreateOverride||['lend','borrow'].includes(uiType)?' Có thể truyền createDebtIfMissing=true để tự đề xuất tạo khoản nợ mới.':''}`);
     };
     if(uiType==='expense')source=asset(entry.source,'Tài khoản nguồn');
     else if(uiType==='income')destination=asset(entry.destination,'Tài khoản nhận');
     else if(uiType==='transfer'){source=asset(entry.source,'Tài khoản nguồn');destination=asset(entry.destination,'Tài khoản đích');if(String(source.id)===String(destination.id))throw bad(`${at}: nguồn và đích trùng nhau.`)}
     else{
       if(wantsAsset==='source')source=asset(entry.source,'Tài khoản nguồn');else destination=asset(entry.destination,'Tài khoản nhận');
-      if(wantsDebt==='destination')destination=resolveDebt(entry.destination,'destination');else source=resolveDebt(entry.source,'source');
+      if(wantsDebt==='destination'){const res=resolveDebt(entry.destination,'destination');destination=res.found;pendingDebt=res.pending}
+      else{const res=resolveDebt(entry.source,'source');source=res.found;pendingDebt=res.pending}
     }
     let category='',subcategory='';
     if(['expense','income'].includes(uiType)&&clip(entry.category,80))({category,subcategory}=resolveCategory(entry.category,entry.subcategory,at,catIndex,warnings));
+    // Đối tượng Sổ hiếu hỉ (cho khoản chi Lễ nghĩa): liên kết ngay khi ghi.
+    let giftMeta=null;
+    if(clip(entry.giftPerson,80)){
+      if(uiType!=='expense')throw bad(`${at}: giftPerson chỉ dùng cho giao dịch chi tiêu (uiType="expense").`);
+      const ref=clip(entry.giftPerson,80),idMatch=ref.match(/^#?(\d+)$/);
+      const lookup=await reader.get('/api/gifts/lookup',{name:idMatch?'':ref},scope.id).catch(()=>({people:[]}));
+      const people=lookup?.people||[];
+      let hit=idMatch?people.find(person=>String(person.id)===idMatch[1]):null;
+      if(!hit&&!idMatch){
+        const exact=people.filter(person=>plain(person.name)===plain(ref));
+        if(exact.length===1)hit=exact[0];
+        else if(people.length===1)hit=people[0];
+        else if(people.length>1)throw bad(`${at}: đối tượng Sổ hiếu hỉ "${ref}" khớp nhiều người: ${people.slice(0,6).map(person=>`#${person.id} ${person.name}${person.group?` (${person.group})`:''}`).join(' | ')}. Dùng tên đầy đủ hoặc #id.`);
+      }
+      if(hit)giftMeta={giftPersonId:hit.id,label:`Sổ hiếu hỉ: ${hit.name}`};
+      else if(Boolean(entry.createGiftPersonIfMissing??input.createGiftPersonIfMissing)&&!idMatch)giftMeta={giftPersonName:ref,label:`Sổ hiếu hỉ: ${ref} (tạo mới)`};
+      else throw bad(`${at}: không thấy đối tượng "${ref}" trong Sổ hiếu hỉ. Dùng tra_so_hieu_hi để kiểm tra hoặc truyền createGiftPersonIfMissing=true để tự tạo mới.`);
+    }
+    // Chi hộ (expense + đồng thời ghi nhận cho vay): tạo thêm bút toán lend đi kèm.
+    let reimburse=null;
+    if(clip(entry.reimburseFor,80)){
+      if(uiType!=='expense')throw bad(`${at}: reimburseFor (chi hộ) chỉ dùng cho giao dịch chi tiêu (uiType="expense").`);
+      const rAmount=entry.reimburseAmount!==undefined?Math.round(Number(entry.reimburseAmount)):amount;
+      if(!Number.isFinite(rAmount)||rAmount<=0||rAmount>1e12)throw bad(`${at}: reimburseAmount phải là số nguyên dương (VND).`);
+      const res=resolveDebt(entry.reimburseFor,'reimburseFor',{allowCreateOverride:true,directionOverride:'credit'});
+      reimburse={debt:res.found,pending:res.pending,amount:rAmount};
+    }
     // Nghi trùng 2 mức: likely_duplicate (bỏ chọn sẵn) vs same_day_same_amount (giữ chọn, chỉ cảnh báo nhẹ).
     const kind=FIRE_TYPE[uiType];
     const candidates=existing.filter(row=>day(row.date)===date&&Math.round(Number(row.amount))===amount&&row.type===kind&&(!source||!row.sourceId||String(row.sourceId)===String(source.id))&&(!destination||!row.destinationId||String(row.destinationId)===String(destination.id))&&!pendingDebt);
@@ -201,12 +228,21 @@ async function proposeTransactions({reader,today,input,email}){
     const route=[srcLabel,dstLabel].filter(Boolean).join(' → ');
     const likelyDup=dup?.level==='likely_duplicate'||batchLevel==='likely_duplicate';
     txItems.push({
-      label:`${date} · ${TYPE_LABEL[uiType]} ${money(amount)} · ${description}`,detail:[category&&(subcategory?`${category} › ${subcategory}`:category),route].filter(Boolean).join(' · '),amount,flags,
+      label:`${date} · ${TYPE_LABEL[uiType]} ${money(amount)} · ${description}`,detail:[category&&(subcategory?`${category} › ${subcategory}`:category),route,giftMeta?.label].filter(Boolean).join(' · '),amount,flags,
       checked:!likelyDup,duplicate:dup?{level:dup.level,id:dup.row.id,description:clip(dup.row.description,60)}:null,
       ...(pendingDebt?{needsDebtRef:{key:pendingDebt.key,field:pendingDebt.field,name:pendingDebt.name}}:{}),
-      action:{path:'/api/transactions',body:{uiType,amount,date,description,category:category||null,subcategory:subcategory||null,sourceId:source?String(source.id):'',destinationId:destination?String(destination.id):'',sourceName:uiType==='income'?'Thu nhập khác':'',destinationName:uiType==='expense'?'chi tiêu khác':'',tags:[],notes:clip(entry.note,200),origin:'ai'}}
+      action:{path:'/api/transactions',body:{uiType,amount,date,description,category:category||null,subcategory:subcategory||null,sourceId:source?String(source.id):'',destinationId:destination?String(destination.id):'',sourceName:uiType==='income'?'Thu nhập khác':'',destinationName:uiType==='expense'?'chi tiêu khác':'',tags:[],notes:clip(entry.note,200),origin:'ai',...(giftMeta?.giftPersonId?{giftPersonId:giftMeta.giftPersonId}:{}),...(giftMeta?.giftPersonName?{giftPersonName:giftMeta.giftPersonName}:{})}}
     });
-  });
+    if(reimburse){
+      const rDstLabel=reimburse.debt?maskIdentifiers(reimburse.debt.name):`${reimburse.pending.name} (tạo mới)`;
+      txItems.push({
+        label:`${date} · Cho vay (chi hộ) ${money(reimburse.amount)} · Chi hộ: ${description}`,
+        detail:`${maskIdentifiers(source.name)} → ${rDstLabel}`,amount:reimburse.amount,flags:[],checked:!likelyDup,duplicate:null,
+        ...(reimburse.pending?{needsDebtRef:{key:reimburse.pending.key,field:'destinationId',name:reimburse.pending.name}}:{}),
+        action:{path:'/api/transactions',body:{uiType:'lend',amount:reimburse.amount,date,description:clip(`Chi hộ: ${description}`,255),category:null,subcategory:null,sourceId:String(source.id),destinationId:reimburse.debt?String(reimburse.debt.id):'',sourceName:'',destinationName:'',tags:[],notes:clip(entry.note,200),origin:'ai'}}
+      });
+    }
+  }
   const debtItems=[...debtsToCreate.values()].map(item=>({
     label:`Tạo khoản nợ mới "${item.name}" (${item.direction==='credit'?'người khác nợ mình':'mình nợ người khác'})`,
     detail:'Tài khoản công nợ mới (lãi 0%, không số dư đầu kỳ)',amount:null,flags:[],checked:true,createsDebtKey:item.key,

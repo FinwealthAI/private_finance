@@ -2974,14 +2974,38 @@ async function handleApi(req, res, url) {
   }
   if (req.method === 'POST' && url.pathname === '/api/transactions') {
     const input=await readJsonBody(req,1e6),txn=transactionInput(input);
-    // Liên kết ngay với người trong sổ hiếu hỉ (người dùng tick ở thẻ gợi ý): kiểm trước khi ghi để không tạo giao dịch rồi mới báo lỗi.
-    const giftPerson=input.giftPersonId?store.giftPerson(Number(input.giftPersonId)):null,giftOwner=input.giftPersonId?giftBook(session):null;
+    // Liên kết ngay với người trong sổ hiếu hỉ (chọn sẵn hoặc tạo mới): kiểm trước khi ghi để không tạo giao dịch rồi mới báo lỗi.
+    let giftPerson=input.giftPersonId?store.giftPerson(Number(input.giftPersonId)):null;
+    const giftName=String(input.giftPersonName||'').replace(/\s+/g,' ').trim().slice(0,80);
+    const giftOwner=(input.giftPersonId||giftName)?giftBook(session):null;
     if(input.giftPersonId&&(!giftPerson||!giftOwner||giftPerson.ownerId!==giftOwner.id||!giftOwner.members.some(member=>member.id===profileKey())))throw badRequest('Không liên kết được với người này trong sổ hiếu hỉ.');
+    if(!giftPerson&&giftName){
+      if(!giftOwner||!giftOwner.members.some(member=>member.id===profileKey()))throw badRequest('Hồ sơ hiện tại không thuộc sổ hiếu hỉ.');
+      const groupLabel=String(input.giftPersonGroup||'').trim().slice(0,80);
+      const found=store.giftPeople(giftOwner.id).find(item=>giftsLib.plain(item.name)===giftsLib.plain(giftName)&&(!groupLabel||giftsLib.plain(item.groupLabel)===giftsLib.plain(groupLabel)));
+      if(found)giftPerson=found;
+      else{const personData=giftPersonInput({name:giftName,group:groupLabel});const createdId=store.upsertGiftPerson(giftOwner.id,personData);store.updateGiftPerson(createdId,personData);giftPerson=store.giftPerson(createdId)}
+    }
+    // Chi hộ (đồng thời ghi nhận cho vay): kiểm tra tài khoản nợ trước khi ghi bút toán chi tiêu.
+    let lendTxn=null;
+    if(input.uiType==='expense'&&input.reimburseDebtId){
+      if(!input.sourceId)throw badRequest('Chi hộ cần có tài khoản nguồn.');
+      const debts=await getAccounts('liabilities'),debt=debts.find(item=>String(item.id)===String(input.reimburseDebtId)&&item.active!==false);
+      if(!debt)throw badRequest('Tài khoản đối tượng chi hộ không hợp lệ.');
+      const reimburseAmount=input.reimburseAmount!==undefined&&input.reimburseAmount!==''&&input.reimburseAmount!==null?Number(input.reimburseAmount):Number(input.amount);
+      if(!Number.isFinite(reimburseAmount)||reimburseAmount<=0||reimburseAmount>1e12)throw badRequest('Số tiền chi hộ không hợp lệ.');
+      lendTxn=transactionInput({uiType:'lend',amount:reimburseAmount,date:input.date,description:String(input.reimburseDescription||`Chi hộ: ${input.description||input.category||'Giao dịch'}`).slice(0,255),sourceId:input.sourceId,destinationId:String(debt.id),notes:input.notes,origin:input.origin});
+    }
     const result=await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[txn]})});
     const journalId=result.data?.attributes?.transactions?.[0]?.transaction_journal_id;
     if(giftPerson&&journalId)store.linkGift({personId:giftPerson.id,profileId:profileKey(),journalId,transactionId:result.data.id,kind:'mung'});
+    let lendTransactionId=null;
+    if(lendTxn){
+      const lendResult=await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[lendTxn]})});
+      lendTransactionId=lendResult.data?.id?String(lendResult.data.id):null;
+    }
     clearProfileCaches();scheduleSponsorTopUp();
-    return json(res,201,{data:{id:result.data?.id,journalId:journalId?String(journalId):null,giftLinked:Boolean(giftPerson&&journalId)}});
+    return json(res,201,{data:{id:result.data?.id,journalId:journalId?String(journalId):null,giftLinked:Boolean(giftPerson&&journalId),giftPersonId:giftPerson?.id??null,lendTransactionId}});
   }
   if(req.method==='GET'&&url.pathname==='/api/capital-report'){const startDate=url.searchParams.get('start'),endDate=url.searchParams.get('end');return json(res,200,{data:await capitalReport(validDate(startDate)?startDate:'2000-01-01',validDate(endDate)?endDate:todayLocal())})}
   if(req.method==='GET'&&url.pathname==='/api/properties')return json(res,200,{data:await propertyOptions(session)});
@@ -2994,7 +3018,7 @@ async function handleApi(req, res, url) {
   if(req.method==='POST'&&url.pathname==='/api/capital')return json(res,201,{data:await postCapital(session,await readJsonBody(req))});
   const transactionMatch=url.pathname.match(/^\/api\/transactions\/(\d+)$/);
   if(transactionMatch&&req.method==='GET'){if(groupMembers())throw badRequest('Xem chi tiết giao dịch theo id chỉ dùng trên một hồ sơ cụ thể.');const group=(await firefly(`/transactions/${transactionMatch[1]}`)).data,item=group?.attributes?.transactions?.[0];if(!item)throw notFound('Không tìm thấy giao dịch.');return json(res,200,{data:transaction(group,item)})}
-  if(transactionMatch&&req.method==='PUT'){const leg=await capitalLeg(transactionMatch[1]);if(leg)throw Object.assign(new Error(leg.parsed.kind==='fund'?'Chuyển nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi chuyển lại.':'Khoản Góp vốn gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi góp lại.'),{status:409});const input=await readJsonBody(req,1e6),journal=(await firefly(`/transactions/${transactionMatch[1]}`)).data?.attributes?.transactions?.[0],txn=journal?.type==='opening balance'?openingBalanceInput(input,journal):transactionInput(input,{existingCategory:journal?.category_name??null}),result=await firefly(`/transactions/${transactionMatch[1]}`,{method:'PUT',body:JSON.stringify({apply_rules:true,fire_webhooks:true,transactions:[txn]})});clearProfileCaches();scheduleSponsorTopUp();return json(res,200,{data:{id:result.data?.id}})}
+  if(transactionMatch&&req.method==='PUT'){const leg=await capitalLeg(transactionMatch[1]);if(leg)throw Object.assign(new Error(leg.parsed.kind==='fund'?'Chuyển nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi chuyển lại.':'Khoản Góp vốn gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi góp lại.'),{status:409});const input=await readJsonBody(req,1e6),journal=(await firefly(`/transactions/${transactionMatch[1]}`)).data?.attributes?.transactions?.[0],txn=journal?.type==='opening balance'?openingBalanceInput(input,journal):transactionInput(input,{existingCategory:journal?.category_name??null});const giftPerson=input.giftPersonId?store.giftPerson(Number(input.giftPersonId)):null,giftOwner=input.giftPersonId?giftBook(session):null;if(input.giftPersonId&&(!giftPerson||!giftOwner||giftPerson.ownerId!==giftOwner.id||!giftOwner.members.some(member=>member.id===profileKey())))throw badRequest('Không liên kết được với người này trong sổ hiếu hỉ.');const result=await firefly(`/transactions/${transactionMatch[1]}`,{method:'PUT',body:JSON.stringify({apply_rules:true,fire_webhooks:true,transactions:[txn]})});const jid=result.data?.attributes?.transactions?.[0]?.transaction_journal_id||journal?.transaction_journal_id;if(giftPerson&&jid)store.linkGift({personId:giftPerson.id,profileId:profileKey(),journalId:String(jid),transactionId:result.data?.id||transactionMatch[1],kind:'mung'});clearProfileCaches();scheduleSponsorTopUp();return json(res,200,{data:{id:result.data?.id,giftLinked:Boolean(giftPerson&&jid)}})}
   if(transactionMatch&&req.method==='DELETE'){const leg=await capitalLeg(transactionMatch[1]).catch(()=>null);await firefly(`/transactions/${transactionMatch[1]}`,{method:'DELETE'});if(leg)await deleteCapitalPartner(leg).catch(error=>console.error(`Không xóa được chân còn lại của khoản hai chân (Góp vốn / Chuyển nội bộ): ${error.message}`));clearProfileCaches();scheduleSponsorTopUp();res.writeHead(204);return res.end()}
   json(res,404,{message:'API không tồn tại.'});
 }
