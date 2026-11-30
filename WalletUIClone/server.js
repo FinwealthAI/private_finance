@@ -1955,14 +1955,18 @@ async function deleteCapitalPartner(leg){
 const validDateTime=value=>/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)?)?$/.test(String(value||''));
 function internalLoanPartners(current,session){
   if(!current)return [];
-  const seen=new Map([...visibleProfiles(session),...sharedProfiles(session)].map(item=>[item.id,item]));
-  const connectedIds=new Set();
+  const ownIds=new Set(visibleProfiles(session).map(item=>item.id));
+  const connected=new Map();
   for(const group of visibleGroups(session)){
-    const ids=group.members.map(member=>member.id);
-    if(!ids.includes(current.id))continue;
-    for(const id of ids)if(id!==current.id&&seen.has(id))connectedIds.add(id);
+    if(!group.members.some(member=>member.id===current.id))continue;
+    for(const member of group.members){
+      if(member.id===current.id)continue;
+      // Quỹ đen (fund:true) chỉ hiện với chính người sở hữu quỹ (ownIds), không bao giờ lộ sang thành viên khác.
+      if(member.fund&&!ownIds.has(member.id))continue;
+      connected.set(member.id,member);
+    }
   }
-  return [...connectedIds].map(id=>seen.get(id)).filter(Boolean);
+  return [...connected.values()];
 }
 function findInternalDebtAccount(liabilities,partnerProfile){
   const byMarker=liabilities.find(item=>item.counterpartyProfileId===partnerProfile.id);
