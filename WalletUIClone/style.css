@@ -1314,7 +1314,7 @@ html, body {
 #addTxnModal .m-tab { padding:13px 19px; font-size:15px; color:#555; border-radius:11px 11px 0 0; }
 #addTxnModal .m-tab.active { background:#dff4fd; color:#0098d7; }
 #addTxnModal .m-tab.active::after { display:none; }
-#addTxnModal .modal-body { margin:0 20px; padding:24px; flex:1; min-height:0; max-height:none; overflow-y:auto; background:#dff4fd; border-radius:20px; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:84px 104px minmax(150px,1fr); gap:18px 30px; }
+#addTxnModal .modal-body { margin:0 20px; padding:24px; flex:1; min-height:0; max-height:none; overflow-y:auto; background:#dff4fd; border-radius:20px; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto; align-items:start; align-content:start; gap:18px 30px; }
 #addTxnModal [hidden] { display:none!important; }
 #addTxnModal .form-row { gap:8px; }
 #addTxnModal .form-row label { font-size:16px; font-weight:500; }
@@ -1330,6 +1330,10 @@ html, body {
 #addTxnModal[data-txn-type="income"] #txnDestinationRow { grid-column:1;grid-row:2; }
 #addTxnModal #txnDateRow { grid-column:1;grid-row:3;align-self:start; }
 #addTxnModal #txnNoteRow { grid-column:2;grid-row:3; }
+#addTxnModal #txnGiftPersonRow { grid-column:1;grid-row:4;position:relative; }
+#addTxnModal #txnPropertyRow { grid-column:2;grid-row:4; }
+#addTxnModal .txn-advanced { grid-column:1 / -1;grid-row:5; }
+#addTxnModal #txnNewReimburseDebtorOpen { position:static;align-self:flex-start; }
 .date-picker-field { position:relative; }
 .date-picker-field .form-input { width:100%; padding-right:56px; }
 .date-picker-btn { position:absolute; top:50%; right:8px; transform:translateY(-50%); width:38px; height:38px; display:flex; align-items:center; justify-content:center; border:0; border-radius:8px; background:transparent; color:#6b7a8c; cursor:pointer; transition:.15s ease; }
@@ -1347,7 +1351,7 @@ html, body {
 .btn-save-outline { padding:10px 20px;border:1px solid #0098d7;border-radius:9px;background:#fff;color:#0098d7;font:15px Inter,sans-serif;cursor:pointer; }
 #addTxnModal .btn-cancel,#addTxnModal .btn-save,#addTxnModal .btn-save-outline { min-height:48px;padding:0 24px;font-size:15px; }
 #addTxnModal .btn-save { background:#0098d7;box-shadow:none; }
-@media(max-width:800px){#addTxnModal{padding:8px}#addTxnModal .modal-box{height:calc(100dvh - 16px);max-height:98vh}#addTxnModal .modal-tabs{padding-left:12px}#addTxnModal .modal-body{margin:0 10px;grid-template-columns:1fr;grid-template-rows:auto;padding:18px}#addTxnModal .modal-body>.form-row{grid-column:1!important;grid-row:auto!important}#addTxnModal .modal-footer{flex-wrap:wrap}.txn-more-detail{width:100%;margin-right:0}}
+@media(max-width:800px){#addTxnModal{padding:8px}#addTxnModal .modal-box{height:calc(100dvh - 16px);max-height:98vh}#addTxnModal .modal-tabs{padding-left:12px}#addTxnModal .modal-body{margin:0 10px;grid-template-columns:1fr;grid-template-rows:auto;padding:18px}#addTxnModal .modal-body>.form-row,#addTxnModal .modal-body>.txn-advanced{grid-column:1!important;grid-row:auto!important}#addTxnModal .modal-footer{flex-wrap:wrap}.txn-more-detail{width:100%;margin-right:0}}
 @media(max-width:520px){#addTxnModal .category-select-grid{grid-template-columns:1fr}}
 
 .account-action-menu { position:relative; }
