@@ -68,7 +68,7 @@ const publicView=proposal=>({id:proposal.id,kind:proposal.kind,title:proposal.ti
 // Hồ sơ đích phải ghi được: không phải nhóm tổng hợp, không phải hồ sơ của thành viên khác chỉ xem.
 async function writableScope(reader,requested){
   const id=await reader.resolveScope(requested,{write:true}),found=(await reader.scopes()).list.find(item=>item.id===id);
-  if(!found||found.kind==='group'||found.readOnly)throw new ReaderError(`Đang chọn "${found?.name||requested}" ở chế độ chỉ xem (nhóm tổng hợp hoặc hồ sơ thành viên khác), không ghi được. Hãy chuyển sang hồ sơ cụ thể của bạn rồi hỏi lại.`,403,'read_only_scope');
+  if(!found||found.kind==='group'||found.readOnly)throw new ReaderError(`Đang chọn "${found?.name||requested}" ở chế độ chỉ xem (nhóm tổng hợp hoặc hồ sơ thành viên khác), không ghi được. Hãy chọn hồ sơ có readOnly: false (hồ sơ riêng hoặc hồ sơ chung gia đình).`,403,'read_only_scope');
   return found;
 }
 const apiError=error=>error instanceof ReaderError?error:Object.assign(new ReaderError(error.message,error.status||400,'bad_input'));

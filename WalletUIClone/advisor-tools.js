@@ -433,7 +433,7 @@ const TOOLS=[
     async run({reader,today}){
       const {currentId,list,defaultId}=await reader.scopes(),pick=id=>{const item=list.find(entry=>entry.id===id);return item?{id:item.id,name:item.name,kind:item.kind}:null};
       return {today,default:pick(defaultId||currentId),current:pick(currentId),available:list.map(({memberProfiles,members,...item})=>({...item,...(memberProfiles?{members:memberProfiles.map(member=>({name:member.name,...(member.fund?{privateFund:true}:{})}))}:members?{members}:{})})),
-        note:'Chỉ được dùng dữ liệu của các hồ sơ/nhóm trong danh sách này. default: phạm vi các công cụ đọc dùng khi bỏ trống scope; current: hồ sơ riêng dùng khi ghi sổ. Nhóm (kind=group) là số liệu gộp của các thành viên (privateFund = hồ sơ quỹ riêng).'};
+        note:'Chỉ được dùng dữ liệu của các hồ sơ/nhóm trong danh sách này. default: phạm vi các công cụ đọc dùng khi bỏ trống scope; current: hồ sơ riêng dùng khi ghi sổ nếu bỏ trống scope. Các hồ sơ có readOnly: false (hồ sơ riêng và hồ sơ chung gia đình có common: true) đều ghi được khi truyền scope; nhóm (kind=group) và hồ sơ thành viên khác chỉ để xem.'};
     }},
   {name:'get_financial_overview',description:'Bức tranh tài chính: tài sản ròng và cơ cấu, thu chi và tỷ lệ tiết kiệm các tháng gần đây (kèm chi theo nhóm hạng mục), số tháng sinh hoạt trang trải được (quỹ khẩn cấp), nợ và tỷ lệ trả nợ, ngân sách tháng, đầu tư, cùng các cảnh báo tính sẵn (findings). Nên gọi đầu tiên cho câu hỏi tổng quan.',
     input_schema:schema({scope:scopeProp,months:{type:'integer',minimum:1,maximum:12,description:'Số tháng thu chi gần nhất, mặc định 6.'}}),

@@ -1320,7 +1320,7 @@ async function goalsDue(session,days){
   const items=parts.flat();
   return {today,days,items:items.sort((a,b)=>a.targetDate.localeCompare(b.targetDate)||a.name.localeCompare(b.name,'vi'))};
 }
-const goalsCanEdit=session=>groupMembers()?Boolean(session?.owner):!(!session?.owner&&sharedProfiles(session).some(item=>item.id===profileKey()));
+const goalsCanEdit=session=>groupMembers()?Boolean(session?.owner):!(!session?.owner&&sharedProfiles(session).some(item=>item.id===profileKey()&&!item.common));
 // Đọc mục tiêu của hồ sơ/nhóm đang xem và đánh giá từng mục tiêu. Mỗi lần xem ghi một ảnh chụp tiến độ trong ngày (để vẽ lịch sử và tính đà).
 async function goalsOverviewOwn(){
   const scopeId=profileKey(),today=todayLocal(),goals=store.goals(scopeId),entries=new Map(),snapshots=new Map(),events=new Map();
@@ -1613,9 +1613,9 @@ const OWNER_ONLY='Chỉ tài khoản quản trị (người quản lý chung c�
 // Ghi bảo hiểm của người không phải chủ: chỉ ở hồ sơ của CHÍNH họ (không phải nhóm, không phải hồ sơ thành viên khác xem nhờ nhóm),
 // và mọi bản ghi phụ (sao kê, quyền lợi, bồi thường, giao dịch gán) phải thuộc một hợp đồng của hồ sơ đó. Ném lỗi nếu không được phép.
 function memberInsuranceWrite(session,req,url){
-  const own=!groupMembers()&&visibleProfiles(session).some(profile=>profile.id===profileKey());
+  const own=!groupMembers()&&(visibleProfiles(session).some(profile=>profile.id===profileKey())||sharedProfiles(session).some(profile=>profile.id===profileKey()&&profile.common));
   if(url.searchParams.get('all')==='1')throw Object.assign(new Error(OWNER_ONLY),{status:403});
-  if(!own)throw Object.assign(new Error('Chỉ ghi được hợp đồng bảo hiểm ở hồ sơ của chính bạn. Hãy chọn hồ sơ của bạn.'),{status:403});
+  if(!own)throw Object.assign(new Error('Chỉ ghi được hợp đồng bảo hiểm ở hồ sơ của chính bạn hoặc hồ sơ chung gia đình. Hãy chọn đúng hồ sơ.'),{status:403});
   const pathname=url.pathname,id=pattern=>{const match=pathname.match(pattern);return match?Number(match[1]):null};
   if((req.method==='GET'&&pathname==='/api/insurance/candidates')||(req.method==='POST'&&['/api/insurance/contracts','/api/insurance/claims','/api/insurance/claims/preview'].includes(pathname)))return;
   let contractId=id(/^\/api\/insurance\/contracts\/(\d+)(?:\/(?:values|values\/preview|benefits|links))?$/);
@@ -2271,8 +2271,8 @@ async function handleApi(req, res, url) {
   // BHXH: ai cũng ghi được BHXH của hồ sơ của CHÍNH mình (để tạm tính lương hưu cho mục tiêu chung); không ghi được ở hồ sơ người khác hay hồ sơ nhóm.
   if(!session.owner&&req.method!=='GET'&&/^\/api\/social-insurance(\/|$)/.test(url.pathname)&&(groupMembers()||!visibleProfiles(session).some(profile=>profile.id===profileKey())))throw Object.assign(new Error('Chỉ nhập được BHXH ở hồ sơ của chính bạn.'),{status:403});
   if(!session.owner&&((req.method!=='GET'&&/^\/api\/category-groups(\/|$)/.test(url.pathname))||/^\/api\/(profile-groups|profile-roles)(\/|$)/.test(url.pathname)||(req.method==='POST'&&url.pathname==='/api/profiles')||(req.method!=='GET'&&/^\/api\/profiles\/(?!select$)[^/]+$/.test(url.pathname))))throw Object.assign(new Error(OWNER_ONLY),{status:403});
-  // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem: ghi phải làm ở hồ sơ của chính mình.
-  if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn để ghi chép.'),{status:403});
+  // Hồ sơ của thành viên khác (xem thêm nhờ nhóm chế độ "members") chỉ để xem; hồ sơ chung gia đình (common: true) cho phép thành viên cùng nhóm ghi sổ.
+  if(!session.owner&&!groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select)$/.test(url.pathname)&&sharedProfiles(session).some(item=>item.id===profileKey()&&!item.common))throw Object.assign(new Error('Đây là hồ sơ của thành viên khác trong nhóm, chỉ để xem. Hãy chọn hồ sơ của bạn hoặc hồ sơ chung gia đình để ghi chép.'),{status:403});
   // Hồ sơ tổng hợp chỉ để xem: ghi phải làm ở hồ sơ thành viên (làm mới và đổi hồ sơ thì được).
   if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/contribute|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|given|people(\/\d+(\/merge|\/given(\/\d+)?)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});

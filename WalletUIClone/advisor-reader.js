@@ -89,7 +89,7 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
   // Danh sách hồ sơ/nhóm mà phiên này được xem — chính danh sách giao diện hiển thị trong ô chọn hồ sơ.
   function scopes(){
     if(!scopePromise)scopePromise=request('/api/profiles',startProfile).then(data=>{
-      const all=(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.common?{common:true}:{}),...(item.group?{members:item.members,memberProfiles:(item.memberProfiles||[]).map(member=>({id:member.id,name:member.name,fund:Boolean(member.fund)}))}:{}),readOnly:Boolean(item.group||item.shared)}));
+      const all=(data.profiles||[]).map(item=>({id:item.id,name:item.name,kind:item.group?'group':item.shared?'shared-profile':item.fund?'private-fund':'profile',...(item.common?{common:true}:{}),...(item.group?{members:item.members,memberProfiles:(item.memberProfiles||[]).map(member=>({id:member.id,name:member.name,fund:Boolean(member.fund)}))}:{}),readOnly:Boolean(item.group||(item.shared&&!item.common))}));
       const list=scopeFilter?all.filter(item=>scopeFilter(item)):all;
       const currentId=list.some(item=>item.id===data.currentId)?data.currentId:(list[0]?.id||null);
       return {currentId,list,defaultId:pickDefault(list,currentId)};
