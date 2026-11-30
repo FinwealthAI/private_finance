@@ -4545,24 +4545,53 @@ document.addEventListener('DOMContentLoaded', () => {
   async function ensureProperties(){if(state.properties&&Date.now()-state.propertiesAt<60000)return;try{state.properties=(await api('/properties')).data}catch{state.properties=[]}state.propertiesAt=Date.now()}
   function syncPropertyRow(){const row=$('#txnPropertyRow');if(row)row.hidden=!['expense','income'].includes(state.type)||!(state.properties||[]).length}
   function renderPropertyOptions(){const select=$('#txnProperty');if(!select)return;const list=state.properties||[],labels=new Set(list.map(item=>item.profileLabel)),keep=select.value||state.pendingProperty||'';select.innerHTML='<option value="">Không gắn</option>'+list.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}${labels.size>1?` (${esc(item.profileLabel)})`:''}</option>`).join('');select.value=list.some(item=>String(item.id)===String(keep))?String(keep):'';state.pendingProperty='';syncPropertyRow()}
-  // Đối tượng Sổ hiếu hỉ khi chọn hạng mục Lễ nghĩa.
+  // Đối tượng Sổ hiếu hỉ khi chọn hạng mục Lễ nghĩa (ô tìm nhanh không cần dấu).
+  const giftPlain=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim();
+  const giftLabel=p=>`${p.name}${p.group?` (${p.group})`:''}`;
   async function ensureGiftPeople(){if(state.giftPeople&&Date.now()-state.giftPeopleAt<60000)return;try{state.giftPeople=(await api('/gifts')).data?.people||[]}catch{state.giftPeople=[]}state.giftPeopleAt=Date.now()}
   function updateGiftPersonInfo(){
     const info=$('#txnGiftPersonInfo'),id=Number($('#txnGiftPerson')?.value||0);if(!info)return;
     const person=(state.giftPeople||[]).find(item=>Number(item.id)===id);
+    if($('#txnGiftPersonClear'))$('#txnGiftPersonClear').hidden=!person;
     if(!person){info.textContent='Chọn người trong Sổ hiếu hỉ để ghép nối ngay khi ghi khoản Lễ nghĩa.';return}
     const rec=(person.received||[]).at(-1),got=rec?`Đã đi nhà mình ${money(rec.cash||0)}${rec.gold?` + ${rec.gold} chỉ`:''}${rec.event?` (${rec.event.title})`:''}`:'Chưa đi nhà mình dịp nào';
     const sug=person.suggestion?.to?` · Gợi ý lần này: ${money(person.suggestion.from||person.suggestion.to)}–${money(person.suggestion.to)}`:'';
     info.textContent=`${got}${sug}`;
   }
-  function renderGiftPersonOptions(){
-    const select=$('#txnGiftPerson');if(!select)return;
-    const list=state.giftPeople||[],keep=select.value||String(GB.selectedGiftPerson()||'');
-    select.innerHTML='<option value="">Không gắn đối tượng</option>'+list.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}${item.group?` (${esc(item.group)})`:''}</option>`).join('');
-    if(keep&&list.some(item=>String(item.id)===String(keep)))select.value=String(keep);
+  function setSelectedGiftPerson(id,{syncInput=true}={}){
+    const hidden=$('#txnGiftPerson'),search=$('#txnGiftPersonSearch');
+    const person=(state.giftPeople||[]).find(item=>String(item.id)===String(id));
+    if(hidden)hidden.value=person?String(person.id):'';
+    if(syncInput&&search)search.value=person?giftLabel(person):'';
+    if($('#txnGiftPersonMenu'))$('#txnGiftPersonMenu').hidden=true;
     updateGiftPersonInfo();
   }
-  function resetNewGiftPerson(){if($('#txnNewGiftPersonForm'))$('#txnNewGiftPersonForm').hidden=true;if($('#txnNewGiftPersonOpen'))$('#txnNewGiftPersonOpen').hidden=false;if($('#txnNewGiftPersonName'))$('#txnNewGiftPersonName').value='';if($('#txnGiftPerson'))$('#txnGiftPerson').hidden=false}
+  function renderGiftComboMenu(query=''){
+    const menu=$('#txnGiftPersonMenu');if(!menu)return;
+    const list=state.giftPeople||[],q=giftPlain(query);
+    const hits=q?list.filter(p=>giftPlain(`${p.name} ${p.group||''} ${p.org||''} ${(p.aliases||[]).join(' ')}`).includes(q)):list;
+    const visible=hits.slice(0,30);
+    if(!visible.length){
+      const raw=String(query||'').trim();
+      menu.innerHTML=`<div class="gift-combo-empty"><span>Không thấy “${esc(raw||'ai')}”</span>${raw?`<button type="button" data-gift-quick-add="${esc(raw)}">+ Thêm “${esc(raw)}”</button>`:''}</div>`;
+    }else{
+      const cur=String($('#txnGiftPerson')?.value||'');
+      menu.innerHTML=visible.map(p=>`<button type="button" class="gift-combo-item${String(p.id)===cur?' active':''}" data-gift-pick="${p.id}"><span><b>${esc(p.name)}</b>${p.group?` <small>(${esc(p.group)})</small>`:''}</span>${p.received?.length?`<small>${money(p.received.at(-1).cash||0)}</small>`:''}</button>`).join('');
+    }
+    menu.hidden=false;
+  }
+  function renderGiftPersonOptions(){
+    const keep=$('#txnGiftPerson')?.value||String(GB.selectedGiftPerson()||'');
+    if(keep)setSelectedGiftPerson(keep);else updateGiftPersonInfo();
+  }
+  function openNewGiftPerson(prefill=''){
+    if($('#txnGiftPersonMenu'))$('#txnGiftPersonMenu').hidden=true;
+    if($('#txnNewGiftPersonOpen'))$('#txnNewGiftPersonOpen').hidden=true;
+    if($('#txnGiftCombo'))$('#txnGiftCombo').hidden=true;
+    if($('#txnNewGiftPersonForm'))$('#txnNewGiftPersonForm').hidden=false;
+    if($('#txnNewGiftPersonName')){if(prefill)$('#txnNewGiftPersonName').value=prefill;$('#txnNewGiftPersonName').focus()}
+  }
+  function resetNewGiftPerson(){if($('#txnNewGiftPersonForm'))$('#txnNewGiftPersonForm').hidden=true;if($('#txnNewGiftPersonOpen'))$('#txnNewGiftPersonOpen').hidden=false;if($('#txnNewGiftPersonName'))$('#txnNewGiftPersonName').value='';if($('#txnGiftCombo'))$('#txnGiftCombo').hidden=false;if($('#txnGiftPersonMenu'))$('#txnGiftPersonMenu').hidden=true}
   function syncGiftPersonRow(){
     const row=$('#txnGiftPersonRow');if(!row)return;
     const show=state.type==='expense'&&$('#txnCategory')?.value==='Lễ nghĩa';
@@ -4575,9 +4604,9 @@ document.addEventListener('DOMContentLoaded', () => {
     button.disabled=true;
     try{
       const created=(await api('/gifts/people',{method:'POST',body:JSON.stringify({name})})).data;
-      state.giftPeopleAt=0;await ensureGiftPeople();renderGiftPersonOptions();
-      if(created?.id)$('#txnGiftPerson').value=String(created.id);
-      updateGiftPersonInfo();resetNewGiftPerson();
+      state.giftPeopleAt=0;await ensureGiftPeople();
+      resetNewGiftPerson();
+      if(created?.id)setSelectedGiftPerson(created.id);
       toast(`Đã thêm “${name}” vào Sổ hiếu hỉ.`);
     }catch(error){toast(error.message,true)}finally{button.disabled=false}
   }
@@ -4594,7 +4623,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(`Đã tạo đối tượng cho vay “${created.name}”.`);
     }catch(error){toast(error.message,true)}finally{button.disabled=false}
   }
-  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');GB.resetHint();state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';if($('#txnGiftPerson'))$('#txnGiftPerson').value='';resetNewGiftPerson();if($('#txnGiftPersonRow'))$('#txnGiftPersonRow').hidden=true;if($('#txnReimburseFlag'))$('#txnReimburseFlag').checked=false;if($('#txnReimburseFields'))$('#txnReimburseFields').hidden=true;if($('#txnReimburseDebt'))$('#txnReimburseDebt').value='';resetNewReimburseDebtor();state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
+  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');GB.resetHint();state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';setSelectedGiftPerson('');resetNewGiftPerson();if($('#txnGiftPersonRow'))$('#txnGiftPersonRow').hidden=true;if($('#txnReimburseFlag'))$('#txnReimburseFlag').checked=false;if($('#txnReimburseFields'))$('#txnReimburseFields').hidden=true;if($('#txnReimburseDebt'))$('#txnReimburseDebt').value='';resetNewReimburseDebtor();state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
   const AMOUNT_ALLOWED=/[^0-9+\-*/().,\s]/g;
   function evaluateAmountExpression(raw){
     const text=String(raw??'').replace(/,/g,'').replace(/[x×X]/g,'*').replace(/[÷:]/g,'/').replace(/\s+/g,'');
@@ -4734,8 +4763,34 @@ document.addEventListener('DOMContentLoaded', () => {
   // Gõ diễn giải → gợi ý hạng mục (chờ ngừng gõ; không đụng vào ô diễn giải nên không ảnh hưởng bộ gõ tiếng Việt).
   $('#txnNote').addEventListener('input',()=>{clearTimeout(categorySuggestTimer);categorySuggestTimer=setTimeout(()=>{suggestCategory();GB.txnHint($('#txnNote').value,{type:state.type,editing:Boolean(state.editingTransactionId)})},450)});
   $('#txnCategoryHint')?.addEventListener('click',event=>{if(event.target.closest('[data-use-category-suggestion]')){state.categoryTouched=true;useCategorySuggestion();syncGiftPersonRow()}});
-  $('#txnGiftPerson')?.addEventListener('change',updateGiftPersonInfo);
-  $('#txnNewGiftPersonOpen')?.addEventListener('click',()=>{$('#txnNewGiftPersonOpen').hidden=true;$('#txnGiftPerson').hidden=true;$('#txnNewGiftPersonForm').hidden=false;$('#txnNewGiftPersonName').focus()});
+  $('#txnGiftPerson')?.addEventListener('change',()=>setSelectedGiftPerson($('#txnGiftPerson').value));
+  $('#txnGiftPersonSearch')?.addEventListener('focus',()=>{ensureGiftPeople().then(()=>renderGiftComboMenu($('#txnGiftPersonSearch').value))});
+  $('#txnGiftPersonSearch')?.addEventListener('input',()=>{if($('#txnGiftPerson'))$('#txnGiftPerson').value='';if($('#txnGiftPersonClear'))$('#txnGiftPersonClear').hidden=!$('#txnGiftPersonSearch').value;updateGiftPersonInfo();renderGiftComboMenu($('#txnGiftPersonSearch').value)});
+  $('#txnGiftPersonSearch')?.addEventListener('keydown',event=>{
+    const menu=$('#txnGiftPersonMenu');if(!menu||menu.hidden)return;
+    const items=[...menu.querySelectorAll('.gift-combo-item')];
+    if(event.key==='Escape'){menu.hidden=true;return}
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();if(!items.length)return;
+      const cur=items.findIndex(el=>el.classList.contains('active'));
+      const next=event.key==='ArrowDown'?(cur+1)%items.length:(cur-1+items.length)%items.length;
+      items.forEach((el,i)=>el.classList.toggle('active',i===next));
+      items[next].scrollIntoView({block:'nearest'});
+    }else if(event.key==='Enter'){
+      event.preventDefault();
+      const target=items.find(el=>el.classList.contains('active'))||items[0];
+      if(target)setSelectedGiftPerson(target.dataset.giftPick);
+    }
+  });
+  $('#txnGiftPersonSearch')?.addEventListener('blur',()=>{setTimeout(()=>{if($('#txnGiftPersonMenu'))$('#txnGiftPersonMenu').hidden=true},150)});
+  $('#txnGiftPersonMenu')?.addEventListener('mousedown',event=>{
+    const pick=event.target.closest('[data-gift-pick]');
+    if(pick){event.preventDefault();setSelectedGiftPerson(pick.dataset.giftPick);return}
+    const add=event.target.closest('[data-gift-quick-add]');
+    if(add){event.preventDefault();openNewGiftPerson(add.dataset.giftQuickAdd)}
+  });
+  $('#txnGiftPersonClear')?.addEventListener('click',()=>{setSelectedGiftPerson('');$('#txnGiftPersonSearch')?.focus();renderGiftComboMenu('')});
+  $('#txnNewGiftPersonOpen')?.addEventListener('click',()=>openNewGiftPerson());
   $('#txnNewGiftPersonCancel')?.addEventListener('click',()=>{resetNewGiftPerson();$('#txnNewGiftPersonOpen').focus()});
   $('#txnNewGiftPersonSave')?.addEventListener('click',createGiftPerson);
   $('#txnNewGiftPersonName')?.addEventListener('keydown',event=>{if(event.isComposing||event.keyCode===229)return;if(event.key==='Enter'){event.preventDefault();createGiftPerson()}else if(event.key==='Escape'){event.stopPropagation();resetNewGiftPerson();$('#txnNewGiftPersonOpen').focus()}});

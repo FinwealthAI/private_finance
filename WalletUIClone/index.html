@@ -1116,8 +1116,15 @@
                             <div class="category-chips" id="txnCategoryChips"></div>
                         </div>
                         <div class="form-row" id="txnGiftPersonRow" hidden>
-                            <label for="txnGiftPerson">Đối tượng (Sổ hiếu hỉ)</label>
-                            <select class="form-select" id="txnGiftPerson"><option value="">Không gắn đối tượng</option></select>
+                            <label for="txnGiftPersonSearch">Đối tượng (Sổ hiếu hỉ)</label>
+                            <div class="gift-combo" id="txnGiftCombo">
+                                <input type="hidden" id="txnGiftPerson" value="">
+                                <div class="gift-combo-input">
+                                    <input type="text" class="form-input" id="txnGiftPersonSearch" placeholder="Tìm nhanh theo tên hoặc nhóm (không cần dấu)..." autocomplete="off">
+                                    <button type="button" class="gift-combo-clear" id="txnGiftPersonClear" aria-label="Bỏ chọn đối tượng" title="Bỏ chọn" hidden>&times;</button>
+                                </div>
+                                <div class="gift-combo-menu" id="txnGiftPersonMenu" hidden></div>
+                            </div>
                             <small class="form-hint" id="txnGiftPersonInfo">Chọn người trong Sổ hiếu hỉ để ghép nối ngay khi ghi khoản Lễ nghĩa.</small>
                             <button type="button" class="new-debtor-open" id="txnNewGiftPersonOpen">+ Thêm đối tượng mới vào Sổ hiếu hỉ</button>
                             <div class="new-debtor-form" id="txnNewGiftPersonForm" hidden>

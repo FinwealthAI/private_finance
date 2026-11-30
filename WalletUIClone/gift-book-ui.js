@@ -411,7 +411,7 @@
       if(seq!==st.hint.seq)return;
       const people=data?.people||[];st.hint.people=people;st.hint.selected=people.length===1?people[0].id:null;
       const picker=$('#txnGiftPerson');
-      if(picker&&st.hint.selected&&[...picker.options].some(o=>o.value===String(st.hint.selected))){picker.value=String(st.hint.selected);picker.dispatchEvent(new Event('change'))}
+      if(picker&&st.hint.selected){picker.value=String(st.hint.selected);picker.dispatchEvent(new Event('change'))}
       if(!people.length){box.hidden=true;box.innerHTML='';return}
       box.hidden=false;
       box.innerHTML=`<div class="gift-hint-title"><i data-lucide="gift"></i> Sổ hiếu hỉ</div>`+people.slice(0,4).map(row=>{

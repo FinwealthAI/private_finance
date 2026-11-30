@@ -1334,6 +1334,17 @@ html, body {
 #addTxnModal #txnPropertyRow { grid-column:2;grid-row:4; }
 #addTxnModal .txn-advanced { grid-column:1 / -1;grid-row:5; }
 #addTxnModal #txnNewReimburseDebtorOpen { position:static;align-self:flex-start; }
+.gift-combo { position:relative; }
+.gift-combo-input { position:relative;display:flex;align-items:center; }
+.gift-combo-input .form-input { width:100%;padding-right:38px; }
+.gift-combo-clear { position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:#64748b;font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center; }
+.gift-combo-clear:hover { background:#e2e8f0;color:#0f172a; }
+.gift-combo-menu { position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;max-height:230px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.14);padding:4px; }
+.gift-combo-item { display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:9px 11px;border:0;border-radius:7px;background:transparent;text-align:left;font:14px Inter,sans-serif;color:#1e293b;cursor:pointer; }
+.gift-combo-item:hover,.gift-combo-item.active { background:#e6f6fd;color:#007bb5; }
+.gift-combo-item small { color:#64748b;font-size:12px;white-space:nowrap; }
+.gift-combo-empty { padding:10px 12px;font-size:13px;color:#64748b;display:flex;justify-content:space-between;align-items:center;gap:8px; }
+.gift-combo-empty button { border:0;background:transparent;color:#0098d7;font-weight:600;cursor:pointer;padding:0; }
 .date-picker-field { position:relative; }
 .date-picker-field .form-input { width:100%; padding-right:56px; }
 .date-picker-btn { position:absolute; top:50%; right:8px; transform:translateY(-50%); width:38px; height:38px; display:flex; align-items:center; justify-content:center; border:0; border-radius:8px; background:transparent; color:#6b7a8c; cursor:pointer; transition:.15s ease; }
