@@ -2292,7 +2292,7 @@ tr[hidden] { display:none; }
 
 /* Hồ sơ tổng hợp (Cả nhà) chỉ để xem: ẩn các nút tạo mới; server cũng từ chối mọi lệnh ghi. */
 .profile-group-tag{flex:none;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,.12);color:#2563eb}
-.group-readonly #addNoteBtn,.group-readonly #openAddTxnModal,.group-readonly #openAddSavingModal,.group-readonly #openAddInvest,.group-readonly #openAddCard,.group-readonly #openAddInsurance,.group-readonly #openAddBill,.group-readonly #openAddBudget,.group-readonly #mobileAdd{display:none!important}
+.group-readonly #addNoteBtn,.group-readonly #openAddTxnModal,.group-readonly #openAddAccount,.group-readonly #openAddSavingModal,.group-readonly #openAddInvest,.group-readonly #openAddCard,.group-readonly #openAddInsurance,.group-readonly #openAddBill,.group-readonly #openAddBudget,.group-readonly #mobileAdd{display:none!important}
 
 /* Nút Góp vốn: cùng cỡ với "Thêm ghi chép" nhưng nhạt hơn để không tranh vị trí; ẩn khi xem hồ sơ tổng hợp. */
 .add-note-btn.capital-btn{margin-top:8px;background:transparent;color:var(--primary);border:1px solid var(--primary);box-shadow:none}

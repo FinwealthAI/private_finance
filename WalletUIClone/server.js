@@ -2982,6 +2982,21 @@ async function handleApi(req, res, url) {
     if(sourceId&&amount>0){try{await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[{type:'transfer',date:input.startDate,amount:String(amount),description:`Gửi tiết kiệm ${payload.name}`,source_id:sourceId,destination_id:String(result.data.id)}]})})}catch(error){await firefly(`/accounts/${result.data.id}`,{method:'DELETE'}).catch(()=>{});clearProfileCaches();throw error}}
     clearProfileCaches();return json(res,201,{data:account(result.data)});
   }
+  // Tạo tài khoản thanh khoản mới (ngân hàng/quỹ hoặc ví tiền mặt) cho hồ sơ hiện tại (kể cả hồ sơ chung như Sonic House).
+  if(req.method==='POST'&&url.pathname==='/api/asset-accounts'){
+    const input=await readJsonBody(req),name=String(input.name||'').replace(/\s+/g,' ').trim().slice(0,100);
+    const accountRole=['defaultAsset','cashWalletAsset'].includes(input.accountRole)?input.accountRole:'defaultAsset';
+    const openingBalance=input.openingBalance===''||input.openingBalance===null||input.openingBalance===undefined?0:Number(input.openingBalance);
+    const openingDate=validDate(input.openingDate)?input.openingDate:todayLocal();
+    const includeNetWorth=input.includeNetWorth!==false;
+    const notes=String(input.notes||'').trim().slice(0,500);
+    if(!name)throw badRequest('Vui lòng nhập tên tài khoản.');
+    if(!Number.isFinite(openingBalance)||Math.abs(openingBalance)>1e13)throw badRequest('Số dư ban đầu không hợp lệ.');
+    if((await getAccounts('asset')).some(item=>item.name.trim().toLowerCase()===name.toLowerCase()))throw badRequest(`Đã có tài khoản tên “${name}”.`);
+    const payload={name,type:'asset',account_role:accountRole,currency_code:'VND',active:true,include_net_worth:includeNetWorth,...(openingBalance!==0?{opening_balance:String(openingBalance),opening_balance_date:openingDate}:{}),...(notes?{notes}:{})};
+    const result=await firefly('/accounts',{method:'POST',body:JSON.stringify(payload)});
+    clearProfileCaches();return json(res,201,{data:account(result.data)});
+  }
   // Tạo người vay / người cho vay ngay trong tab Cho vay / Đi vay. Giống các khoản nợ đang có: loại Debt, lãi 0, không có số dư đầu kỳ
   // (khoản vay đầu tiên ghi bằng giao dịch Cho vay / Đi vay để có ngày và nguồn tiền rõ ràng). direction: credit = người khác nợ mình, debit = mình nợ người khác.
   if(req.method==='POST'&&url.pathname==='/api/debt-accounts'){

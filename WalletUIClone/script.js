@@ -5171,6 +5171,32 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   $('#walletTableBody').addEventListener('click',handleWalletClick);$('#otherTableBody').addEventListener('click',handleWalletClick);
   document.addEventListener('click',()=>{$$('.account-action-menu.open').forEach(menu=>menu.classList.remove('open'));$('#profileMenu').classList.remove('open')});
+  const closeAddAccount=()=>$('#addAccountModal')?.classList.remove('open');
+  $('#openAddAccount')?.addEventListener('click',()=>{
+    $('#addAccountName').value='';
+    $('#addAccountRole').value='defaultAsset';
+    $('#addAccountBalance').value='0';
+    $('#addAccountDate').value=isoDate();
+    $('#addAccountNotes').value='';
+    $('#addAccountNetWorth').checked=true;
+    $('#addAccountModal').classList.add('open');
+    $('#addAccountName').focus();
+  });
+  $('#closeAddAccount')?.addEventListener('click',closeAddAccount);
+  $('#cancelAddAccount')?.addEventListener('click',closeAddAccount);
+  $('#saveAddAccount')?.addEventListener('click',async()=>{
+    const name=$('#addAccountName').value.trim(),button=$('#saveAddAccount');
+    const openingBalance=Number($('#addAccountBalance').value||0);
+    if(!name)return toast('Vui lòng nhập tên tài khoản.',true);
+    if(!Number.isFinite(openingBalance))return toast('Số dư ban đầu không hợp lệ.',true);
+    button.disabled=true;
+    try{
+      await api('/asset-accounts',{method:'POST',body:JSON.stringify({name,accountRole:$('#addAccountRole').value,openingBalance,openingDate:$('#addAccountDate').value||isoDate(),notes:$('#addAccountNotes').value.trim(),includeNetWorth:$('#addAccountNetWorth').checked})});
+      closeAddAccount();
+      toast(`Đã tạo tài khoản “${name}” trong Firefly.`);
+      invalidateLoaded();await load(true);await reloadActivePanels();
+    }catch(error){toast(error.message,true)}finally{button.disabled=false}
+  });
   // Hộp "Chỉnh tài khoản" dùng chung cho danh sách tài khoản và menu của tài khoản đầu tư.
   function openEditAccount(account){state.editingAccountId=account.id;$('#editAccountName').value=account.name;$('#editAccountType').value=account.typeLabel;$('#editAccountActive').value=String(account.active);$('#editAccountNetWorth').checked=account.includeNetWorth;loadEditAccountParent(account);$('#editAccountModal').classList.add('open')}
   async function loadEditAccountParent(account){

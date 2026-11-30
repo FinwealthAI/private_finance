@@ -343,4 +343,12 @@ test('Vay nội bộ qua HTTP server: phân quyền theo nhóm, tự tạo sổ 
     assert.equal(firefly.txns.has(newId),false,'chân cũ bên Boss đã được thay');
     assert.equal(firefly.txns.has(upgraded.body.data.to.id),false,'chân cũ bên Madam đã được thay');
   });
+
+  await t.test('Tạo tài khoản thanh khoản mới (POST /api/asset-accounts) ở hồ sơ chung Sonic House và chặn trùng tên',async()=>{
+    const res=await call('POST','/api/asset-accounts',{session:'boss',profile:P.house,body:{name:'Quỹ chi tiêu gia đình',accountRole:'defaultAsset',openingBalance:0,openingDate:'2026-11-30',includeNetWorth:true}});
+    assert.equal(res.status,201,res.raw);
+    assert.equal(res.body.data.name,'Quỹ chi tiêu gia đình');
+    const dup=await call('POST','/api/asset-accounts',{session:'boss',profile:P.house,body:{name:'Quỹ chi tiêu gia đình',accountRole:'defaultAsset'}});
+    assert.equal(dup.status,400,'chặn trùng tên tài khoản');
+  });
 });
