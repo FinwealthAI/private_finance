@@ -25,6 +25,7 @@ function startMockWallet({transactions=[],cards=[],liabilities=[],gifts=[],delay
       const url=new URL(req.url,'http://localhost');
       const body=raw?JSON.parse(raw):null;
       if(req.method!=='GET'){
+        if(String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json')return send(res,403,{message:'Yêu cầu ghi phải gửi dạng JSON.'});
         inFlight++;if(inFlight>maxInFlight)maxInFlight=inFlight;
         if(delayMs)await new Promise(r=>setTimeout(r,delayMs));
         inFlight--;

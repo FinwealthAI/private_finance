@@ -64,7 +64,7 @@ function createReader({port,cookieHeader,hostHeader='localhost',timeoutMs=60_000
     return new Promise((resolve,reject)=>{
       const req=http.request({host,port,path:pathWithQuery,method,timeout:timeoutMs,headers:{
         Host:hostHeader,Accept:'application/json','Accept-Encoding':'identity',
-        ...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:{}),
+        ...(payload?{'Content-Type':'application/json','Content-Length':payload.length}:method!=='GET'?{'Content-Type':'application/json'}:{}),
         Cookie:`${SESSION_COOKIE}=${token}; ${PROFILE_COOKIE}=${encodeURIComponent(profileId)}`
       }},res=>{
         const chunks=[];let size=0;
