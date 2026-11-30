@@ -10,9 +10,15 @@ const markerPattern=new RegExp(`\\[${PROVISION_TAG}\\](\\{[^\\n]*\\})`);
 const DEFAULTS={enabled:false,since:null,excludeAccounts:[],level2Months:6,level3Months:12,rates:{1:0,2:0,3:1,5:1},allowanceAccount:'Dự phòng phải thu khó đòi',expenseAccount:'Chi phí dự phòng nợ phải thu',revenueAccount:'Hoàn nhập dự phòng nợ phải thu',category:'Dự phòng nợ phải thu'};
 
 function settings(config){const raw=config.debtProvision||{};return {...DEFAULTS,...raw,rates:{...DEFAULTS.rates,...(raw.rates||{})}}}
-// Khách nợ nằm trong excludeAccounts (vd. quỹ nội bộ, người thân đã thỏa thuận riêng) không bị phân nhóm dự phòng: tỷ lệ mọi nhóm bằng 0.
-const isExcluded=(name,cfg)=>cfg.excludeAccounts.some(item=>norm(item)===norm(name));
-const cfgFor=(name,cfg)=>isExcluded(name,cfg)?{...cfg,rates:{1:0,2:0,3:0,5:0}}:cfg;
+// Khách nợ nằm trong excludeAccounts hoặc tài khoản vay nội bộ (gắn counterpartyProfileId) không bị phân nhóm dự phòng: tỷ lệ mọi nhóm bằng 0.
+const isExcluded=(accountOrName,cfg)=>{
+  if(accountOrName&&typeof accountOrName==='object'){
+    if(accountOrName.counterpartyProfileId||accountOrName.exemptProvision)return true;
+    return cfg.excludeAccounts.some(item=>norm(item)===norm(accountOrName.name));
+  }
+  return cfg.excludeAccounts.some(item=>norm(item)===norm(accountOrName));
+};
+const cfgFor=(accountOrName,cfg)=>isExcluded(accountOrName,cfg)?{...cfg,rates:{1:0,2:0,3:0,5:0}}:cfg;
 function parseProvision(notes){const match=String(notes||'').match(markerPattern);if(!match)return null;try{const value=JSON.parse(match[1]);return value&&/^\d{4}-\d{2}$/.test(value.month)&&value.debtor?{debtor:String(value.debtor),month:value.month}:null}catch{return null}}
 function shiftMonth(month,offset){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+offset);return date.toISOString().slice(0,7)}
 function monthEnd(month){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+1);date.setUTCDate(0);return date.toISOString().slice(0,10)}
@@ -62,7 +68,7 @@ function planProvisions({debtors,existing,today,cfg}){
   for(const debtor of debtors){
     let before=0;
     for(const month of months){
-      const asOf=month===current?today:monthEnd(month),amount=analyze(debtor.events,asOf,cfgFor(debtor.name,cfg),debtor.override).provision-before;
+      const asOf=month===current?today:monthEnd(month),amount=analyze(debtor.events,asOf,cfgFor(debtor,cfg),debtor.override).provision-before;
       before+=amount;
       if(amount!==0)desired.set(`${debtor.id}:${month}`,{debtor:String(debtor.id),name:debtor.name,month,date:asOf,amount});
     }

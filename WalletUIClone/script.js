@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
-  const state = { assets: [], debts: [], savings: [], categories: [], categoryTaxonomy: [], profiles: [], session: null, currentProfileId: null, editingProfileId: null, debtReport: null, reportView: 'cashflow', reportCache: {}, txns: [], monthTxns: [], previousTxns: [], previousNetWorth: null, cashflow: [], chartMonths: 6, type: 'expense', prefillAccountId: null, editingTransactionId: null, editingJournalId: null, editingTransactionTags: [], editingSavingId: null, savingView: 'active', settlingSavingId: null, settleCalc: null, settingsSection: '', pnlAccountId: null, health: null, healthCharts: {}, walletView: 'active', editingAccountId: null, editingMarkers: '', investDetailId: null, focusTxnId: null, focusTimer: null, invest: null, investModal: null, tradeContext: null, cashContext: null, budgetReport: null, budgetOptions: null, editingBudgetId: null, bills: [], billSummary: null, editingBillId: null, billOptions: null, searchResults: null, searchMeta: null, searchTimer: null, accountPage: 1, accountPageSize: 10, txnPage: 1, txnPageSize: 10, booted: false, fullLoaded: false, loadedAt: {dashboard:0,wallet:0,transactions:0,reports:0,bills:0,health:0,invest:0,settings:0} };
+  const state = { assets: [], debts: [], savings: [], categories: [], categoryTaxonomy: [], profiles: [], session: null, currentProfileId: null, editingProfileId: null, debtReport: null, internalLoanOptions: null, reportView: 'cashflow', reportCache: {}, txns: [], monthTxns: [], previousTxns: [], previousNetWorth: null, cashflow: [], chartMonths: 6, type: 'expense', prefillAccountId: null, editingTransactionId: null, editingJournalId: null, editingTransactionTags: [], editingSavingId: null, savingView: 'active', settlingSavingId: null, settleCalc: null, settingsSection: '', pnlAccountId: null, health: null, healthCharts: {}, walletView: 'active', editingAccountId: null, editingMarkers: '', investDetailId: null, focusTxnId: null, focusTimer: null, invest: null, investModal: null, tradeContext: null, cashContext: null, budgetReport: null, budgetOptions: null, editingBudgetId: null, bills: [], billSummary: null, editingBillId: null, billOptions: null, searchResults: null, searchMeta: null, searchTimer: null, accountPage: 1, accountPageSize: 10, txnPage: 1, txnPageSize: 10, booted: false, fullLoaded: false, loadedAt: {dashboard:0,wallet:0,transactions:0,reports:0,bills:0,health:0,invest:0,settings:0} };
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -145,7 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return body;
     } finally { loadBarEnd(); }
   }
-  function invalidateLoaded(){state.fullLoaded=false;for(const key of Object.keys(state.loadedAt))state.loadedAt[key]=0;state.reportCache={}}
+  function invalidateLoaded(){state.fullLoaded=false;for(const key of Object.keys(state.loadedAt))state.loadedAt[key]=0;state.reportCache={};state.internalLoanOptions=null}
   function toast(message, error = false) {
     let node = $('#apiToast');
     if (!node) { node = document.createElement('div'); node.id = 'apiToast'; document.body.appendChild(node); }
@@ -358,6 +358,69 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(`Đã tạo “${created.name}” trong Firefly. Nhập số tiền rồi Lưu để ghi khoản ${state.type==='lend'?'cho vay':'đi vay'} đầu tiên.`);
     }catch(error){toast(error.message,true)}finally{button.disabled=false}
   }
+  // Vay nội bộ giữa các hồ sơ cùng nhóm mà user được phép xem: hiện sẵn nhóm "Nội bộ" trong ô chọn đối tượng vay và tự động ghi 2 chân.
+  const INTERNAL_PREFIX='internal:';
+  let internalLoanRequest=null;
+  async function ensureInternalLoanOptions(force=false){
+    if(state.internalLoanOptions&&!force)return state.internalLoanOptions;
+    if(!internalLoanRequest)internalLoanRequest=api('/internal-loan/options').then(result=>{state.internalLoanOptions=result.data;return result.data}).catch(()=>({profileId:null,profileName:'',profileLabel:'',partners:[]})).finally(()=>{internalLoanRequest=null});
+    return internalLoanRequest;
+  }
+  const debtAccountSelectOf=(type=state.type)=>configs[type]?.source==='debt'?$('#txnSourceAccount'):configs[type]?.destination==='debt'?$('#txnDestinationAccount'):null;
+  function populateDebtSelect(select,activeDebts){
+    const keep=select.value;
+    const partners=!state.editingTransactionId?(state.internalLoanOptions?.partners||[]):[];
+    if(!partners.length){options(select,activeDebts);if(keep&&[...select.options].some(o=>o.value===keep))select.value=keep;return}
+    const mappedIds=new Set(partners.map(item=>item.existingDebtId).filter(Boolean).map(String));
+    const external=activeDebts.filter(item=>!mappedIds.has(String(item.id)));
+    const internalHtml=partners.map(item=>`<option value="${INTERNAL_PREFIX}${esc(item.profileId)}">${esc(item.label)}${item.existingDebtId?` (${money(item.existingDebtBalance)})`:' (tự tạo sổ)'}</option>`).join('');
+    const externalHtml=external.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${money(a.balance)})</option>`).join('');
+    select.innerHTML='<option value="">Chọn đối tượng</option>'
+      +`<optgroup label="Nội bộ (tự động ghi 2 hồ sơ)">${internalHtml}</optgroup>`
+      +(externalHtml?`<optgroup label="Bên ngoài">${externalHtml}</optgroup>`:'');
+    if(keep&&[...select.options].some(o=>o.value===keep))select.value=keep;
+  }
+  function selectedInternalLoanPartner(){
+    if(state.editingTransactionId||!DEBT_UI_TYPES.includes(state.type))return null;
+    const select=debtAccountSelectOf(state.type);
+    const value=select?.value||'';
+    if(!value.startsWith(INTERNAL_PREFIX))return null;
+    const partnerId=value.slice(INTERNAL_PREFIX.length);
+    return (state.internalLoanOptions?.partners||[]).find(item=>item.profileId===partnerId)||null;
+  }
+  function syncInternalLoanPartnerRow(){
+    const row=$('#txnPartnerAccountRow'),select=$('#txnPartnerAccount'),label=$('#txnPartnerAccountLabel'),hint=$('#txnPartnerAccountHint');
+    if(!row||!select)return;
+    const partner=selectedInternalLoanPartner();
+    row.hidden=!partner;
+    if(!partner){select.innerHTML='';return}
+    const labels={
+      lend:`Tài khoản nhận tiền của ${partner.label}`,
+      borrow:`Tài khoản chi tiền của ${partner.label}`,
+      collect:`Tài khoản trả nợ của ${partner.label}`,
+      repay:`Tài khoản nhận tiền của ${partner.label}`
+    };
+    label.textContent=labels[state.type]||`Tài khoản bên ${partner.label}`;
+    const keep=select.value;
+    select.innerHTML=(partner.accounts.length?'<option value="">Chọn tài khoản</option>':'<option value="">Không có tài khoản khả dụng</option>')
+      +partner.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${money(a.balance)})</option>`).join('');
+    if(keep&&partner.accounts.some(a=>String(a.id)===keep))select.value=keep;
+    else if(partner.accounts.length===1)select.value=String(partner.accounts[0].id);
+    const me=state.internalLoanOptions?.profileLabel||'hồ sơ này';
+    hint.textContent=`Tự động ghi đồng bộ 2 bút toán ở ${me} và ${partner.label}${partner.existingDebtId?'':' (tự tạo sổ nợ ở 2 bên)'}.`;
+  }
+  function applyDebtPrefill(type,activeAssets,activeDebts){
+    const c=configs[type],prefill=state.prefillAccountId;if(!prefill)return;
+    const partners=!state.editingTransactionId?(state.internalLoanOptions?.partners||[]):[];
+    const matchPartner=String(prefill).startsWith(INTERNAL_PREFIX)
+      ?partners.find(item=>`${INTERNAL_PREFIX}${item.profileId}`===String(prefill))
+      :partners.find(item=>item.existingDebtId&&String(item.existingDebtId)===String(prefill));
+    const debtValue=matchPartner?`${INTERNAL_PREFIX}${matchPartner.profileId}`:String(prefill);
+    if(c.source==='asset'&&activeAssets.some(a=>String(a.id)===String(prefill)))$('#txnSourceAccount').value=String(prefill);
+    else if(c.source==='debt'&&[...$('#txnSourceAccount').options].some(o=>o.value===debtValue))$('#txnSourceAccount').value=debtValue;
+    if(c.destination==='asset'&&activeAssets.some(a=>String(a.id)===String(prefill)))$('#txnDestinationAccount').value=String(prefill);
+    else if(c.destination==='debt'&&[...$('#txnDestinationAccount').options].some(o=>o.value===debtValue))$('#txnDestinationAccount').value=debtValue;
+  }
   function selectType(type) {
     state.type = type; const c = configs[type];
     $('#addTxnModal').dataset.txnType = type;
@@ -376,11 +439,22 @@ document.addEventListener('DOMContentLoaded', () => {
     syncPropertyRow();if(type==='expense'||type==='income')ensureProperties().then(renderPropertyOptions);
     syncGiftPersonRow();
     const activeAssets=state.assets.filter(account=>account.active&&!isInvestAccount(account)&&account.group!=='provision'),activeDebts=state.debts.filter(account=>account.active);
-    options($('#txnSourceAccount'), c.source === 'debt' ? activeDebts : activeAssets);
-    options($('#txnDestinationAccount'), c.destination === 'debt' ? activeDebts : activeAssets);
+    if(c.source==='debt')populateDebtSelect($('#txnSourceAccount'),activeDebts);else options($('#txnSourceAccount'),activeAssets);
+    if(c.destination==='debt')populateDebtSelect($('#txnDestinationAccount'),activeDebts);else options($('#txnDestinationAccount'),activeAssets);
     if($('#txnReimburseDebt')){const keep=$('#txnReimburseDebt').value;$('#txnReimburseDebt').innerHTML='<option value="">Chọn đối tượng được chi hộ...</option>'+activeDebts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)} (${money(a.balance)})</option>`).join('');if(keep&&activeDebts.some(a=>String(a.id)===String(keep)))$('#txnReimburseDebt').value=keep}
     syncNewDebtor(type);
-    if(state.prefillAccountId){if(c.source==='asset'&&activeAssets.some(a=>a.id===state.prefillAccountId)||c.source==='debt'&&activeDebts.some(a=>a.id===state.prefillAccountId))$('#txnSourceAccount').value=state.prefillAccountId;if(c.destination==='asset'&&activeAssets.some(a=>a.id===state.prefillAccountId)||c.destination==='debt'&&activeDebts.some(a=>a.id===state.prefillAccountId))$('#txnDestinationAccount').value=state.prefillAccountId;}
+    applyDebtPrefill(type,activeAssets,activeDebts);
+    syncInternalLoanPartnerRow();
+    if(DEBT_UI_TYPES.includes(type)&&!state.editingTransactionId&&!state.internalLoanOptions){
+      ensureInternalLoanOptions().then(()=>{
+        if(state.type!==type||state.editingTransactionId)return;
+        const freshDebts=state.debts.filter(account=>account.active),freshAssets=state.assets.filter(account=>account.active&&!isInvestAccount(account)&&account.group!=='provision');
+        const targetSelect=debtAccountSelectOf(type);
+        if(targetSelect)populateDebtSelect(targetSelect,freshDebts);
+        applyDebtPrefill(type,freshAssets,freshDebts);
+        syncInternalLoanPartnerRow();
+      });
+    }
   }
   function renderAccounts() {
     const labels={defaultAsset:'Tài khoản tài sản',cashWalletAsset:'Tiền mặt',ccAsset:'Thẻ tín dụng',savingAsset:'Sổ tiết kiệm'};
@@ -782,13 +856,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const debtMoney=value=>`${(value/1e6).toLocaleString('vi-VN',{maximumFractionDigits:value>=1e8?0:1})}tr`;
   function renderDebts() {
     if(!state.debtReport)return;
+    const internalCard=$('#debtInternalCard'),internal=state.debtReport.internal;
+    if(internalCard){
+      if(internal&&internal.pairs&&internal.pairs.length){
+        internalCard.hidden=false;
+        internalCard.innerHTML=`<div class="report-card-heading"><div><h3>Công nợ nội bộ trong nhóm</h3><p>Đã tự động loại trừ khỏi Tổng tài sản, Tổng nợ và Tỷ lệ trả nợ của nhóm</p></div><strong>${money(internal.totalMatched)}</strong></div>`
+          +`<div class="debt-internal-list">${internal.pairs.map(pair=>`<div class="debt-internal-row"><div class="debt-internal-names"><strong>${esc(pair.lenderLabel)}</strong><span>cho</span><strong>${esc(pair.borrowerLabel)}</strong><span>vay</span></div><div class="debt-internal-right"><span class="debt-internal-amount">${money(pair.amount)}</span>${pair.matched?'<span class="debt-reconcile-pill ok">Khớp 2 hồ sơ</span>':`<span class="debt-reconcile-pill warn" title="Bên cho vay ghi ${money(pair.receivable)}, bên đi vay ghi ${money(pair.payable)}">Lệch ${signedMoney(pair.diff)}</span>`}</div></div>`).join('')}</div>`;
+      }else{internalCard.hidden=true;internalCard.innerHTML=''}
+    }
     const lending=state.debtReport.lending,policy=lending.policy,maxOpen=Math.max(1,...lending.rows.filter(isOpenDebt).map(account=>account.balance));
     // Ô chọn nhóm: mặc định tự động theo tuổi nợ (hiện nhóm xấu nhất của khách nợ); chọn nhóm cụ thể là ghi đè thủ công từ hôm nay.
     const levelSelect=account=>`<select class="debt-level level-${account.override||account.level}" data-debt-level="${account.id}" aria-label="Nhóm thu hồi của ${esc(account.name)}" title="Mặc định Tự động theo tuổi nợ; chọn một nhóm để ghi đè thủ công từ hôm nay"><option value="auto"${account.override?'':' selected'}>Tự động · Nhóm ${account.autoLevel||account.level}</option>${DEBT_GROUPS.map(([value,label])=>`<option value="${value}"${account.override===value?' selected':''}>${label} (thủ công)</option>`).join('')}</select>`;
     // Thanh xếp chồng theo nhóm: độ dài tỷ lệ với dư nợ của khách so với khách nợ nhiều nhất, màu theo nhóm. Khoản đã tất toán không có nhóm.
     const stackBar=account=>`<span class="debt-stackbar" style="width:${Math.max(6,account.balance/maxOpen*100)}%">${DEBT_GROUPS.filter(([value])=>account.groups[value]>0.5).map(([value,label,color])=>`<i style="flex:${account.groups[value]};background:${color}" title="${label}: ${money(account.groups[value])}"></i>`).join('')}</span>`;
     const groupPills=account=>[1,2,3,5].filter(value=>account.groups[value]>0.5).map(value=>`<span class="debt-group-pill level-${value}">Nhóm ${value}: ${money(account.groups[value])}</span>`).join('');
-    const debtRow=(key,action,label,account)=>{const open=isOpenDebt(account),lend=key==='lending';return `<div class="debt-row"><button class="debt-account-link" data-debt-history="${account.id}" title="Xem lịch sử ${esc(account.name)}"><div class="debt-avatar ${lend?'bg-purple':'bg-orange'}">${esc(account.name.slice(0,2).toUpperCase())}</div><div class="debt-info"><span class="debt-name">${esc(account.name)}</span><span class="debt-row-meta">${account.settled?`${lend?'Đã thu':'Đã trả'} ${money(account.settled)}`:'Chưa có khoản tất toán trong kỳ'}${lend&&open&&account.oldest?` · cho vay từ ${formatDay(account.oldest)}`:''}</span>${lend&&open?`${stackBar(account)}<span class="debt-group-pills">${groupPills(account)}</span>`:''}</div></button>${lend&&open?levelSelect(account):''}${open?`<span class="debt-amount ${lend?'pos':'neg'}">${money(account.balance)}${lend&&account.provision>0?`<small>Dự phòng ${money(account.provision)}</small>`:''}</span><button class="debt-quick-action" data-debt-action="${action}" data-id="${account.id}"><i data-lucide="${lend?'hand-coins':'circle-dollar-sign'}"></i>${label}</button>`:'<span class="debt-amount muted">Đã tất toán</span>'}</div>`};
+    const debtRow=(key,action,label,account)=>{const open=isOpenDebt(account),lend=key==='lending',isInternal=Boolean(account.internal);return `<div class="debt-row"><button class="debt-account-link" data-debt-history="${account.id}" title="Xem lịch sử ${esc(account.name)}"><div class="debt-avatar ${lend?'bg-purple':'bg-orange'}">${esc(account.name.slice(0,2).toUpperCase())}</div><div class="debt-info"><span class="debt-name">${esc(account.name)}${isInternal?' <span class="debt-internal-badge">Nội bộ</span>':''}${memberChip(account)}</span><span class="debt-row-meta">${account.settled?`${lend?'Đã thu':'Đã trả'} ${money(account.settled)}`:'Chưa có khoản tất toán trong kỳ'}${lend&&open&&account.oldest?` · cho vay từ ${formatDay(account.oldest)}`:''}${isInternal&&lend&&open?' · miễn dự phòng':''}</span>${lend&&open&&!isInternal?`${stackBar(account)}<span class="debt-group-pills">${groupPills(account)}</span>`:''}</div></button>${lend&&open&&!isInternal?levelSelect(account):''}${open?`<span class="debt-amount ${lend?'pos':'neg'}">${money(account.balance)}${lend&&account.provision>0?`<small>Dự phòng ${money(account.provision)}</small>`:''}</span><button class="debt-quick-action" data-debt-action="${action}" data-id="${account.id}" data-counterparty="${esc(account.counterpartyProfileId||'')}"><i data-lucide="${lend?'hand-coins':'circle-dollar-sign'}"></i>${label}</button>`:'<span class="debt-amount muted">Đã tất toán</span>'}</div>`};
     // Khách nợ đã về 0 không còn nhóm: gộp vào mục "Đã thu xong/Đã trả xong" thu gọn, chỉ để xem lại lịch sử.
     const renderSection=(key,action,label)=>{
       const data=state.debtReport[key],prefix=key==='lending'?'lending':'owing',allOpen=data.rows.filter(isOpenDebt),bad=key==='lending'?allOpen.filter(isUnrecoverable):[],open=allOpen.filter(account=>!bad.includes(account)),done=data.rows.filter(account=>!isOpenDebt(account));
@@ -4623,7 +4705,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toast(`Đã tạo đối tượng cho vay “${created.name}”.`);
     }catch(error){toast(error.message,true)}finally{button.disabled=false}
   }
-  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');GB.resetHint();state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';setSelectedGiftPerson('');resetNewGiftPerson();if($('#txnGiftPersonRow'))$('#txnGiftPersonRow').hidden=true;if($('#txnReimburseFlag'))$('#txnReimburseFlag').checked=false;if($('#txnReimburseFields'))$('#txnReimburseFields').hidden=true;if($('#txnReimburseDebt'))$('#txnReimburseDebt').value='';resetNewReimburseDebtor();state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
+  function resetTransactionEdit(){state.categoryTouched=false;state.categorySuggestion=null;categoryHint('');GB.resetHint();state.pendingProperty='';setTimeout(syncBigFlag,0);if($('#txnProperty'))$('#txnProperty').value='';setSelectedGiftPerson('');resetNewGiftPerson();if($('#txnGiftPersonRow'))$('#txnGiftPersonRow').hidden=true;if($('#txnReimburseFlag'))$('#txnReimburseFlag').checked=false;if($('#txnReimburseFields'))$('#txnReimburseFields').hidden=true;if($('#txnReimburseDebt'))$('#txnReimburseDebt').value='';resetNewReimburseDebtor();if($('#txnPartnerAccountRow'))$('#txnPartnerAccountRow').hidden=true;if($('#txnPartnerAccount'))$('#txnPartnerAccount').innerHTML='';state.editingTransactionId=null;state.editingJournalId=null;state.editingTransactionTags=[];$('#saveTxn').lastChild.textContent=' Lưu';if($('#txnSubcategory'))$('#txnSubcategory').value='';$('#txnTags').value='';$('#txnNotes').value='';$('#txnBudget').value='';$('#txnBill').value='';state.editingMarkers='';setAdvancedOpen(false)}
   const AMOUNT_ALLOWED=/[^0-9+\-*/().,\s]/g;
   function evaluateAmountExpression(raw){
     const text=String(raw??'').replace(/,/g,'').replace(/[x×X]/g,'*').replace(/[÷:]/g,'/').replace(/\s+/g,'');
@@ -4691,6 +4773,22 @@ document.addEventListener('DOMContentLoaded', () => {
     if(c.destination!=='fixed'&&!destinationId)return toast('Vui lòng chọn tài khoản đích.',true);
     if(sourceId&&destinationId&&sourceId===destinationId)return toast('Tài khoản nguồn và đích phải khác nhau.',true);
     const editingId=state.editingTransactionId;
+    const internalPartner=selectedInternalLoanPartner();
+    if(internalPartner){
+      const partnerAccountId=$('#txnPartnerAccount')?.value||'';
+      if(!partnerAccountId)return toast(`Vui lòng chọn tài khoản bên ${internalPartner.label}.`,true);
+      const localAccountId=c.source==='asset'?sourceId:destinationId;
+      const button=$('#saveTxn');button.disabled=true;
+      try{
+        await api('/internal-loan',{method:'POST',body:JSON.stringify({uiType:state.type,partnerProfileId:internalPartner.profileId,localAccountId,partnerAccountId,amount,date:parsedDate.iso,description:$('#txnNote').value.trim(),notes:$('#txnNotes').value.trim(),origin:'manual'})});
+        if(closeAfter)$('#addTxnModal').classList.remove('open');
+        setAmountInput('');$('#txnNote').value='';resetTransactionEdit();
+        toast(`Đã lưu 2 bút toán vay nội bộ ở ${state.internalLoanOptions?.profileLabel||'hồ sơ này'} và ${internalPartner.label}.`);
+        invalidateLoaded();state.budgetOptions=null;await load(true);await reloadActivePanels();
+        if(!closeAfter)$('#txnAmount').focus();
+      }catch(e){toast(e.message,true)}finally{button.disabled=false}
+      return;
+    }
     const isReimburse=!editingId&&state.type==='expense'&&Boolean($('#txnReimburseFlag')?.checked);
     const reimburseDebtId=isReimburse?$('#txnReimburseDebt')?.value:'';
     if(isReimburse&&!reimburseDebtId)return toast('Vui lòng chọn đối tượng được chi hộ.',true);
@@ -4948,7 +5046,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#lendingDebtList').addEventListener('change',async event=>{const select=event.target.closest('[data-debt-level]');if(!select)return;select.disabled=true;$('#healthDebt').innerHTML='<div class="api-empty">Đang tính lại...</div>';try{await api(`/debt-levels/${select.dataset.debtLevel}`,{method:'PUT',body:JSON.stringify({level:select.value==='auto'?null:Number(select.value)})});state.loadedAt.health=0;state.health=null;await loadReportView(true);toast('Đã cập nhật nhóm thu hồi.')}catch(error){toast(error.message,true);await loadReportView(true)}});
   $('#reportNestedLegend').addEventListener('click',event=>{const expand=event.target.closest('[data-report-expand]');if(expand){toggleExpenseMore(expand.dataset.reportExpand);return}const item=event.target.closest('[data-report-category-filter]');if(!item)return;const filter=parseTransactionCategoryValue(item.dataset.reportCategoryFilter);if(filter.category)openReportHistory(filter.category,filter.subcategory)});
   $('#reportPeriod').addEventListener('change',()=>loadReportView());$('#debtPeriod').addEventListener('change',()=>loadDebtReport());$('#refreshReport').addEventListener('click',refreshCurrentReport);
-  ['lendingDebtList','owingDebtList','lendingDoneList','owingDoneList'].forEach(id=>$('#'+id).addEventListener('click',async event=>{const history=event.target.closest('[data-debt-history]');if(history){await openAccountHistory(history.dataset.debtHistory);return}const action=event.target.closest('[data-debt-action]');if(!action)return;state.prefillAccountId=action.dataset.id;resetTransactionEdit();selectType(action.dataset.debtAction);$('#addTxnModal').classList.add('open');$('#txnAmount').focus()}));
+  $('#txnSourceAccount').addEventListener('change',syncInternalLoanPartnerRow);
+  $('#txnDestinationAccount').addEventListener('change',syncInternalLoanPartnerRow);
+  ['lendingDebtList','owingDebtList','lendingDoneList','owingDoneList'].forEach(id=>$('#'+id).addEventListener('click',async event=>{const history=event.target.closest('[data-debt-history]');if(history){await openAccountHistory(history.dataset.debtHistory);return}const action=event.target.closest('[data-debt-action]');if(!action)return;state.prefillAccountId=action.dataset.counterparty?`${INTERNAL_PREFIX}${action.dataset.counterparty}`:action.dataset.id;resetTransactionEdit();selectType(action.dataset.debtAction);$('#addTxnModal').classList.add('open');$('#txnAmount').focus()}));
   $$('.debt-list-header').forEach(header=>header.addEventListener('click',()=>{const list=header.nextElementSibling;list.classList.toggle('collapsed');const icon=header.querySelector('i');icon.setAttribute('data-lucide',list.classList.contains('collapsed')?'chevron-down':'chevron-up');lucide.createIcons()}));
   const refreshAccounts=()=>{renderAccounts();lucide.createIcons()};
   const handleWalletClick=async event=>{

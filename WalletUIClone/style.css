@@ -1236,6 +1236,19 @@ html, body {
 }
 .debt-more:hover { background: var(--border-light); color: var(--text-h); }
 .debt-more i { width: 16px; height: 16px; }
+.debt-internal-badge { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:600; background:#e0f2fe; color:#0369a1; vertical-align:middle; }
+.debt-internal-card { margin-bottom:16px; padding:14px 16px; border:1px solid #bae6fd; border-radius:12px; background:#f0f9ff; }
+.debt-internal-card .report-card-heading { margin-bottom:10px; }
+.debt-internal-card .report-card-heading strong { font-size:16px; color:#0369a1; }
+.debt-internal-list { display:flex; flex-direction:column; gap:8px; }
+.debt-internal-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 10px; border-radius:8px; background:#fff; border:1px solid #e0f2fe; flex-wrap:wrap; }
+.debt-internal-names { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-h); }
+.debt-internal-names span { color:var(--text-muted); font-size:12px; }
+.debt-internal-right { display:flex; align-items:center; gap:8px; }
+.debt-internal-amount { font-size:13px; font-weight:600; color:var(--text-h); }
+.debt-reconcile-pill { padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+.debt-reconcile-pill.ok { background:#dcfce7; color:#15803d; }
+.debt-reconcile-pill.warn { background:#fee2e2; color:#b91c1c; }
 @media(max-width:720px){#page-reports{padding:16px 12px}#page-reports>.wallet-panel>.w-tab-content.active{padding:18px 14px}.debt-summary-split{gap:20px}.debt-quick-action{min-width:auto}.debt-quick-action{font-size:0}.debt-quick-action i{width:18px;height:18px}.debt-row{gap:8px}}
 
 /* Transaction history page */

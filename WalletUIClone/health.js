@@ -1,8 +1,9 @@
 // Tính chỉ số "Sức khỏe tài chính" từ dữ liệu Firefly đã chuẩn hóa (không gọi mạng, dễ kiểm thử).
 const invest=require('./invest');
 const budgetLib=require('./budget');
+const internalLoanLib=require('./internal-loan');
 const {norm,num,day,sum,dayDiff,addDays,effects}=invest;
-const DEBT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','finwealth-provision']);
+const DEBT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','finwealth-provision',internalLoanLib.INTERNAL_LOAN_FLAG]);
 const ratio=(part,whole)=>whole>0?part/whole:null;
 function shiftMonth(month,offset){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+offset);return date.toISOString().slice(0,7)}
 function monthEnd(month){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+1);date.setUTCDate(0);return date.toISOString().slice(0,10)}
@@ -77,13 +78,14 @@ function defaultCategoryGroup(name,config){
 // Chi sinh hoạt: living gom theo HẠNG MỤC CHA (parentOf, giống ngân sách nhóm: "Thờ cúng" đặt làm hạng mục chính vẫn vào "Lễ nghĩa"),
 // tách phần "chi lớn một lần" (livingBig, bigItems) bằng bigOf — cùng quy tắc ngưỡng/từ khóa/hạng mục luôn tính tháng với ngân sách nhóm (budget.bigReason).
 // byMember: chi sinh hoạt theo hồ sơ thành viên (chỉ có ở hồ sơ nhóm) để cảnh báo thành viên nhập thiếu.
-function monthlyFlow(transactions,months,config,groupOfCategory=name=>defaultCategoryGroup(name,config),{parentOf=name=>name,bigOf=()=>''}={}){
+function monthlyFlow(transactions,months,config,groupOfCategory=name=>defaultCategoryGroup(name,config),{parentOf=name=>name,bigOf=()=>'',internalMemberIds=null}={}){
   // Hạng mục chuyển vốn (capitalCategories) loại khỏi thu/chi, trừ khi server đã gắn cờ capital=false cho giao dịch (tiền nhận từ quỹ riêng là thu nhập).
   const debtCategories=new Set((config.debtCategories||[]).map(norm)),capitalCategories=new Set((config.capitalCategories||[]).map(norm)),repayCategories=new Set((config.repayCategories||[]).map(norm));
   const rows=new Map(months.map(month=>[month,{month,income:0,expense:0,livingExpense:0,livingBig:0,bigItems:[],exemptExpense:0,repay:0,groups:{},living:{},byMember:{}}]));
   for(const item of transactions){
     const row=rows.get(day(item.date).slice(0,7));if(!row||!['deposit','withdrawal'].includes(item.type))continue;
-    const category=norm(item.category),amount=num(item.amount),isRepay=(item.tags||[]).includes('wallet-ui:repay')||repayCategories.has(category);
+    const category=norm(item.category),amount=num(item.amount),internalRepay=Boolean(item.internalLoanInGroup||(internalMemberIds&&internalLoanLib.isInternalTxnInGroup(item,internalMemberIds)));
+    const isRepay=!internalRepay&&((item.tags||[]).includes('wallet-ui:repay')||repayCategories.has(category));
     if(item.type==='withdrawal'&&isRepay)row.repay+=amount;
     if((item.tags||[]).some(tag=>DEBT_TAGS.has(String(tag)))||debtCategories.has(category)||(item.capital===undefined?capitalCategories.has(category):item.capital))continue;
     if(item.type==='deposit')row.income+=amount;
@@ -130,17 +132,20 @@ function memberWarnings(rows,previousRows,members){
 }
 // living (tùy chọn): {parentOf, threshold, regular:Set hạng mục cha luôn tính tháng, annual: hàm từ khóa một lần/năm} — cùng thiết lập với ngân sách nhóm.
 // members (tùy chọn): tên hồ sơ thành viên khi đang xem hồ sơ nhóm.
-function buildHealth({today,config,assets,liabilities,transactions,budgets,prices,categoryGroups=new Map(),living:livingSettings={},members=null}){
+function buildHealth({today,config,assets,liabilities,transactions,budgets,prices,categoryGroups=new Map(),living:livingSettings={},members=null,memberIds=null}){
   const month=today.slice(0,7),window=config.windowMonths||6,livingWindow=config.livingWindowMonths||12;
   const groupOfCategory=name=>{const saved=categoryGroups.get(norm(name));return CATEGORY_GROUP_KEYS.has(saved)?saved:defaultCategoryGroup(name,config)};
   const groupOf=item=>item.group||invest.accountGroup(item.name,item.typeLabel,item.notes,config);
-  const counted=[...assets,...liabilities].filter(item=>item.active&&item.includeNetWorth);
+  // Hồ sơ tổng hợp: loại trừ các tài khoản nợ nội bộ giữa thành viên cùng nhóm để không làm phồng Tổng tài sản (phải thu) và Tổng nợ phải trả.
+  const internalMemberIds=Array.isArray(memberIds)&&memberIds.length>1?new Set(memberIds.map(String)):null;
+  const effectiveLiabilities=internalMemberIds?liabilities.filter(item=>!internalLoanLib.isInternalInGroup(item,internalMemberIds)):liabilities;
+  const counted=[...assets,...effectiveLiabilities].filter(item=>item.active&&item.includeNetWorth);
   const parentOf=livingSettings.parentOf||(name=>name),regular=livingSettings.regular||new Set(),annual=livingSettings.annual||(()=>'');
   const threshold=Number(livingSettings.threshold)>0?Number(livingSettings.threshold):budgetLib.BIG_DEFAULT;
   const bigOf=(item,name,amount)=>budgetLib.bigReason({item,name,amount,threshold,regular,annual});
   // Đủ tháng cho điểm diễn biến cũ nhất (12 tháng trước) cộng cửa sổ chi phí sinh hoạt kết thúc ở điểm đó.
   const flowMonths=Array.from({length:12+livingWindow},(_,index)=>shiftMonth(month,index-(12+livingWindow-1)));
-  const flow=monthlyFlow(transactions,flowMonths,config,groupOfCategory,{parentOf,bigOf}),previous=flow.filter(row=>row.month<month).slice(-window),lastYear=flow.filter(row=>row.month<month).slice(-12);
+  const flow=monthlyFlow(transactions,flowMonths,config,groupOfCategory,{parentOf,bigOf,internalMemberIds}),previous=flow.filter(row=>row.month<month).slice(-window),lastYear=flow.filter(row=>row.month<month).slice(-12);
   const incomeTotal=sum(previous,row=>row.income),expenseTotal=sum(previous,row=>row.expense),exemptTotal=sum(previous,row=>row.exemptExpense),incomeAverage=incomeTotal/window;
   // Chi phí sinh hoạt = chi thường xuyên bình quân + chi lớn một lần bình quân, cùng cửa sổ livingWindow tháng đã kết thúc (mặc định 12).
   // Dữ liệu chưa đủ livingWindow tháng (hồ sơ mới) thì chia theo số tháng thực có, tính từ tháng có giao dịch đầu tiên.
@@ -150,17 +155,17 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   const livingRegular=sum(livingRows,row=>row.livingRegular)/livingDivisor,livingBig=sum(livingRows,row=>row.livingBig)/livingDivisor,livingCost=livingRegular+livingBig;
   const bigItems=livingRows.flatMap(row=>row.bigItems).sort((a,b)=>b.amount-a.amount);
   const memberNames=Array.isArray(members)&&members.length>1?members:[];
-  const earlierRows=memberNames.length?monthlyFlow(transactions,Array.from({length:livingWindow},(_,index)=>shiftMonth(month,index-2*livingWindow)),config,groupOfCategory,{parentOf}).filter(row=>row.month>=firstMonth):[];
+  const earlierRows=memberNames.length?monthlyFlow(transactions,Array.from({length:livingWindow},(_,index)=>shiftMonth(month,index-2*livingWindow)),config,groupOfCategory,{parentOf,internalMemberIds}).filter(row=>row.month>=firstMonth):[];
 
   // Tài sản ròng: 12 cuối tháng gần nhất + hôm nay.
   const dates=[...Array.from({length:12},(_,index)=>monthEnd(shiftMonth(month,index-12))),today],snapshots=balanceSnapshots(counted,transactions,dates);
   const netWorthSeries=dates.map(date=>({date,value:sum([...snapshots.get(date).values()])}));
-  const netWorthHistoryData=netWorthHistory({counted,liabilities,groupOf,transactions,today});
+  const netWorthHistoryData=netWorthHistory({counted,liabilities:effectiveLiabilities,groupOf,transactions,today});
 
   // Gom số dư hiện tại theo nhóm. Số dư âm của ví/tài khoản thường không phải nợ vay nên tách riêng, không trừ vào quỹ.
   const totals={cash:0,savings:0,securities:0,gold:0,forex:0,realEstate:0,fixed:0,earmarked:0,receivables:0},overdrawn=[],cardDebts=[],loanDebts=[];let allowance=0;
   for(const item of counted){
-    const balance=num(item.balance),group=liabilities.includes(item)?'liability':groupOf(item);
+    const balance=num(item.balance),group=effectiveLiabilities.includes(item)?'liability':groupOf(item);
     // Tài khoản đối trừ "Dự phòng phải thu khó đòi" (số dư âm) trừ thẳng vào khoản phải thu, nên cho vay hiển thị theo giá trị thuần.
     if(group==='provision'){totals.receivables+=balance;allowance-=balance}
     else if(group==='liability'){if(balance>0)totals.receivables+=balance;else if(balance<0)loanDebts.push({name:item.name,amount:-balance,kind:'loan'})}
@@ -170,7 +175,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   }
   const debtRows=[...loanDebts,...cardDebts].sort((a,b)=>b.amount-a.amount),debtTotal=sum(debtRows,item=>item.amount),assetTotal=sum(Object.values(totals));
 
-  const holdings=invest.buildInvestments({accounts:counted.filter(item=>!liabilities.includes(item)),transactions,prices:prices||{},today,config});
+  const holdings=invest.buildInvestments({accounts:counted.filter(item=>!effectiveLiabilities.includes(item)),transactions,prices:prices||{},today,config});
   const goldValue=sum(holdings.gold,item=>item.value),forexValue=sum(holdings.forex,item=>item.value),savings=buildSavings(counted.filter(item=>groupOf(item)==='savings'),transactions,today,config);
 
   // Số tháng sống được = tài sản chia chi phí sinh hoạt TB 6 tháng, theo 3 nhóm tài sản:
@@ -185,7 +190,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
   const tiersOf=(accounts,balanceOf,goldForex)=>{
     let liquid=0,card=0,savingsSum=0,investments=goldForex,others=0,estateInvest=0,estateHome=0;
     for(const item of accounts){
-      const balance=num(balanceOf(item)),group=liabilities.includes(item)?'liability':tierGroupOf(item);
+      const balance=num(balanceOf(item)),group=effectiveLiabilities.includes(item)?'liability':tierGroupOf(item);
       if(group==='realEstate')estateInvest+=balance;else if(group==='fixed'&&groupOf(item)==='realEstate')estateHome+=Math.max(0,balance);
       if(group==='cash'||group==='earmarked')liquid+=Math.max(0,balance);
       else if(group==='card')card+=balance;
@@ -202,7 +207,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
 
   // Diễn biến theo tháng: tại mỗi cuối tháng, tài sản khi đó chia chi phí sinh hoạt TB 6 tháng kết thúc ở tháng đó.
   // Dùng cả tài khoản nay đã tắt (khi đó còn tiền); vàng và ngoại tệ định giá theo giá đã lưu gần nhất trước ngày đó (chưa có thì giá hiện tại).
-  const historic=[...assets,...liabilities].filter(item=>item.includeNetWorth),historicSnapshots=balanceSnapshots(historic,transactions,dates),goldHistory=prices?.gold?.history||[];
+  const historic=[...assets,...effectiveLiabilities].filter(item=>item.includeNetWorth),historicSnapshots=balanceSnapshots(historic,transactions,dates),goldHistory=prices?.gold?.history||[];
   const goldAt=date=>{const base=prices?.gold;if(!base)return null;let found=goldHistory[0]?{price:goldHistory[0][1]}:{price:base.price};for(const [day,price] of goldHistory){if(day<=date)found={price};else break}return {...base,price:found.price}};
   const fxAt=date=>{const base=prices?.fx;if(!base)return null;const rates={...base.rates};for(const [code,history] of Object.entries(base.history||{})){let found=null;for(const [day,rate] of history){if(day<=date)found=rate;else break}if(found&&rates[code])rates[code]={...rates[code],rate:found}}return {...base,rates}};
   const livingAt=date=>{const index=flow.findIndex(row=>row.month===date.slice(0,7)),rows=flow.slice(Math.max(0,index-livingWindow+1),index+1);return rows.length?sum(rows,row=>row.livingExpense)/divisorAt(date.slice(0,7)):0};
@@ -211,7 +216,7 @@ function buildHealth({today,config,assets,liabilities,transactions,budgets,price
     const snapshot=historicSnapshots.get(date),datedPrices={gold:goldAt(date),fx:fxAt(date)};
     let goldThen=0,forexThen=0;
     for(const item of historic){
-      const group=liabilities.includes(item)?'liability':groupOf(item);if(group!=='gold'&&group!=='forex')continue;
+      const group=effectiveLiabilities.includes(item)?'liability':groupOf(item);if(group!=='gold'&&group!=='forex')continue;
       const known=(group==='gold'?holdings.gold:holdings.forex).find(entry=>String(entry.id)===String(item.id));
       const value=num(invest.buildPosition({...item,balance:num(snapshot.get(String(item.id))),invest:item.invest},group,transactions,datedPrices,config,{asOf:date,assumeConfigured:Boolean(known?.configured)}).value);
       if(group==='gold')goldThen+=value;else forexThen+=value;

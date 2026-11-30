@@ -906,6 +906,8 @@
                                 </label>
                             </div>
 
+                            <div class="debt-internal-card" id="debtInternalCard" hidden></div>
+
                             <!-- Cho vay sub-tab -->
                             <div class="debt-subtab-content active" id="debt-lending">
 
@@ -1153,6 +1155,11 @@
                                 <button type="button" class="new-debtor-save" id="txnNewDebtorSave">Tạo</button>
                                 <button type="button" class="new-debtor-cancel" id="txnNewDebtorCancel">Hủy</button>
                             </div>
+                        </div>
+                        <div class="form-row" id="txnPartnerAccountRow" hidden>
+                            <label id="txnPartnerAccountLabel" for="txnPartnerAccount">Tài khoản bên đối tác</label>
+                            <select class="form-select" id="txnPartnerAccount"></select>
+                            <small class="form-hint" id="txnPartnerAccountHint"></small>
                         </div>
                         <div class="form-row" id="txnDateRow">
                             <label>Thời gian</label>
