@@ -2074,6 +2074,36 @@ async function deleteInternalLoanPartner(leg){
     clearProfileCaches(partnerProfileId);return Boolean(group);
   });
 }
+async function getInternalLoanDetail(session,id){
+  if(groupMembers())throw badRequest('Chỉ xem chi tiết vay nội bộ trên một hồ sơ cụ thể.');
+  const leg=await internalLoanLeg(id);
+  if(!leg)return {isInternalLoan:false};
+  const current=profiles.find(item=>item.id===profileKey());
+  const partner=internalLoanPartners(current,session).find(item=>item.id===leg.info.partner);
+  let partnerAccountId='';
+  if(partner){
+    partnerAccountId=await inProfile(partner.id,async()=>{
+      const found=await firefly(`/search/transactions?query=${encodeURIComponent(`external_id_is:"${leg.partnerExternalId}"`)}&limit=5`);
+      const group=(found.data||[]).find(item=>(item.attributes?.transactions||[]).some(entry=>entry.external_id===leg.partnerExternalId));
+      const entry=(group?.attributes?.transactions||[]).find(item=>item.external_id===leg.partnerExternalId);
+      if(!entry)return '';
+      return String(entry.type==='withdrawal'?entry.source_id:entry.destination_id||'');
+    }).catch(()=>'');
+  }
+  return {isInternalLoan:true,partnerProfileId:leg.info.partner,partnerAccountId,action:leg.info.action||''};
+}
+async function updateInternalLoan(session,id,input){
+  if(groupMembers())throw badRequest('Hãy chọn một hồ sơ cụ thể để sửa khoản vay nội bộ.');
+  const capLeg=await capitalLeg(id);
+  if(capLeg)throw Object.assign(new Error('Không thể chuyển khoản Góp vốn / Chuyển nội bộ sang vay nội bộ. Hãy xóa rồi ghi lại.'),{status:409});
+  const existingLeg=await internalLoanLeg(id);
+  const created=await postInternalLoan(session,input);
+  await firefly(`/transactions/${id}`,{method:'DELETE'});
+  if(existingLeg)await deleteInternalLoanPartner(existingLeg).catch(error=>console.error(`Không xóa được chân cũ của khoản vay nội bộ: ${error.message}`));
+  clearProfileCaches(profileKey());
+  if(existingLeg?.info?.partner&&existingLeg.info.partner!==String(input.partnerProfileId||''))clearProfileCaches(existingLeg.info.partner);
+  return {...created,replacedId:String(id),upgradedFromLegacy:!existingLeg};
+}
 // Danh sách hạng mục của hồ sơ đang chọn (có cache 5 phút theo hồ sơ).
 async function categoryList(){
   const cacheKey=profileKey(),categoryCache=categoryCaches.get(cacheKey);if(categoryCache&&categoryCache.expires>Date.now())return withCategoryFlags(categoryCache.data);
@@ -3145,6 +3175,9 @@ async function handleApi(req, res, url) {
   if(req.method==='POST'&&url.pathname==='/api/capital')return json(res,201,{data:await postCapital(session,await readJsonBody(req))});
   if(req.method==='GET'&&url.pathname==='/api/internal-loan/options')return json(res,200,{data:await internalLoanOptions(session)});
   if(req.method==='POST'&&url.pathname==='/api/internal-loan')return json(res,201,{data:await postInternalLoan(session,await readJsonBody(req))});
+  const internalLoanMatch=url.pathname.match(/^\/api\/internal-loan\/(\d+)$/);
+  if(internalLoanMatch&&req.method==='GET')return json(res,200,{data:await getInternalLoanDetail(session,internalLoanMatch[1])});
+  if(internalLoanMatch&&req.method==='PUT')return json(res,200,{data:await updateInternalLoan(session,internalLoanMatch[1],await readJsonBody(req))});
   const transactionMatch=url.pathname.match(/^\/api\/transactions\/(\d+)$/);
   if(transactionMatch&&req.method==='GET'){if(groupMembers())throw badRequest('Xem chi tiết giao dịch theo id chỉ dùng trên một hồ sơ cụ thể.');const group=(await firefly(`/transactions/${transactionMatch[1]}`)).data,item=group?.attributes?.transactions?.[0];if(!item)throw notFound('Không tìm thấy giao dịch.');return json(res,200,{data:transaction(group,item)})}
   if(transactionMatch&&req.method==='PUT'){const leg=await capitalLeg(transactionMatch[1]);if(leg)throw Object.assign(new Error(leg.parsed.kind==='fund'?'Chuyển nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi chuyển lại.':'Khoản Góp vốn gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi góp lại.'),{status:409});const loanLeg=await internalLoanLeg(transactionMatch[1]);if(loanLeg)throw Object.assign(new Error('Khoản vay nội bộ gồm hai bút toán ở hai hồ sơ nên không sửa từng dòng. Hãy xóa rồi ghi lại.'),{status:409});const input=await readJsonBody(req,1e6),journal=(await firefly(`/transactions/${transactionMatch[1]}`)).data?.attributes?.transactions?.[0],txn=journal?.type==='opening balance'?openingBalanceInput(input,journal):transactionInput(input,{existingCategory:journal?.category_name??null});const giftPerson=input.giftPersonId?store.giftPerson(Number(input.giftPersonId)):null,giftOwner=input.giftPersonId?giftBook(session):null;if(input.giftPersonId&&(!giftPerson||!giftOwner||giftPerson.ownerId!==giftOwner.id||!giftOwner.members.some(member=>member.id===profileKey())))throw badRequest('Không liên kết được với người này trong sổ hiếu hỉ.');const result=await firefly(`/transactions/${transactionMatch[1]}`,{method:'PUT',body:JSON.stringify({apply_rules:true,fire_webhooks:true,transactions:[txn]})});const jid=result.data?.attributes?.transactions?.[0]?.transaction_journal_id||journal?.transaction_journal_id;if(giftPerson&&jid)store.linkGift({personId:giftPerson.id,profileId:profileKey(),journalId:String(jid),transactionId:result.data?.id||transactionMatch[1],kind:'mung'});clearProfileCaches();scheduleSponsorTopUp();return json(res,200,{data:{id:result.data?.id,giftLinked:Boolean(giftPerson&&jid)}})}

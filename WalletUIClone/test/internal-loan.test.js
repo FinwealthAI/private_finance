@@ -310,4 +310,37 @@ test('Vay nội bộ qua HTTP server: phân quyền theo nhóm, tự tạo sổ 
     assert.equal(firefly.txns.has(legBossId),false);
     assert.equal(firefly.txns.has(legMadamId),false,'chân đối ứng bên Madam đã bị xóa đồng bộ');
   });
+
+  await t.test('Sửa bút toán: lấy chi tiết chân đối ứng, sửa 2 chân và nâng cấp bút toán nợ cũ (1 chân) sang vay nội bộ (2 chân)',async()=>{
+    // 1. Tạo bút toán nợ cũ 1 chân (Đi vay từ "Vợ" 60tr)
+    const oldDebt=await call('POST','/api/debt-accounts',{session:'boss',profile:P.boss,body:{name:'Vợ',direction:'debit'}});
+    assert.equal(oldDebt.status,201,oldDebt.raw);
+    const oldDebtId=String(oldDebt.body.data.id);
+    const legacy=await call('POST','/api/transactions',{session:'boss',profile:P.boss,body:{uiType:'borrow',amount:60e6,date:'2026-11-19T15:24',description:'Tạm mượn',sourceId:oldDebtId,destinationId:'10'}});
+    assert.equal(legacy.status,201,legacy.raw);
+    const legacyId=String(legacy.body.data.id);
+    assert.equal(firefly.accounts.get(oldDebtId).balance,-60e6);
+
+    // 2. Nâng cấp bút toán cũ sang vay nội bộ 2 chân (Boss đi vay Madam 60tr)
+    const upgraded=await call('PUT',`/api/internal-loan/${legacyId}`,{session:'boss',profile:P.boss,body:{uiType:'borrow',partnerProfileId:P.madam,localAccountId:'10',partnerAccountId:'20',amount:60e6,date:'2026-11-19T15:24',description:'Tạm mượn'}});
+    assert.equal(upgraded.status,200,upgraded.raw);
+    assert.equal(upgraded.body.data.upgradedFromLegacy,true);
+    assert.equal(firefly.txns.has(legacyId),false,'bút toán cũ 1 chân đã bị thay thế');
+    assert.equal(firefly.accounts.get(oldDebtId).balance,0,'sổ nợ cũ "Vợ" đã về 0');
+
+    // 3. Lấy chi tiết chân đối ứng khi mở form sửa (GET /api/internal-loan/:id)
+    const newId=upgraded.body.data.from.id;
+    const detail=await call('GET',`/api/internal-loan/${newId}`,{session:'boss',profile:P.boss});
+    assert.equal(detail.status,200,detail.raw);
+    assert.equal(detail.body.data.isInternalLoan,true);
+    assert.equal(detail.body.data.partnerProfileId,P.madam);
+    assert.equal(detail.body.data.partnerAccountId,'20');
+
+    // 4. Sửa số tiền 60tr -> 45tr đồng bộ cả 2 hồ sơ
+    const edited=await call('PUT',`/api/internal-loan/${newId}`,{session:'boss',profile:P.boss,body:{uiType:'borrow',partnerProfileId:P.madam,localAccountId:'10',partnerAccountId:'20',amount:45e6,date:'2026-11-19T15:24',description:'Tạm mượn (đã sửa)'}});
+    assert.equal(edited.status,200,edited.raw);
+    assert.equal(edited.body.data.upgradedFromLegacy,false);
+    assert.equal(firefly.txns.has(newId),false,'chân cũ bên Boss đã được thay');
+    assert.equal(firefly.txns.has(upgraded.body.data.to.id),false,'chân cũ bên Madam đã được thay');
+  });
 });
