@@ -1446,7 +1446,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const isInvestTab=()=>$('#page-wallet').classList.contains('active')&&$('#wc-invest').classList.contains('active');
   function openInvestTab(){$('#nav-wallet').click();$('.w-tab[data-wtarget="invest"]').click()}
   function openInvestAccount(id){openInvestTab();state.investDetailId=String(id);history.replaceState(null,'',`#invest-${id}`);renderInvestDetail()}
-  async function openAccountHistory(accountId){$('#txnAccountFilter').value=String(accountId);$('#txnPeriod').value='all';$('#nav-transactions').click();await loadHistory()}
+  async function openAccountHistory(accountId){renderTransactionAccountOptions();$('#txnSearch').value='';state.searchResults=null;state.searchMeta=null;$('#txnTypeFilter').value='';$('#txnCategoryFilter').value='';delete $('#txnCategoryFilter').dataset.pending;$('#txnAccountFilter').value=String(accountId);$('#txnPeriod').value='all';state.loadedAt.transactions=Date.now();$('#nav-transactions').click();await loadHistory();syncTransactionHash()}
   // ===== Sức khỏe tài chính =====
   const pctText=(value,digits=1)=>value===null||value===undefined?'—':`${(value*100).toLocaleString('vi-VN',{maximumFractionDigits:digits})}%`;
   const monthsText=value=>value===null||value===undefined?'—':`${value.toLocaleString('vi-VN',{maximumFractionDigits:1})} tháng`;
