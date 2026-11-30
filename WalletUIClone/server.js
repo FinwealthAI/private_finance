@@ -49,11 +49,12 @@ const categoryRulesData=categoriesLib.loadRules();
 const categoryRules=()=>categoriesLib.createCategoryRules({taxonomy:categoryTaxonomy,rules:categoryRulesData,config:healthConfig,savedGroups:store.globalCategoryGroups()});
 // Chuẩn hóa hạng mục của một khoản thu/chi trước khi ghi: tên hạng mục con → hạng mục cha + hạng mục con, tên cũ (aliases) → tên đúng.
 // Hạng mục không hợp lệ: báo lỗi 400 kèm gợi ý, TRỪ khi đang sửa giao dịch cũ và giữ nguyên hạng mục cũ (existing) thì vẫn cho lưu như cũ.
-function checkedCategory(category,subcategory,{existing,description}={}){
+function checkedCategory(category,subcategory,{existing,description,forbidDebt=false}={}){
   const name=String(category||'').trim(),sub=String(subcategory||'').trim();
   if(!name)return {category:'',subcategory:sub};
   if(existing!==undefined&&existing!==null&&invest.norm(existing)===invest.norm(name))return {category:name,subcategory:sub};
   const rules=categoryRules(),resolved=rules.resolve(name,sub);
+  if(forbidDebt&&isDebtCategory(resolved.category))throw badRequest(`Hạng mục “${resolved.category}” thuộc nghiệp vụ vay/nợ, không ghi ở tab Chi/Thu. Hãy chuyển sang tab Cho vay / Đi vay / Thu nợ / Trả nợ.`);
   if(resolved.valid)return {category:resolved.category,subcategory:resolved.subcategory,changed:resolved.changed};
   if(resolved.changed==='child'||rules.isValid(resolved.category))throw badRequest(`Hạng mục con “${sub}” không thuộc hạng mục “${resolved.category}”.`);
   const near=rules.nearestParent(name,description);
@@ -66,6 +67,8 @@ const DEBT_UI_TAGS=new Set(DEBT_UI_TYPES.map(item=>`wallet-ui:${item}`));
 // Bút toán dự phòng nợ phải thu là điều chỉnh định giá không bằng tiền, loại khỏi thu/chi như các giao dịch vay/nợ.
 const CAPITAL_CATEGORIES=new Set((healthConfig.capitalCategories||[]).map(name=>String(name).normalize('NFC').trim().toLowerCase()));
 const isCapitalCategory=name=>CAPITAL_CATEGORIES.has(String(name||'').normalize('NFC').trim().toLowerCase());
+const DEBT_CATEGORIES=new Set((healthConfig.debtCategories||[]).map(name=>String(name).normalize('NFC').trim().toLowerCase()));
+const isDebtCategory=name=>DEBT_CATEGORIES.has(String(name||'').normalize('NFC').trim().toLowerCase());
 // Góp vốn (chuyển tài sản giữa các hồ sơ trong một gia đình) cũng chỉ dời tài sản, không phải thu/chi, nên loại như vay/nợ.
 const isDebtMovement=item=>(item.capital===undefined?isCapitalCategory(item.category):item.capital)||(item.tags||[]).some(tag=>DEBT_UI_TAGS.has(String(tag))||tag===provision.PROVISION_FLAG||tag===internalLoanLib.INTERNAL_LOAN_FLAG);
 const requestContext=new AsyncLocalStorage(),categoryCaches=new Map(),categoryTypeCaches=new Map(),debtReportCaches=new Map(),dataCaches=new Map(),inflightRequests=new Map(),cacheGenerations=new Map();
@@ -1554,7 +1557,7 @@ function transactionInput(input,{existingCategory}={}){
   if(!allowed.includes(input.uiType)||!Number.isFinite(Number(input.amount))||Number(input.amount)<=0)throw Object.assign(new Error('Dữ liệu giao dịch không hợp lệ.'),{status:400});
   const type=['expense','lend','repay'].includes(input.uiType)?'withdrawal':['income','borrow','collect'].includes(input.uiType)?'deposit':'transfer',txn={type,date:input.date,amount:String(input.amount),description:String(input.description||'Giao dịch Wallet UI').slice(0,255)};
   let category=String(input.category||'').trim(),subcategory=String(input.subcategory||'').trim();
-  if(['expense','income'].includes(input.uiType))({category,subcategory}=checkedCategory(category,subcategory,{existing:existingCategory,description:input.description}));
+  if(['expense','income'].includes(input.uiType))({category,subcategory}=checkedCategory(category,subcategory,{existing:existingCategory,description:input.description,forbidDebt:true}));
   if(subcategory&&(!category||!taxonomyByParent.get(category)?.has(subcategory)))throw Object.assign(new Error('Hạng mục con không thuộc hạng mục cha đã chọn.'),{status:400});
   if(input.journalId)txn.transaction_journal_id=String(input.journalId);if(input.sourceId)txn.source_id=String(input.sourceId);else if(input.sourceName)txn.source_name=String(input.sourceName);if(input.destinationId)txn.destination_id=String(input.destinationId);else if(input.destinationName)txn.destination_name=String(input.destinationName);if(category)txn.category_name=category;if(input.budgetId)txn.budget_id=String(input.budgetId);else if(input.budgetId==='')txn.budget_id=null;if(input.billId)txn.bill_id=String(input.billId);else if(input.billId==='')txn.bill_id=null;if(typeof input.notes==='string')txn.notes=input.notes.slice(0,1000);
   const tags=(Array.isArray(input.tags)?input.tags:[]).map(String).map(item=>item.trim()).filter(Boolean).filter(item=>!item.startsWith(SUBCATEGORY_TAG_PREFIX)&&!item.startsWith('wallet-ui:')&&!item.startsWith('finwealth-scope:')&&!item.startsWith(SOURCE_TAG_PREFIX)&&!item.startsWith(PROPERTY_TAG_PREFIX));
@@ -2127,15 +2130,16 @@ async function categoryList(){
       notes:attributes.notes||null,
       types:hasExpense||hasIncome?[...(hasExpense?['expense']:[]),...(hasIncome?['income']:[])]:unknownTypes(attributes.name),
       capital:isCapitalCategory(attributes.name),
+      debt:isDebtCategory(attributes.name),
       usage:{expense:usage.expense.get(attributes.name)||0,income:usage.income.get(attributes.name)||0}
     };
   }).filter(item=>item.name);
   // Hạng mục thu chung (ví dụ "Được cho/tặng") luôn có để chọn dù hồ sơ này chưa tạo: Firefly tự tạo hạng mục theo tên khi lưu giao dịch đầu tiên.
   const present=new Set(data.map(item=>invest.norm(item.name)));
-  for(const name of typeDefaults.income||[])if(!present.has(invest.norm(name))){present.add(invest.norm(name));data.push({id:null,name,notes:null,types:['income'],capital:isCapitalCategory(name),usage:{expense:0,income:0}})}
+  for(const name of typeDefaults.income||[])if(!present.has(invest.norm(name))&&!isDebtCategory(name)){present.add(invest.norm(name));data.push({id:null,name,notes:null,types:['income'],capital:isCapitalCategory(name),debt:false,usage:{expense:0,income:0}})}
   // Hạng mục cha chi trong taxonomy cũng luôn có để chọn (vd. "Từ thiện", "Đồ công nghệ" ở hồ sơ chưa dùng lần nào); trừ hạng mục vay/nợ (có tab riêng) và hạng mục thu.
   const debtNames=new Set((healthConfig.debtCategories||[]).map(invest.norm));
-  for(const parent of categoryTaxonomy.categories||[]){const name=parent.name;if(!present.has(invest.norm(name))&&!debtNames.has(invest.norm(name))&&!incomeNames.has(invest.norm(name))){present.add(invest.norm(name));data.push({id:null,name,notes:null,types:['expense'],capital:false,usage:{expense:0,income:0}})}}
+  for(const parent of categoryTaxonomy.categories||[]){const name=parent.name;if(!present.has(invest.norm(name))&&!debtNames.has(invest.norm(name))&&!incomeNames.has(invest.norm(name))){present.add(invest.norm(name));data.push({id:null,name,notes:null,types:['expense'],capital:false,debt:false,usage:{expense:0,income:0}})}}
   categoryCaches.set(cacheKey,{data,expires:Date.now()+5*60*1000});
   return withCategoryFlags(data);
 }
@@ -2200,7 +2204,7 @@ async function groupCategoryList(){
   for(const list of await eachMember(()=>categoryList()))for(const item of list){
     const key=invest.norm(item.name),row=merged.get(key);
     if(!row){merged.set(key,{...item,types:[...item.types],usage:{...item.usage}});continue}
-    row.types=[...new Set([...row.types,...item.types])];row.capital=row.capital||item.capital;
+    row.types=[...new Set([...row.types,...item.types])];row.capital=row.capital||item.capital;row.debt=row.debt||item.debt;
     row.usage={expense:row.usage.expense+item.usage.expense,income:row.usage.income+item.usage.income};
   }
   return [...merged.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi'));
@@ -2277,7 +2281,7 @@ async function handleApi(req, res, url) {
   if(groupMembers()&&req.method!=='GET'&&!/^\/api\/(refresh|profiles\/select|category-groups|profile-groups(\/[^/]+)?|profile-roles\/[^/]+|group-budget(\/(reset|clear))?|settings\/inflation|health\/runway-plan|goals(\/import|\/\d+(\/entries(\/\d+)?|\/contribution|\/contribute|\/share)?)?|category-review\/(keep|apply)|gifts\/(import|links|ignore|given|people(\/\d+(\/merge|\/given(\/\d+)?)?)?|events\/\d+))$/.test(url.pathname))throw Object.assign(new Error('Hồ sơ tổng hợp chỉ để xem. Hãy chọn hồ sơ cụ thể để ghi chép.'),{status:403});
   if(req.method==='GET'&&url.pathname==='/api/category-taxonomy')return json(res,200,{data:categoryTaxonomy});
   // Luật chọn hạng mục dùng chung (gợi ý khi nhập, cố vấn/MCP biết chọn đúng hạng mục) và gợi ý cho một diễn giải.
-  if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),aliases:categoryTaxonomy.aliases||{}}})}
+  if(req.method==='GET'&&url.pathname==='/api/category-rules'){const rules=categoryRules();return json(res,200,{data:{rules:rules.rules().map(({pattern,...rule})=>rule),examples:rules.examples(),parents:rules.parents().filter(name=>!rules.isSpecial(name)&&rules.isValid(name)),special:rules.parents().filter(name=>rules.isSpecial(name)),debt:healthConfig.debtCategories||[],aliases:categoryTaxonomy.aliases||{}}})}
   // ---- Sổ hiếu hỉ ----
   if(url.pathname==='/api/gifts/template'&&req.method==='GET'){const body=Buffer.from(giftsLib.templateCsv(),'utf8');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':"attachment; filename=\"so-hieu-hi-mau.csv\"",'Content-Length':body.length,'Cache-Control':'no-store'});return res.end(body)}
   if(/^\/api\/gifts(\/|$)/.test(url.pathname)){
@@ -2643,6 +2647,9 @@ async function handleApi(req, res, url) {
     const input=await readJsonBody(req),id=accountMatch[1],current=await firefly(`/accounts/${id}`),attributes=current.data?.attributes||{};
     const payload={name:String(input.name??attributes.name).trim(),type:attributes.type,active:typeof input.active==='boolean'?input.active:attributes.active};
     if(attributes.account_role)payload.account_role=attributes.account_role;
+    if(attributes.liability_type)payload.liability_type=attributes.liability_type;
+    if(attributes.liability_direction)payload.liability_direction=attributes.liability_direction;
+    if(attributes.liability_type||attributes.liability_direction){payload.interest=attributes.interest!=null?String(attributes.interest):'0';payload.interest_period=attributes.interest_period||'monthly'}
     // Firefly bắt buộc hai trường này với thẻ tín dụng (ccAsset); thẻ tạo từ lâu có thể chưa có nên điền mặc định.
     if(attributes.account_role==='ccAsset'){payload.credit_card_type=attributes.credit_card_type||'monthlyFull';payload.monthly_payment_date=String(attributes.monthly_payment_date||'').slice(0,10)||new Date().toISOString().slice(0,10)}
     if(attributes.currency_code)payload.currency_code=attributes.currency_code;
@@ -2999,6 +3006,7 @@ async function handleApi(req, res, url) {
   }
   // Tạo người vay / người cho vay ngay trong tab Cho vay / Đi vay. Giống các khoản nợ đang có: loại Debt, lãi 0, không có số dư đầu kỳ
   // (khoản vay đầu tiên ghi bằng giao dịch Cho vay / Đi vay để có ngày và nguồn tiền rõ ràng). direction: credit = người khác nợ mình, debit = mình nợ người khác.
+  const isLiabilityAttributes=attributes=>['liability','liabilities','debt','loan','mortgage'].includes(String(attributes?.type||'').toLowerCase())||Boolean(attributes?.liability_type||attributes?.liability_direction);
   if(req.method==='POST'&&url.pathname==='/api/debt-accounts'){
     const input=await readJsonBody(req),name=String(input.name||'').replace(/\s+/g,' ').trim().slice(0,100),direction=input.direction;
     if(!name)throw badRequest('Vui lòng nhập tên.');
@@ -3006,6 +3014,42 @@ async function handleApi(req, res, url) {
     if((await getAccounts('liabilities')).some(item=>item.name.trim().toLowerCase()===name.toLowerCase()))throw badRequest(`Đã có khoản nợ tên “${name}”. Hãy chọn tài khoản đó trong danh sách.`);
     const result=await firefly('/accounts',{method:'POST',body:JSON.stringify({name,type:'liability',liability_type:'debt',liability_direction:direction,interest:'0',interest_period:'monthly',currency_code:'VND',active:true,include_net_worth:true})});
     clearProfileCaches();return json(res,201,{data:account(result.data)});
+  }
+  const debtAccountMatch=url.pathname.match(/^\/api\/debt-accounts\/(\d+)$/);
+  if(debtAccountMatch&&req.method==='PUT'){
+    const id=debtAccountMatch[1],input=await readJsonBody(req),name=String(input.name||'').replace(/\s+/g,' ').trim().slice(0,100);
+    if(!name)throw badRequest('Vui lòng nhập tên.');
+    const current=await firefly(`/accounts/${id}`),attributes=current.data?.attributes||{};
+    if(!isLiabilityAttributes(attributes))throw badRequest('Tài khoản này không phải tài khoản nợ / cho vay.');
+    if(internalLoanLib.parseAccountMarker(attributes.notes))throw badRequest('Đây là sổ công nợ nội bộ gắn với hồ sơ thành viên, không sửa tên thủ công.');
+    if((await getAccounts('liabilities')).some(item=>String(item.id)!==id&&item.name.trim().toLowerCase()===name.toLowerCase()))throw badRequest(`Đã có khoản nợ tên “${name}”. Hãy chọn tên khác.`);
+    const payload={
+      name,
+      type:attributes.type||'liability',
+      currency_code:attributes.currency_code||'VND',
+      liability_type:attributes.liability_type||'debt',
+      liability_direction:attributes.liability_direction||'credit',
+      interest:attributes.interest!=null?String(attributes.interest):'0',
+      interest_period:attributes.interest_period||'monthly',
+      active:attributes.active!==false,
+      include_net_worth:attributes.include_net_worth!==false,
+      ...(attributes.notes?{notes:attributes.notes}:{})
+    };
+    const result=await firefly(`/accounts/${id}`,{method:'PUT',body:JSON.stringify(payload)});
+    clearProfileCaches();return json(res,200,{data:account(result.data)});
+  }
+  if(debtAccountMatch&&req.method==='DELETE'){
+    const id=debtAccountMatch[1],current=await firefly(`/accounts/${id}`),attributes=current.data?.attributes||{};
+    if(!isLiabilityAttributes(attributes))throw badRequest('Tài khoản này không phải tài khoản nợ / cho vay.');
+    if(internalLoanLib.parseAccountMarker(attributes.notes))throw badRequest('Đây là sổ công nợ nội bộ gắn với hồ sơ thành viên, không xóa thủ công.');
+    const txns=await firefly(`/accounts/${id}/transactions?limit=1`);
+    const totalTxns=Number(txns.meta?.pagination?.total??(txns.data||[]).length)||0;
+    if(totalTxns>0||Math.abs(Number(attributes.current_balance||0))>0.5){
+      throw Object.assign(new Error(`Không thể xóa “${attributes.name}” vì đang có ${totalTxns>0?`${totalTxns} giao dịch`:'số dư'} liên quan. Hãy đổi tên trực tiếp, hoặc xóa các giao dịch liên quan trước rồi xóa.`),{status:409});
+    }
+    await firefly(`/accounts/${id}`,{method:'DELETE'});
+    store.setDebtOverride(profileKey(),id,null,null);
+    clearProfileCaches();res.writeHead(204);return res.end();
   }
   if (req.method === 'GET' && url.pathname === '/api/accounts') {
     const requested = url.searchParams.get('type');

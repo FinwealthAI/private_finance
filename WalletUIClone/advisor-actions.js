@@ -91,25 +91,28 @@ const findByNameOptional=(list,ref,label)=>{
 };
 
 function buildCategoryIndex(categories,taxonomy,rules){
-  // Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn...) chỉ làm bằng nút riêng của app: không cho ghi bằng đề xuất thông thường.
+  // Hạng mục chuyển vốn (Chuyển nội bộ, Góp vốn...) chỉ làm bằng nút riêng của app; hạng mục vay/nợ phải ghi bằng uiType lend/borrow/collect/repay.
   const capital=new Set([...categories.filter(item=>item.capital).map(item=>plain(item.name)),'chuyen noi bo','gop von']);
+  const debtCategories=new Set([...categories.filter(item=>item.debt).map(item=>plain(item.name)),...(rules.debt||[]).map(plain),'cho vay','di vay','thu no','tra no','du phong no phai thu']);
   // Chỉ hạng mục cha HỢP LỆ (máy chủ quyết, /api/category-rules: cây hạng mục + hạng mục đặc biệt như Bảo hiểm, Khấu hao...), không phải mọi tên đang có trong Firefly.
-  const categoryNames=[...new Set([...(rules.parents||[]),...(rules.special||[])])].filter(name=>!capital.has(plain(name)));
+  const categoryNames=[...new Set([...(rules.parents||[]),...(rules.special||[])])].filter(name=>!capital.has(plain(name))&&!debtCategories.has(plain(name)));
   const children=new Map((taxonomy.categories||[]).map(item=>[plain(item.name),new Set((item.children||[]).map(child=>child.name))]));
   const childParent=new Map((taxonomy.categories||[]).flatMap(item=>(item.children||[]).map(child=>[plain(child.name),{parent:item.name,child:child.name}])));
   const aliasOf=new Map(Object.entries(rules.aliases||{}).map(([alias,target])=>[plain(alias),target]));
-  return {capital,categoryNames,children,childParent,aliasOf};
+  return {capital,debtCategories,categoryNames,children,childParent,aliasOf};
 }
 function resolveCategory(rawCat,rawSub,at,index,warnings){
-  const {capital,categoryNames,children,childParent,aliasOf}=index;
+  const {capital,debtCategories,categoryNames,children,childParent,aliasOf}=index;
   let wanted=clip(rawCat,80),wantedSub=clip(rawSub,80);
   if(!wanted)return {category:'',subcategory:''};
   if(capital.has(plain(wanted)))throw bad(`${at}: hạng mục "${clip(wanted,40)}" dành cho chuyển nội bộ/góp vốn: hãy dùng nút "Chuyển nội bộ" hoặc "Góp vốn" của app, không ghi bằng đề xuất này.`);
+  if(debtCategories.has(plain(wanted)))throw bad(`${at}: hạng mục "${clip(wanted,40)}" thuộc nghiệp vụ vay/nợ, KHÔNG ghi bằng expense/income. Hãy dùng uiType="lend" (cho vay), "borrow" (đi vay), "collect" (thu nợ) hoặc "repay" (trả nợ) kèm tài khoản nợ tương ứng (nếu người vay/cho vay mới chưa có trong sổ thì truyền createDebtIfMissing=true).`);
   const asChild=categoryNames.some(name=>plain(name)===plain(wanted))?null:childParent.get(plain(wanted));
   if(asChild){
     if(wantedSub&&plain(wantedSub)!==plain(asChild.child))throw bad(`${at}: "${asChild.child}" là hạng mục con của "${asChild.parent}", không đi kèm hạng mục con "${clip(wantedSub,40)}".`);
     warnings.push(`${at}: "${asChild.child}" là hạng mục con nên ghi thành "${asChild.parent} › ${asChild.child}".`);wanted=asChild.parent;wantedSub=asChild.child;
   }else if(aliasOf.has(plain(wanted))){warnings.push(`${at}: hạng mục cũ "${wanted}" ghi thành "${aliasOf.get(plain(wanted))}".`);wanted=aliasOf.get(plain(wanted))}
+  if(debtCategories.has(plain(wanted)))throw bad(`${at}: hạng mục "${clip(wanted,40)}" thuộc nghiệp vụ vay/nợ, KHÔNG ghi bằng expense/income. Hãy dùng uiType="lend"/"borrow"/"collect"/"repay".`);
   const category=categoryNames.find(name=>plain(name)===plain(wanted))||'';
   if(!category)throw bad(`${at}: hạng mục "${clip(rawCat,40)}" không có sẵn trong danh sách hạng mục cha hợp lệ. Chọn một hạng mục cha trong get_categories (không tạo hạng mục mới, không dùng tên hạng mục cũ).`);
   let subcategory='';
@@ -154,6 +157,8 @@ async function proposeTransactions({reader,today,input,email}){
       if(found)return {found,pending:null};
       const allowCreate=Boolean(entry.createDebtIfMissing??input.createDebtIfMissing);
       if(allowCreate&&(allowCreateOverride||['lend','borrow'].includes(uiType))){
+        const inactiveMatch=liabilities.find(item=>item.active===false&&plain(item.name)===plain(raw));
+        if(inactiveMatch)throw bad(`${at}: khoản nợ "${inactiveMatch.name}" đã có nhưng đang ngừng hoạt động.`);
         const debtName=clip(raw,100),debtKey=plain(debtName),direction=directionOverride||(uiType==='lend'?'credit':'debit');
         if(!debtsToCreate.has(debtKey))debtsToCreate.set(debtKey,{name:debtName,direction,key:debtKey});
         return {found:null,pending:{key:debtKey,name:debtName,field:field==='destination'||field==='reimburseFor'?'destinationId':'sourceId'}};

@@ -1154,10 +1154,14 @@
                             <label id="txnDestinationLabel">Tài khoản đích</label>
                             <select class="form-select" id="txnDestinationAccount"></select>
                             <small class="form-hint" id="txnDestinationHint"></small>
-                            <!-- Chỉ hiện ở tab Cho vay / Đi vay; script.js chuyển hai phần tử này sang đúng dòng chứa ô chọn khoản nợ: nút nằm trên dòng nhãn, form thay chỗ ô chọn. -->
-                            <button type="button" class="new-debtor-open" id="txnNewDebtorOpen" hidden>+ <span id="txnNewDebtorLabel">Tạo người vay mới</span></button>
+                            <!-- Chỉ hiện ở các tab vay/nợ; script.js chuyển nhóm nút và form này sang đúng dòng chứa ô chọn khoản nợ. -->
+                            <div class="debtor-actions" id="txnDebtorActions" hidden>
+                                <button type="button" class="debtor-action-btn" id="txnDebtorEdit" title="Đổi tên đối tượng đang chọn" hidden>Sửa tên</button>
+                                <button type="button" class="debtor-action-btn danger" id="txnDebtorDelete" title="Xóa đối tượng đang chọn (chỉ khi chưa có giao dịch)" hidden>Xóa</button>
+                                <button type="button" class="new-debtor-open" id="txnNewDebtorOpen" hidden>+ <span id="txnNewDebtorLabel">Tạo người vay mới</span></button>
+                            </div>
                             <div class="new-debtor-form" id="txnNewDebtorForm" hidden>
-                                <input type="text" class="form-input" id="txnNewDebtorName" maxlength="100" autocomplete="off" aria-label="Tên khoản nợ mới">
+                                <input type="text" class="form-input" id="txnNewDebtorName" maxlength="100" autocomplete="off" aria-label="Tên khoản nợ">
                                 <button type="button" class="new-debtor-save" id="txnNewDebtorSave">Tạo</button>
                                 <button type="button" class="new-debtor-cancel" id="txnNewDebtorCancel">Hủy</button>
                             </div>

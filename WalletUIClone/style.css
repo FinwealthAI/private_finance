@@ -1210,6 +1210,12 @@ html, body {
 .debt-quick-action { display:flex; align-items:center; gap:6px; min-width:92px; justify-content:center; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#475569; padding:7px 10px; font:500 12px Inter,sans-serif; cursor:pointer; }
 .debt-quick-action:hover { border-color:var(--primary); color:var(--primary); background:var(--primary-light); }
 .debt-quick-action i { width:15px; height:15px; }
+.debt-row-tools { display:flex; align-items:center; gap:4px; flex:none; }
+.debt-icon-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text-muted); cursor:pointer; padding:0; }
+.debt-icon-btn:hover { background:#fff; border-color:#cbd5e1; color:var(--primary); }
+.debt-icon-btn.danger:hover { border-color:#fecaca; background:#fef2f2; color:#dc2626; }
+.debt-icon-btn i { width:15px; height:15px; }
+.group-readonly .debt-row-tools { display:none!important; }
 .debt-row:hover { background: var(--surface-hover); }
 .debt-avatar {
     width: 38px; height: 38px;
@@ -2450,9 +2456,14 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
 .bs-flag label+label{margin-top:6px}
 @media (max-width:860px){.bs-edit .amount-input{width:100%}.bs-group select{min-width:0;width:100%}}
 
-/* "+ Tạo người vay mới" ở tab Cho vay / Đi vay: nút nằm trên dòng nhãn (bên phải), bấm vào thì form tên thay đúng chỗ ô chọn nên chiều cao hàng không đổi. */
-#addTxnModal[data-txn-type="lend"] #txnDestinationRow, #addTxnModal[data-txn-type="borrow"] #txnSourceRow { position:relative; }
-.new-debtor-open[hidden], .new-debtor-form[hidden], #addTxnModal select[hidden] { display:none; }
+/* "+ Tạo người vay mới" / Sửa tên / Xóa ở các tab vay/nợ: nhóm nút nằm trên dòng nhãn (bên phải), bấm vào thì form tên thay đúng chỗ ô chọn nên chiều cao hàng không đổi. */
+#addTxnModal[data-txn-type="lend"] #txnDestinationRow, #addTxnModal[data-txn-type="repay"] #txnDestinationRow, #addTxnModal[data-txn-type="borrow"] #txnSourceRow, #addTxnModal[data-txn-type="collect"] #txnSourceRow { position:relative; }
+.debtor-actions[hidden], .debtor-action-btn[hidden], .new-debtor-open[hidden], .new-debtor-form[hidden], #addTxnModal select[hidden] { display:none; }
+.debtor-actions { position:absolute; top:0; right:0; display:flex; align-items:center; gap:10px; }
+.debtor-actions .new-debtor-open { position:static; }
+.debtor-action-btn { border:0; background:transparent; padding:0; color:var(--text-muted); font:500 13px/24px Inter,sans-serif; cursor:pointer; }
+.debtor-action-btn:hover { color:var(--primary); text-decoration:underline; }
+.debtor-action-btn.danger:hover { color:#dc2626; }
 .new-debtor-open { position:absolute; top:0; right:0; border:0; background:transparent; padding:0; color:#0098d7; font:600 14px/24px Inter,sans-serif; cursor:pointer; }
 .new-debtor-open:hover { text-decoration:underline; }
 .new-debtor-form { display:flex; gap:8px; align-items:center; }
@@ -3659,4 +3670,6 @@ button.gb-head:hover strong,button.gb-head:focus-visible strong{text-decoration:
   #page-reports .debt-row > .debt-level { grid-column:1; grid-row:3; justify-self:start; width:calc(100% - 48px); max-width:240px; min-height:40px; margin-left:48px; font-size:16px; }
   #page-reports .debt-row > .debt-quick-action { grid-column:2; grid-row:2; align-self:center; width:44px; height:44px; min-width:44px; padding:0; }
   #page-reports .debt-row > .debt-level ~ .debt-quick-action { grid-row:2 / span 2; }
+  #page-reports .debt-row > .debt-row-tools { grid-column:2; grid-row:3; justify-self:end; }
+  #page-reports .debt-row > .debt-amount.muted ~ .debt-row-tools { grid-row:2; }
 }

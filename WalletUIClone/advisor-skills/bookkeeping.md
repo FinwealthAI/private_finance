@@ -6,7 +6,7 @@ Loại giao dịch (uiType) của app:
 - expense: chi tiêu (rút từ tài khoản nguồn, đích là "chi tiêu khác").
 - income: thu nhập (vào tài khoản đích, nguồn là "Thu nhập khác").
 - transfer: chuyển khoản giữa các tài khoản của chính người dùng (không phải thu/chi). Trả thẻ tín dụng là chuyển khoản từ tài khoản ngân hàng vào tài khoản thẻ.
-- lend / borrow / collect / repay: cho vay, đi vay, thu nợ, trả nợ; cần tài khoản nợ tương ứng (người vay/người cho vay), không phải thu/chi.
+- lend / borrow / collect / repay: cho vay, đi vay, thu nợ, trả nợ; cần tài khoản nợ tương ứng (người vay/người cho vay), KHÔNG bao giờ ghi bằng expense/income hay chọn hạng mục Cho vay/Đi vay/Thu nợ/Trả nợ. Nếu người vay (lend) hoặc người cho vay (borrow) là đối tượng mới chưa có trong get_accounts, truyền tên mới cùng `createDebtIfMissing: true` để đề xuất tạo tài khoản nợ mới đúng chuẩn cùng giao dịch.
 Chuyển nội bộ giữa hồ sơ, góp vốn, chuyển vào/ra Quỹ đen KHÔNG làm bằng propose_transactions: hướng dẫn người dùng dùng nút "Chuyển nội bộ" hoặc "Góp vốn" của app.
 
 Quy tắc ghi:
