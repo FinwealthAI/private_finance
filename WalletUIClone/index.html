@@ -1103,10 +1103,15 @@
                         <div class="form-row" id="txnCategoryRow">
                             <div class="category-select-grid">
                                 <div class="category-select-field">
-                                    <label for="txnCategory">Hạng mục cha</label>
-                                    <select class="form-select" id="txnCategory">
-                                        <option value="">Đang tải hạng mục...</option>
-                                    </select>
+                                    <label for="txnCategorySearch">Hạng mục cha</label>
+                                    <div class="gift-combo" id="txnCategoryCombo">
+                                        <input type="hidden" id="txnCategory" value="">
+                                        <div class="gift-combo-input">
+                                            <input type="text" class="form-input" id="txnCategorySearch" placeholder="Gõ tìm hạng mục (vd. trang phục, quần áo)..." autocomplete="off">
+                                            <button type="button" class="gift-combo-clear" id="txnCategoryClear" aria-label="Bỏ chọn hạng mục" title="Bỏ chọn" hidden>&times;</button>
+                                        </div>
+                                        <div class="gift-combo-menu" id="txnCategoryMenu" hidden></div>
+                                    </div>
                                 </div>
                                 <div class="category-select-field">
                                     <label for="txnSubcategory">Hạng mục con</label>

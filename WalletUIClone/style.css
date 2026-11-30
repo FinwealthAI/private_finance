@@ -1355,7 +1355,7 @@ html, body {
 .gift-combo-menu { position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;max-height:230px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.14);padding:4px; }
 .gift-combo-item { display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:9px 11px;border:0;border-radius:7px;background:transparent;text-align:left;font:14px Inter,sans-serif;color:#1e293b;cursor:pointer; }
 .gift-combo-item:hover,.gift-combo-item.active { background:#e6f6fd;color:#007bb5; }
-.gift-combo-item small { color:#64748b;font-size:12px;white-space:nowrap; }
+.gift-combo-item small { color:#64748b;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%; }
 .gift-combo-empty { padding:10px 12px;font-size:13px;color:#64748b;display:flex;justify-content:space-between;align-items:center;gap:8px; }
 .gift-combo-empty button { border:0;background:transparent;color:#0098d7;font-weight:600;cursor:pointer;padding:0; }
 .date-picker-field { position:relative; }
