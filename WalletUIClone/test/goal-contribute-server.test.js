@@ -128,7 +128,8 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
 
   await t.test('Chuyển vào sổ gắn một phần (cùng hồ sơ): một giao dịch chuyển khoản, phần chia được cộng',async()=>{
     const before=transfers().length;
-    const res=await call('POST',`/api/goals/${bossGoal}/contribute`,{profile:P.boss,body:{way:'move',source:`${P.boss}:10`,target:`${P.boss}:249`,amount:5e6,date:'2026-11-19',note:'thưởng'}});
+    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const res=await call('POST',`/api/goals/${bossGoal}/contribute`,{profile:P.boss,body:{way:'move',source:`${P.boss}:10`,target:`${P.boss}:249`,amount:5e6,date:today,note:'thưởng'}});
     assert.equal(res.status,200,res.raw);assert.equal(res.body.data.route,'same');
     assert.equal(transfers().length,before+1);
     assert.equal(goalOf(P.boss,bossGoal).links[0].amount,25e6);
