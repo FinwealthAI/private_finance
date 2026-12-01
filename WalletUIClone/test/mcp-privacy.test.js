@@ -294,7 +294,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
       profileId:'prof-boss-real-id',kind:'life',name:'AIA Khỏe Trọn Vẹn',insurer:'AIA',policyNo:'AIA-UL-998877',
       policyholder:'Phan Trung Tín',insured:'Phan Trung Tín',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',
       startDate:'2020-01-01',endDate:null,status:'active',premiumAmount:30_000_000,premiumPeriod:'year',anchorDate:null,
-      graceDays:0,mandatoryYears:3,sumAssured:2_000_000_000,asset:true,accountId:null,openingCost:0,assumedRate:null,
+      graceDays:0,mandatoryYears:3,sumAssured:2_000_000_000,asset:1,accountId:null,openingCost:0,assumedRate:null,
       adminFeeMonth:0,guarantee:null,costSchedule:null,benefits:null,notes:''
     });
     appStore.saveInsuranceClaim(null,{contractId:cid,claimNo:'CLM-2026-0042',treatmentDate:'2026-10-10',endDate:null,approvedDate:null,facility:'Bệnh viện Vinmec',diagnosis:'Khám',claimed:5_000_000,approved:4_500_000,status:'approved',note:'',source:'hoa-don.pdf',lines:[]});
