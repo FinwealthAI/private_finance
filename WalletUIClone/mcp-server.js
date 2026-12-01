@@ -13,6 +13,7 @@ const tools=require('./mcp-tools');
 const {createOAuth}=require('./mcp-oauth');
 const {createReader,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
+const {parsePrivacyConfig,resolvePrivacy,loadDbSecrets}=require('./mcp-privacy');
 
 const SERVER_INFO={name:'personal-finwealth',title:'Personal Finwealth',version:'1.0.0'};
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]']);
@@ -30,7 +31,8 @@ function loadConfig(env=process.env){
     ratePerMinute:Number(env.MCP_RATE_PER_MINUTE)||60,sessionTtlMs:6*3600_000,timeZone:env.TZ||'Asia/Ho_Chi_Minh',
     // Có proxy tin cậy đứng trước (vd. Tailscale Funnel, Caddy) và proxy đó ghi X-Forwarded-For: đặt MCP_TRUST_PROXY=1 để giới hạn số lần nhập sai mã ghép nối theo IP thật của người gọi.
     // Không đặt thì dùng địa chỉ kết nối TCP; sau cổng Docker đó thường là một địa chỉ chung cho mọi người gọi, nên giới hạn theo địa chỉ thực chất thành giới hạn chung.
-    trustProxy:env.MCP_TRUST_PROXY==='1'
+    trustProxy:env.MCP_TRUST_PROXY==='1',
+    privacy:parsePrivacyConfig(env)
   };
 }
 
@@ -110,14 +112,15 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     const wanted=new Set(grant.allowedScopes.map(item=>plain(item)));
     return item=>wanted.has(plain(item.id))||wanted.has(plain(item.name));
   };
-  async function callTool(grant,name,args){
+  async function callTool(grant,name,args,privacy){
     if(!limiter.take(grant.id))return {content:`Quá nhiều lượt gọi công cụ (tối đa ${config.ratePerMinute} mỗi phút). Hãy đợi một lát rồi thử lại.`,isError:true};
     const started=Date.now();
     let result;
     try{
       // Kết nối MCP không có "hồ sơ đang xem": công cụ đọc không truyền scope dùng phạm vi mặc định của kết nối (đặt bằng mcp-admin --default), mặc định là nhóm gia đình.
       const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
-      result=await tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id}});
+      const dbSecrets=privacy?.strict?loadDbSecrets(config.dbFile):null;
+      result=await tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id},privacy,dbSecrets,grantEmail:grant.email});
       if(result.code==='unauthenticated'&&sessions.wasKilled(grant)){
         store.revoke({id:grant.id},'session_killed');sessions.forget(grant.id);
         result={isError:true,content:'Quyền truy cập của kết nối này đã bị thu hồi vì phiên Personal Finwealth của tài khoản đã bị đăng xuất. Hãy tạo kết nối mới (mcp-admin.js).'};
@@ -141,10 +144,11 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     let body;
     try{body=JSON.parse(await readBody(req,1_000_000))}
     catch(error){return json(res,error.status||400,failure(null,error.status===413?CODE.request:CODE.parse,error.status===413?'Dữ liệu quá lớn.':'JSON không hợp lệ.'))}
-    const {grant}=found;
+    const {grant}=found,privacy=resolvePrivacy(config.privacy,grant);
     const reply=await protocol.handle({body,headers:req.headers,context:{
-      tools:()=>tools.toolsFor(grant),hasTool:name=>tools.hasTool(grant,name),callTool:(name,args)=>callTool(grant,name,args),
-      prompts:()=>tools.promptList(grant),getPrompt:(name,args)=>tools.promptGet(grant,name,args)
+      instructions:()=>tools.instructionsFor(privacy),
+      tools:()=>tools.toolsFor(grant,privacy),hasTool:name=>tools.hasTool(grant,name,privacy),callTool:(name,args)=>callTool(grant,name,args,privacy),
+      prompts:()=>tools.promptList(grant,privacy),getPrompt:(name,args)=>tools.promptGet(grant,name,args,privacy)
     }});
     if(!reply.body){res.writeHead(reply.status,{'Cache-Control':'no-store'});return res.end()}
     return json(res,reply.status,reply.body);
@@ -184,7 +188,7 @@ function start(){
   store.purge();
   const app=createMcpApp({config,store,sessions}),server=http.createServer(app.handler);
   const timer=setInterval(()=>{try{store.purge()}catch(error){console.error(`mcp purge: ${error.message}`)}},6*3600_000);timer.unref();
-  server.listen(config.port,config.bind,()=>console.log(`Personal Finwealth MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, hosts: ${[...config.allowedHosts].join(', ')})`));
+  server.listen(config.port,config.bind,()=>console.log(`Personal Finwealth MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, privacy: ${config.privacy.mode}, hosts: ${[...config.allowedHosts].join(', ')})`));
   const stop=()=>{clearInterval(timer);server.close(()=>{try{store.close()}catch{}process.exit(0)});setTimeout(()=>process.exit(0),3000).unref()};
   process.on('SIGTERM',stop);process.on('SIGINT',stop);
 }

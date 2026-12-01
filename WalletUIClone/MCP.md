@@ -8,7 +8,7 @@ Nền tảng chat ──(MCP, Bearer token / OAuth)──▶ wallet_mcp ──(A
  Cursor, VS Code...
 ```
 
-Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protocol.js` (JSON-RPC, hai thế hệ giao thức), `mcp-tools.js` (danh mục công cụ, lời nhắc), `mcp-oauth.js` (OAuth), `mcp-store.js` (bảng `mcp_*`), `mcp-admin.js` (lệnh quản trị), `mcp-stdio.js` (cầu nối stdio). Không thêm thư viện ngoài.
+Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protocol.js` (JSON-RPC, hai thế hệ giao thức), `mcp-tools.js` (danh mục công cụ, lời nhắc), `mcp-privacy.js` (bảo mật PII 4 lớp), `mcp-oauth.js` (OAuth), `mcp-store.js` (bảng `mcp_*`), `mcp-admin.js` (lệnh quản trị), `mcp-stdio.js` (cầu nối stdio). Không thêm thư viện ngoài.
 
 ## Mô hình an toàn
 
@@ -22,7 +22,11 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 - **Chỉ băm được lưu**: token, mã ghép nối, refresh token.
 - Kiểm tra `Host` và `Origin` (chống DNS rebinding), cổng chỉ công bố ở `127.0.0.1` và IP Tailscale như wallet-ui. Kết quả công cụ bọc trong `<ket_qua_cong_cu>` và thoát ký tự `<`, nên diễn giải giao dịch chứa chữ giống chỉ thị không thoát ra ngoài khối dữ liệu.
 
-**Dữ liệu đi đâu.** Khác với trang Cố vấn (dùng khóa API của bạn), khi nối vào claude.ai hay ChatGPT thì số liệu bạn hỏi được gửi tới nhà cung cấp nền tảng đó, theo chính sách của họ. Số tài khoản/thẻ dài đã được che (giữ 4 số cuối). Hãy dùng `--profiles` để loại phần không muốn rời máy.
+**Dữ liệu đi đâu & bảo mật PII 4 lớp (`MCP_PRIVACY_MODE=strict`, mặc định bật).** Khác với trang Cố vấn nội bộ (giữ nguyên toàn bộ dữ liệu để dùng với AI local), khi nối MCP vào claude.ai / ChatGPT / Cursor thì dữ liệu đi qua 4 lớp bảo vệ tại `mcp-privacy.js`:
+1. **Bí danh hoá chỉ tên thành viên:** hồ sơ cá nhân, người được bảo hiểm, con cái được đổi sang bí danh (`MCP_MEMBER_ALIASES`, hoặc mặc định `P1`, `P2`…) kèm id mờ (`p1`, `p2`…). Tên nhóm/quỹ (như `Cả nhà`, `Quỹ đen`, hồ sơ chung) **giữ nguyên**. Tham số `scope` chỉ nhận bí danh/id mờ của thành viên hoặc tên nhóm — từ chối tên thật và không liệt kê tên thật trong thông báo lỗi.
+2. **Cắt / che định danh tài chính & hành chính:** ẩn ngày sinh chính xác (giữ tuổi), email, số hợp đồng bảo hiểm (`policyNo` → `hasPolicyNo: true`), mã bồi thường (`claimNo` → `hasClaimNo: true`), tên chủ hợp đồng/người thụ hưởng, `ref.last4`/`ref.accountNo` của thẻ, tên file đính kèm, và ẩn danh tên đối tác vay/cho vay (`Đối tác #1`, `Đối tác #2`…). **Toàn bộ số liệu tài chính (số dư, số tiền, tỷ lệ %, ngày giao dịch, quyền lợi, ước tính lương hưu…) được giữ nguyên.**
+3. **Quét & che PII đệ quy trên mọi JSON, diễn giải tự do và thông báo lỗi:** tự nạp động tên thật, ngày sinh, số hợp đồng, mã bồi thường, email từ SQLite; che thêm SĐT VN (`[SDT]`), CCCD/CMND (`[CCCD]`), BHYT (`[BHYT]`), email (`[EMAIL]`), địa chỉ có nhãn (`[ĐỊA_CHỈ]`), STK/số thẻ/mã TK CK (`[STK]`) mà không làm hỏng số tiền, tỷ lệ %, ngày giao dịch hay tên cửa hàng (`PAYOO-...`).
+4. **Chặn công cụ nhạy cảm khi `strict`:** ẩn toàn bộ công cụ ghi sổ (`propose_*`, `confirm_proposal`, `discard_proposal`), `audit_card_statement`, `audit_account_statement` và `tra_so_hieu_hi` (có thể mở lại riêng bằng `MCP_PRIVACY_HIDE_HIEU_HI=0`). Có thể ghi đè chế độ riêng tư theo từng kết nối bằng `mcp-admin.js ... --privacy off|strict`. Hãy kết hợp `--profiles` để loại phần không muốn rời máy.
 
 ## Bật dịch vụ
 
@@ -135,6 +139,11 @@ Chưa làm: xác nhận ghi sổ bằng elicitation/MRTR (client được hỏi 
 | `MCP_RATE_PER_MINUTE` | `60` | Giới hạn lượt gọi công cụ mỗi kết nối |
 | `MCP_BIND` | `127.0.0.1` | Địa chỉ nghe (compose đặt `0.0.0.0` trong container) |
 | `MCP_TRUST_PROXY` | (tắt) | `1`: lấy IP người gọi từ phần tử cuối của `X-Forwarded-For` (chỉ bật khi có proxy tin cậy ghi header này) để giới hạn nhập sai mã ghép nối theo từng IP |
+| `MCP_PRIVACY_MODE` | `strict` | `strict` (bật 4 lớp ẩn PII, chỉ đọc) hoặc `off` (hiện đủ dữ liệu & cho phép ghi nếu kết nối có `--write`) |
+| `MCP_MEMBER_ALIASES` | (rỗng) | Bảng bí danh thành viên dạng `id_hoac_ten=Bí danh,...` (vd. `Boss=Chồng,Madam=Vợ`); thành viên chưa khai tự gán `P1`, `P2`… |
+| `MCP_PRIVACY_HIDE_HIEU_HI` | `1` | `1`: ẩn công cụ `tra_so_hieu_hi` ở chế độ `strict`; đặt `0` để bật lại |
+| `MCP_PRIVACY_HIDE_FACILITY` | `0` | `1`: ẩn tên cơ sở khám trong hồ sơ bồi thường bảo hiểm (`[Cơ sở y tế]`) |
+| `MCP_PRIVACY_TX_SUMMARY_ONLY` | `0` | `1`: trong `search_transactions` chỉ trả tổng hợp (`totals`, `breakdown`), bỏ danh sách chi tiết `transactions` |
 
 ## Kiểm thử
 

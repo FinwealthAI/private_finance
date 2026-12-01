@@ -34,7 +34,8 @@ test('chọn mặc định: nhóm chứa hồ sơ riêng, bỏ nhóm có quỹ r
 async function boot(){
   const wallet=await startFakeWallet(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-mcp-default-')),file=path.join(dir,'test.db');
   openDatabase(file);const store=openMcpStore(file);
-  const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1'});
+  // Kiểm thử phạm vi mặc định & ghi sổ chạy ở chế độ off; chế độ strict mặc định kiểm ở test/mcp-privacy.test.js.
+  const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1',MCP_PRIVACY_MODE:'off'});
   const sessions={cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_MADAM),wasKilled:()=>false,forget(){}};
   const server=http.createServer(createMcpApp({config,store,sessions}).handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

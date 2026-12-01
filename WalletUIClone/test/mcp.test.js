@@ -25,7 +25,8 @@ async function boot({env={},realSessions=false}={}){
   const expires=new Date(Date.now()+3600e3).toISOString();
   appStore.createAuthSession({tokenHash:crypto.randomBytes(32).toString('hex'),email:OWNER_EMAIL,owner:true,profileIds:[],expiresAt:expires});
   appStore.createAuthSession({tokenHash:crypto.randomBytes(32).toString('hex'),email:MADAM_EMAIL,owner:false,profileIds:['madam'],expiresAt:expires});
-  const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1',...env});
+  // Kiểm thử giao thức/ghi sổ đầy đủ chạy với MCP_PRIVACY_MODE=off; chế độ strict mặc định được kiểm riêng ở test/mcp-privacy.test.js.
+  const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1',MCP_PRIVACY_MODE:'off',...env});
   // Phiên giả: ánh xạ thẳng email → phiên đã có trong API ví giả (API giả chỉ biết hai mã phiên cố định).
   const sessions=realSessions?createWalletSessions({appStore,ttlMs:config.sessionTtlMs}):{cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_MADAM),wasKilled:()=>false,forget(){}};
   const app=createMcpApp({config,store,sessions}),server=http.createServer(app.handler);

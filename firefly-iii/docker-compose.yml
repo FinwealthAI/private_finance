@@ -100,6 +100,10 @@ services:
       WALLET_UI_URL: http://wallet-ui:8080
       WALLET_DB_FILE: /data/db/wallet-ui.db
       ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+      # Chế độ riêng tư 4 lớp cho MCP (strict: ẩn tên thật/ngày sinh/email/STK/CCCD/SĐT/số HĐ, chỉ bí danh thành viên, giữ nguyên nhóm/quỹ và số liệu tài chính; off: hiện đủ).
+      MCP_PRIVACY_MODE: strict
+      # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ đen).
+      # MCP_MEMBER_ALIASES: "Boss=Chồng,Madam=Vợ"
       # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): MCP_PUBLIC_URL: https://tinphan-laptop.tail2a402b.ts.net
     volumes:
       - ./import/db:/data/db

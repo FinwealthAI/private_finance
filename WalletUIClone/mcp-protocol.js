@@ -37,13 +37,14 @@ function createProtocol({serverInfo,instructions,capabilities={tools:{listChange
   }
 
   async function dispatch(message,params,modern,context){
+    const activeInstructions=typeof context?.instructions==='function'?context.instructions():instructions;
     switch(message.method){
       case 'initialize':{
         const requested=String(params.protocolVersion||'');
-        return {protocolVersion:LEGACY.includes(requested)?requested:LEGACY[0],capabilities,serverInfo,...(instructions?{instructions}:{})};
+        return {protocolVersion:LEGACY.includes(requested)?requested:LEGACY[0],capabilities,serverInfo,...(activeInstructions?{instructions:activeInstructions}:{})};
       }
       case 'ping':return {};
-      case 'server/discover':return modernOnlyResult({supportedVersions:SUPPORTED,capabilities,...(instructions?{instructions}:{}),...CACHE},modern);
+      case 'server/discover':return modernOnlyResult({supportedVersions:SUPPORTED,capabilities,...(activeInstructions?{instructions:activeInstructions}:{}),...CACHE},modern);
       case 'tools/list':return modernOnlyResult({tools:context.tools(),...(modern?CACHE:{})},modern);
       case 'prompts/list':return modernOnlyResult({prompts:context.prompts(),...(modern?CACHE:{})},modern);
       case 'tools/call':{
