@@ -22,8 +22,8 @@ const SAMPLES=[
   ['Đám cưới Tuấn',['Lễ nghĩa','Weddings']],  // "cưới Tuấn" không có "đám" trùng "cuối tuần" khi bỏ dấu: luật chung chọn tránh nhầm cuối tuần
   ['Kỉ niệm ngày cưới',['Tình yêu','']],
   ['Kỷ niệm cưới 5 năm',['Tình yêu','']],
-  ['Tiêm vắc xin cho Sonic',['Con cái','']],
-  ['Khám bệnh Sonic',['Con cái','']],
+  ['Tiêm vắc xin cho bé',['Con cái','']],
+  ['Khám bệnh cho bé',['Con cái','']],
   ['Mua iPhone 17 Pro',['Đồ công nghệ','']],
   ['Mua IP17Pro cho Vợ',['Đồ công nghệ','']],
   ['Tai nghe Sony',['Đồ công nghệ','']],
@@ -46,7 +46,7 @@ const SAMPLES=[
   ['Thanh toán tín dụng VIB',['Trả nợ','']],
   ['Trả thẻ tháng 12',['Trả nợ','']],
   ['Cắt tóc',['Trang phục','Làm đẹp']],
-  ['Học phí Sonic',['Con cái','Học phí']],
+  ['Học phí của bé',['Con cái','Học phí']],
   // Tiền đi đám người khác theo dịp; thờ cúng là việc nhà mình (Nhà cửa).
   ['Viếng đám tang ba bạn Hùng',['Lễ nghĩa','Thăm hỏi']],
   ['Phúng điếu bác Tư',['Lễ nghĩa','Thăm hỏi']],
@@ -56,7 +56,7 @@ const SAMPLES=[
   ['Đám hỏi Cường',['Lễ nghĩa','Weddings']],
   ['Cúng rằm tháng 7',['Nhà cửa','Thờ cúng']],
   ['Đồ cúng giỗ ông nội',['Nhà cửa','Thờ cúng']],
-  ['Cúng thôi nôi Sonic',['Con cái','']],
+  ['Cúng thôi nôi cho bé',['Con cái','']],
   // Đám cưới của chính hai vợ chồng.
   ['Nhẫn cưới',['Tình yêu','Đám cưới']],
   ['Chuyển in thiệp cưới',['Tình yêu','Đám cưới']],

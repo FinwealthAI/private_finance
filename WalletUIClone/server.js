@@ -40,7 +40,8 @@ const advisorLib=require('./advisor');
 const advisorFiles=require('./advisor-files');
 const advisorActions=require('./advisor-actions');
 const {createReader:createAdvisorReader}=require('./advisor-reader');
-const healthConfig=JSON.parse(fs.readFileSync(path.join(__dirname,'health-config.json'),'utf8'));
+// Mặc định dùng chung + phần riêng của người dùng ở WALLET_CONFIG_DIR/health-config.local.json (xem local-config.js).
+const healthConfig=require('./local-config').loadConfig('health-config.json');
 const categoriesLib=require('./categories');
 const giftsLib=require('./gifts');
 // Luật chọn hạng mục dùng chung (category-rules.json, skill sync-family-expenses cũng đọc file này) và bộ kiểm hạng mục hợp lệ khi ghi.

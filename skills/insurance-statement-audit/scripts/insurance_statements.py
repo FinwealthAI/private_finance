@@ -14,10 +14,12 @@ import sys
 import urllib.request
 
 CONTAINER = "wallet_ui"
-# FINWEALTH_DOCKER_HOST (vd ssh://bot@100.106.119.10) cho docker exec chạy trên máy chủ đang giữ dữ liệu
+# FINWEALTH_DOCKER_HOST (vd ssh://user@may-chu-tailscale) cho docker exec chạy trên máy chủ đang giữ dữ liệu
 # mà không đổi DOCKER_HOST của cả shell; bỏ trống là docker trên máy này.
 DOCKER_ENV = {**os.environ, "DOCKER_HOST": os.environ["FINWEALTH_DOCKER_HOST"]} if os.environ.get("FINWEALTH_DOCKER_HOST") else None
-DEFAULT_PROFILES = "/home/tinphan/workspace/private_finance/firefly-iii/import/profiles.json"
+DEFAULT_PROFILES = os.environ.get("FINWEALTH_PROFILES_FILE") or os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "firefly-iii", "import", "profiles.json")
+)
 LEVEL_TEXT = {"danger": "GẤP", "warn": "CHÚ Ý", "info": "LƯU Ý", "ok": "KHỚP"}
 
 # Chạy trong container: đọc {command, payload} từ biến PAYLOAD, in JSON ra stdout.

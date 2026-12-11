@@ -36,7 +36,7 @@ docker compose up -d --build wallet-mcp
 docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
 ```
 
-`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (bản chính hiện ở finwealth-server: `100.106.119.10:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Finwealth ít nhất một lần (để chụp quyền).
+`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (bản chính hiện ở finwealth-server: `IP-MAY-CHU:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Finwealth ít nhất một lần (để chụp quyền).
 
 ## Tạo kết nối
 
@@ -64,17 +64,17 @@ docker exec -it wallet_mcp node mcp-admin.js audit --limit 50
 
 | Nền tảng | Cách nối | Cần URL công khai? |
 |---|---|---|
-| Claude Code | `claude mcp add --transport http finwealth http://100.106.119.10:8082/mcp --header "Authorization: Bearer fwmcp_..."` | Không |
+| Claude Code | `claude mcp add --transport http finwealth http://IP-MAY-CHU:8082/mcp --header "Authorization: Bearer fwmcp_..."` | Không |
 | Claude Desktop | stdio: xem bên dưới | Không |
 | Cursor, Windsurf, Zed, Cline | stdio (như Claude Desktop) hoặc URL + header Authorization | Không |
-| VS Code (Copilot) | `.vscode/mcp.json`: `{"servers":{"finwealth":{"type":"http","url":"http://100.106.119.10:8082/mcp","headers":{"Authorization":"Bearer fwmcp_..."}}}}` | Không |
+| VS Code (Copilot) | `.vscode/mcp.json`: `{"servers":{"finwealth":{"type":"http","url":"http://IP-MAY-CHU:8082/mcp","headers":{"Authorization":"Bearer fwmcp_..."}}}}` | Không |
 | claude.ai (web, mobile) | Cài đặt › Connectors › thêm connector tùy chỉnh, URL `https://.../mcp`, nhập mã ghép nối | **Có** |
 | ChatGPT | Cài đặt › Apps & Connectors › Advanced › Developer mode, tạo ứng dụng MCP với URL, xác thực OAuth | **Có** |
 | API (Claude/OpenAI MCP connector), bot Telegram/Zalo/Slack dùng LLM | URL + token cố định ở tham số authorization của connector | **Có** |
 
 Các nền tảng thay đổi giao diện thường xuyên; các bước trên theo tài liệu của họ tại thời điểm viết.
 
-Ví dụ dùng địa chỉ Tailscale của finwealth-server (`100.106.119.10`), nơi đang chạy bản chính; máy khác trong tailnet nối thẳng vào đó. Ngay trên máy chủ thì dùng `127.0.0.1:8082`.
+Ví dụ dùng địa chỉ Tailscale của finwealth-server (`IP-MAY-CHU`), nơi đang chạy bản chính; máy khác trong tailnet nối thẳng vào đó. Ngay trên máy chủ thì dùng `127.0.0.1:8082`.
 
 **Claude Desktop / Cursor (stdio).** Cầu nối `mcp-stdio.js` chạy trên máy bạn, chuyển tiếp tới máy chủ qua HTTP kèm token:
 
@@ -83,14 +83,14 @@ Ví dụ dùng địa chỉ Tailscale của finwealth-server (`100.106.119.10`),
   "mcpServers": {
     "finwealth": {
       "command": "node",
-      "args": ["/home/tinphan/workspace/private_finance/WalletUIClone/mcp-stdio.js"],
-      "env": {"FINWEALTH_MCP_URL": "http://100.106.119.10:8082/mcp", "FINWEALTH_MCP_TOKEN": "fwmcp_..."}
+      "args": ["/duong-dan/toi/private_finance/WalletUIClone/mcp-stdio.js"],
+      "env": {"FINWEALTH_MCP_URL": "http://IP-MAY-CHU:8082/mcp", "FINWEALTH_MCP_TOKEN": "fwmcp_..."}
     }
   }
 }
 ```
 
-(Claude Desktop: `~/.config/Claude/claude_desktop_config.json` trên Linux, `~/Library/Application Support/Claude/claude_desktop_config.json` trên macOS.) Máy khác trong tailnet thay `127.0.0.1` bằng `100.96.232.127`.
+(Claude Desktop: `~/.config/Claude/claude_desktop_config.json` trên Linux, `~/Library/Application Support/Claude/claude_desktop_config.json` trên macOS.) Máy khác trong tailnet thay `127.0.0.1` bằng `IP-MAY-CHU`.
 
 ### Đưa ra internet cho claude.ai / ChatGPT (quyết định của bạn)
 

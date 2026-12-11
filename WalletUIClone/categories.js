@@ -14,7 +14,8 @@ const path=require('path');
 const plain=value=>String(value??'').trim().toLowerCase().replace(/đ/g,'d').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const key=value=>String(value??'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
 
-function loadRules(file=path.join(__dirname,'category-rules.json')){return JSON.parse(fs.readFileSync(file,'utf8'))}
+// Không truyền file: mặc định category-rules.json + phần riêng WALLET_CONFIG_DIR/category-rules.local.json (xem local-config.js).
+function loadRules(file){return file?JSON.parse(fs.readFileSync(file,'utf8')):require('./local-config').loadConfig('category-rules.json')}
 
 // Biên dịch luật một lần; luật regex hỏng thì bỏ qua (và báo), không làm sập app.
 function compileRules(data){

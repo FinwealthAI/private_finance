@@ -15,13 +15,14 @@ import urllib.error
 import urllib.request
 
 
-DEFAULT_PROFILES = "/home/tinphan/workspace/private_finance/firefly-iii/import/profiles.json"
-DEFAULT_TAXONOMY = "/home/tinphan/workspace/private_finance/WalletUIClone/category-taxonomy.json"
+REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+DEFAULT_PROFILES = os.environ.get("FINWEALTH_PROFILES_FILE") or os.path.join(REPO_ROOT, "firefly-iii", "import", "profiles.json")
+DEFAULT_TAXONOMY = os.path.join(REPO_ROOT, "WalletUIClone", "category-taxonomy.json")
 # Luật chọn hạng mục theo diễn giải dùng CHUNG với app (gợi ý khi nhập tay, rà soát hằng tháng, cố vấn/MCP).
 # Sửa luật ở file JSON này, không viết cứng ở đây. Ghi đè đường dẫn bằng biến môi trường FINWEALTH_CATEGORY_RULES.
-DEFAULT_RULES = os.environ.get("FINWEALTH_CATEGORY_RULES") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "WalletUIClone", "category-rules.json"
-)
+DEFAULT_RULES = os.environ.get("FINWEALTH_CATEGORY_RULES") or os.path.join(REPO_ROOT, "WalletUIClone", "category-rules.json")
+# Phần riêng của người dùng (cùng chỗ với app, xem WalletUIClone/local-config.js): <thư mục>/category-rules.local.json đè lên mặc định.
+LOCAL_CONFIG_DIR = os.environ.get("WALLET_CONFIG_DIR") or os.path.join(REPO_ROOT, "firefly-iii", "import", "config")
 IMPORT_TAG = "Finwealth sync Quỹ gia đình"
 SUBCATEGORY_TAG_PREFIX = "finwealth-subcategory:"
 OBSERVATION_YEARS = {2025, 2026}
@@ -147,10 +148,24 @@ def asset_id(api, name):
     raise RuntimeError(f"Không tìm thấy tài khoản tài sản {name!r}.")
 
 
+def merge_config(base, override):
+    """Như merge() trong WalletUIClone/local-config.js: object gộp theo khóa, mảng và giá trị đơn thay hẳn."""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return override
+    out = dict(base)
+    for key, value in override.items():
+        out[key] = merge_config(base[key], value) if key in base else value
+    return out
+
+
 def load_rules(filename=DEFAULT_RULES):
     """Đọc category-rules.json: luật hạng mục cha (theo thứ tự, luật đầu tiên khớp thắng) và luật hạng mục con."""
     with open(filename, encoding="utf-8") as handle:
         data = json.load(handle)
+    local = os.path.join(LOCAL_CONFIG_DIR, "category-rules.local.json")
+    if filename == DEFAULT_RULES and not os.environ.get("FINWEALTH_CATEGORY_RULES") and os.path.isfile(local):
+        with open(local, encoding="utf-8") as handle:
+            data = merge_config(data, json.load(handle))
     keyword_rules = [
         {
             "category": rule["category"],

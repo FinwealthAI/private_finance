@@ -1,13 +1,13 @@
 # Finwealth cho iPhone
 
-App chỉ chứa **phần giao diện**. Dữ liệu, đăng nhập Firefly và toàn bộ logic vẫn chạy ở máy chủ `wallet_ui` trên finwealth-server; app mở giao diện từ máy chủ đó qua Tailscale (`http://100.106.119.10:8081`). Nhờ vậy sửa giao diện chỉ cần rebuild container, không phải build lại app.
+App chỉ chứa **phần giao diện**. Dữ liệu, đăng nhập Firefly và toàn bộ logic vẫn chạy ở máy chủ `wallet_ui` trên finwealth-server; app mở giao diện từ máy chủ đó qua Tailscale (`http://IP-MAY-CHU:8081`). Nhờ vậy sửa giao diện chỉ cần rebuild container, không phải build lại app.
 
 Điều kiện dùng app (cả hai cách bên dưới): **Tailscale trên iPhone đang bật** và **laptop đang chạy container `wallet_ui`**. Nếu không, app hiện trang "Không kết nối được" với nút Thử lại.
 
 ## Cách 1 — Thêm vào Màn hình chính (không cần Mac, không cần Apple Developer)
 
 1. Bật Tailscale trên iPhone.
-2. Mở **Safari** (phải là Safari) → `http://100.106.119.10:8081` → đăng nhập.
+2. Mở **Safari** (phải là Safari) → `http://IP-MAY-CHU:8081` → đăng nhập.
 3. Nút Chia sẻ → **Thêm vào MH chính** → Thêm.
 
 Mở từ icon sẽ chạy toàn màn hình như app, có icon Finwealth riêng. Phiên đăng nhập của bản này tách khỏi Safari nên đăng nhập một lần nữa (giữ 30 ngày).
@@ -31,7 +31,7 @@ Trong Xcode: chọn target **App** → **Signing & Capabilities** → chọn **T
 
 ## Đổi địa chỉ máy chủ
 
-Sửa `server.url` và `allowNavigation` trong `capacitor.config.json`, rồi `npm run sync` và Run lại. Địa chỉ phải có trong `ALLOWED_HOSTS` của `wallet-ui` (`firefly-iii/docker-compose.yml`); tên MagicDNS `tinphan-laptop.tail2a402b.ts.net` và IP Tailscale hiện đều đã có.
+Sửa `server.url` và `allowNavigation` trong `capacitor.config.json`, rồi `npm run sync` và Run lại. Địa chỉ phải có trong `ALLOWED_HOSTS` của `wallet-ui` (đặt ở `firefly-iii/docker-compose.override.yml`, hoặc `docker-compose.server.yml` trên máy chủ). `capacitor.config.json` là chỗ duy nhất của app iOS chứa địa chỉ máy chủ của bạn.
 
 ## Ghi chú kỹ thuật
 

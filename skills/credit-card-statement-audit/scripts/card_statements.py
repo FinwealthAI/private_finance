@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 CONTAINER = "wallet_ui"
-# FINWEALTH_DOCKER_HOST (vd ssh://bot@100.106.119.10) cho docker exec chạy trên máy chủ đang giữ dữ liệu
+# FINWEALTH_DOCKER_HOST (vd ssh://user@may-chu-tailscale) cho docker exec chạy trên máy chủ đang giữ dữ liệu
 # mà không đổi DOCKER_HOST của cả shell; bỏ trống là docker trên máy này.
 DOCKER_ENV = {**os.environ, "DOCKER_HOST": os.environ["FINWEALTH_DOCKER_HOST"]} if os.environ.get("FINWEALTH_DOCKER_HOST") else None
 LEVEL_TEXT = {"danger": "GẤP", "warn": "CHÚ Ý", "info": "LƯU Ý", "ok": "KHỚP"}

@@ -64,11 +64,14 @@ services:
       GOLD_PRICE_CACHE_FILE: /data/gold-price.json
       FX_RATES_CACHE_FILE: /data/fx-rates.json
       WALLET_DB_FILE: /data/db/wallet-ui.db
-      ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+      ALLOWED_HOSTS: localhost,127.0.0.1,[::1]
       # Quên mật khẩu: Firefly (.env: MAIL_HOST=wallet-ui, MAIL_PORT=2525) gửi thư đặt lại vào hộp thư nội bộ này — cổng 2525 KHÔNG mở ra ngoài
       # (không có trong ports). Link trong email trỏ WALLET_PUBLIC_URL (qua Tailscale). FIREFLY_HOST_HEADER = host trong APP_URL của Firefly.
+      # Tên máy, IP Tailscale, địa chỉ công khai của TỪNG NGƯỜI không đặt ở đây: xem docker-compose.override.example.yml.
+      # Cấu hình riêng (health-config.local.json, category-rules.local.json) đặt ở import/config/, đè lên tệp mặc định cùng tên.
+      WALLET_CONFIG_DIR: /data/config
       MAIL_SINK_PORT: "2525"
-      WALLET_PUBLIC_URL: http://tinphan-laptop.tail2a402b.ts.net:8081
+      WALLET_PUBLIC_URL: http://localhost:8081
       FIREFLY_HOST_HEADER: localhost
     volumes:
       - ./import/token.txt:/run/secrets/firefly_api_token:ro
@@ -76,12 +79,12 @@ services:
       - ./import/gold-price.json:/data/gold-price.json
       - ./import/fx-rates.json:/data/fx-rates.json
       - ./import/db:/data/db
+      - ./import/config:/data/config:ro
     networks:
       - firefly_iii
     ports:
-      # Chỉ máy này + thiết bị trong tailnet (Tailscale) truy cập được, không mở ra mạng LAN
+      # Mặc định chỉ máy này. Mở cho thiết bị trong tailnet (Tailscale): thêm IP Tailscale ở docker-compose.override.yml, không mở ra mạng LAN
       - "127.0.0.1:8081:8080"
-      - "100.96.232.127:8081:8080"
     depends_on:
       - app
 
@@ -99,19 +102,18 @@ services:
       MCP_BIND: 0.0.0.0
       WALLET_UI_URL: http://wallet-ui:8080
       WALLET_DB_FILE: /data/db/wallet-ui.db
-      ALLOWED_HOSTS: localhost,127.0.0.1,[::1],100.96.232.127,tinphan-laptop,tinphan-laptop.tail2a402b.ts.net
+      ALLOWED_HOSTS: localhost,127.0.0.1,[::1]
       # Chế độ riêng tư 4 lớp cho MCP (strict: ẩn tên thật/ngày sinh/email/STK/CCCD/SĐT/số HĐ, chỉ bí danh thành viên, giữ nguyên nhóm/quỹ và số liệu tài chính; off: hiện đủ).
       MCP_PRIVACY_MODE: strict
       # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ đen).
       # MCP_MEMBER_ALIASES: "Boss=Chồng,Madam=Vợ"
-      # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): MCP_PUBLIC_URL: https://tinphan-laptop.tail2a402b.ts.net
+      # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): đặt MCP_PUBLIC_URL ở docker-compose.override.yml
     volumes:
       - ./import/db:/data/db
     networks:
       - firefly_iii
     ports:
       - "127.0.0.1:8082:8090"
-      - "100.96.232.127:8082:8090"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

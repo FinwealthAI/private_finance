@@ -31,7 +31,7 @@ chỉ chạy) khi trang chạy **HTTPS**, nên đi qua `tailscale serve` (chứn
 server đã dành cho app Sức khoẻ nên ví dùng cổng 8443:
 
 1. Một lần trên server: `tailscale serve --bg --https=8443 http://127.0.0.1:8081` → app có địa chỉ
-   `https://sonic.tail2a402b.ts.net:8443`. Thêm `sonic.tail2a402b.ts.net` vào `ALLOWED_HOSTS` của wallet-ui trong
+   `https://ten-may-chu.ten-tailnet.ts.net:8443`. Thêm `ten-may-chu.ten-tailnet.ts.net` vào `ALLOWED_HOSTS` của wallet-ui trong
    `docker-compose.server.yml` (Tailscale Serve giữ nguyên Host) rồi tạo lại container wallet-ui.
 2. Mỗi điện thoại: cài app Tailscale và đăng nhập (người nhà: trang quản trị Tailscale → Machines → server → **Share**).
 3. Mở địa chỉ trên → Android (Chrome): ⋮ → **Cài đặt ứng dụng**; iPhone (Safari): nút Chia sẻ → **Thêm vào MH chính**.

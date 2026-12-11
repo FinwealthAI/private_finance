@@ -9,3 +9,5 @@ profiles.json
 *.log
 node_modules/
 __pycache__/
+# Cấu hình mạng riêng của từng máy (tên máy, IP Tailscale): chép từ firefly-iii/docker-compose.override.example.yml
+firefly-iii/docker-compose.override.yml

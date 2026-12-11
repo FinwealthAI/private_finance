@@ -21,7 +21,6 @@
     "Vàng khác"
   ],
   "investmentSuggestions": {
-    "011C066203": "securities",
     "vàng": "gold",
     "ngoai te & vang": "forex",
     "bat đong san": "realEstate",
@@ -36,9 +35,7 @@
       "xe oto",
       "bảo hiểm"
     ],
-    "earmarked": [
-      "quỹ ăn chơi sonic"
-    ],
+    "earmarked": [],
     "provision": [
       "Dự phòng phải thu khó đòi"
     ]
@@ -110,10 +107,7 @@
     "Phụ kiện khác",
     "Thể thao"
   ],
-  "sponsorWallets": {
-    "cash boss": "Boss",
-    "cash madam": "Madam"
-  },
+  "sponsorWallets": {},
   "insurance": {
     "reminderDays": [30, 7, 1],
     "earlyPayDays": 45,
