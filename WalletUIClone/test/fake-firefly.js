@@ -12,7 +12,7 @@ const P={bich:'p-bich',house:'p-house',fund:'p-fund',giang:'p-giang',family:'fam
 // ---- Firefly giả: mỗi token là một user Firefly với tài khoản riêng ----
 function startFakeFirefly(port=0){
   const users={[T.bich]:{email:OWNER,role:'owner'},[T.house]:{email:OWNER,role:'owner'},[T.fund]:{email:OWNER,role:'owner'},[T.giang]:{email:GIANG_EMAIL,role:'user'}};
-  const accounts=new Map(),transactions=[];let nextAccount=500,nextTx=9000;
+  const accounts=new Map(),transactions=[],bills=[],ledger=[];let nextAccount=500,nextTx=9000;
   const add=(token,id,name,balance,role='defaultAsset',notes='',extra={})=>accounts.set(String(id),{token,id:String(id),name,balance,type:extra.type||'asset',role,notes,active:true,...extra});
   add(T.bich,10,'Ví VPB',12e6);add(T.bich,11,'Tiền mặt',4e6);add(T.bich,248,'VPB_70',70e6,'savingAsset');add(T.bich,249,'Sổ VIB Bích',30e6,'savingAsset');
   add(T.house,135,'VIB 6 tháng',60e6,'savingAsset');add(T.house,136,'Tài khoản chung',5e6);
@@ -88,10 +88,21 @@ function startFakeFirefly(port=0){
         transactions.push({id,token,...txn});
         return json(res,200,{data:{id,attributes:{transactions:[{transaction_journal_id:id}]}}});
       }
+      // Hóa đơn định kỳ và sổ giao dịch do test tự nạp (bills, ledger); mặc định rỗng như trước.
+      if(req.method==='GET'&&route==='/bills'){
+        const data=bills.filter(item=>item.token===token).map(item=>({id:item.id,type:'bills',attributes:item.attributes}));
+        return json(res,200,{data,meta:{pagination:{total:data.length,total_pages:1}}});
+      }
+      if(req.method==='GET'&&route==='/transactions'){
+        const from=url.searchParams.get('start')||'0000',to=url.searchParams.get('end')||'9999';
+        const data=ledger.filter(tx=>tx.token===token&&tx.date.slice(0,10)>=from&&tx.date.slice(0,10)<=to)
+          .map(tx=>({id:tx.id,attributes:{transactions:[{transaction_journal_id:tx.id,type:tx.type||'withdrawal',date:tx.date,amount:String(tx.amount),description:tx.description||'',source_id:tx.source_id||null,destination_id:tx.destination_id||null,bill_id:tx.bill_id||null,notes:tx.notes||'',tags:tx.tags||[]}]}}));
+        return json(res,200,{data,meta:{pagination:{total:data.length,total_pages:1}}});
+      }
       if(req.method==='GET')return json(res,200,{data:[],meta:{pagination:{total_pages:1}}});
       return json(res,200,{data:{id:'1'}});
     });
   });
-  return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({url:`http://127.0.0.1:${server.address().port}`,accounts,requests,close:()=>new Promise(done=>server.close(done))})));
+  return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({url:`http://127.0.0.1:${server.address().port}`,accounts,requests,bills,ledger,close:()=>new Promise(done=>server.close(done))})));
 }
 module.exports={startFakeFirefly,OWNER,GIANG_EMAIL,PASSWORDS,T,P};
