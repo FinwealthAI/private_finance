@@ -14,6 +14,7 @@ const {createOAuth}=require('./mcp-oauth');
 const {createReader,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
 const {parsePrivacyConfig,resolvePrivacy,loadDbSecrets}=require('./mcp-privacy');
+const {createSharedAliases,parseSharedAliasConfig,mergeAliases}=require('./shared-aliases');
 
 const SERVER_INFO={name:'personal-homewallet',title:'Home Wallet',version:'1.0.0'};
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]']);
@@ -21,10 +22,11 @@ const list=value=>String(value||'').split(',').map(item=>item.trim()).filter(Boo
 
 function loadConfig(env=process.env){
   const wallet=new URL(env.WALLET_UI_URL||'http://wallet-ui:8080');
+  const dbFile=env.WALLET_DB_FILE||'/data/db/wallet-ui.db';
   return {
     // Chạy trực tiếp ngoài Docker thì chỉ nghe loopback; docker-compose đặt MCP_BIND=0.0.0.0 (trong container) và tự giới hạn cổng công bố ra máy chủ.
     port:Number(env.PORT)||8090,bind:env.MCP_BIND||'127.0.0.1',walletHost:wallet.hostname,walletPort:Number(wallet.port)||80,walletHostHeader:env.WALLET_UI_HOST_HEADER||'localhost',
-    dbFile:env.WALLET_DB_FILE||'/data/db/wallet-ui.db',
+    dbFile,
     allowedHosts:new Set(list(env.ALLOWED_HOSTS||'localhost,127.0.0.1,[::1]').map(item=>item.toLowerCase())),
     allowedOrigins:new Set(list(env.MCP_ALLOWED_ORIGINS||'https://claude.ai,https://claude.com,https://chatgpt.com').map(item=>item.toLowerCase())),
     publicUrl:(env.MCP_PUBLIC_URL||'').replace(/\/+$/,'')||null,redirectUris:list(env.MCP_REDIRECT_URIS),
@@ -32,7 +34,9 @@ function loadConfig(env=process.env){
     // Có proxy tin cậy đứng trước (vd. Tailscale Funnel, Caddy) và proxy đó ghi X-Forwarded-For: đặt MCP_TRUST_PROXY=1 để giới hạn số lần nhập sai mã ghép nối theo IP thật của người gọi.
     // Không đặt thì dùng địa chỉ kết nối TCP; sau cổng Docker đó thường là một địa chỉ chung cho mọi người gọi, nên giới hạn theo địa chỉ thực chất thành giới hạn chung.
     trustProxy:env.MCP_TRUST_PROXY==='1',
-    privacy:parsePrivacyConfig(env)
+    privacy:parsePrivacyConfig(env),
+    // Bảng bí danh chung của comm-radar (xem shared-aliases.js); null = tắt.
+    sharedAliases:parseSharedAliasConfig(env,{dbFile})
   };
 }
 
@@ -64,8 +68,9 @@ function createRateLimiter(perMinute){
   }};
 }
 
-function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.createProposalStore()}){
+function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.createProposalStore(),sharedAliases=null}){
   const protocol=createProtocol({serverInfo:SERVER_INFO,instructions:tools.INSTRUCTIONS});
+  const shared=sharedAliases||(config.sharedAliases?createSharedAliases(config.sharedAliases):null);
   const limiter=createRateLimiter(config.ratePerMinute);
   const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:config.timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
   const todayLocal=()=>dateFormat.format(new Date());
@@ -118,6 +123,8 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     let result;
     try{
       // Kết nối MCP không có "hồ sơ đang xem": công cụ đọc không truyền scope dùng phạm vi mặc định của kết nối (đặt bằng mcp-admin --default), mặc định là nhóm gia đình.
+      // Chế độ riêng tư: gộp bảng bí danh chung (comm-radar) với MCP_MEMBER_ALIASES; biến riêng của ví thắng khi trùng tên.
+      if(privacy?.strict&&shared)privacy={...privacy,aliases:mergeAliases(await shared.get(),privacy.aliases)};
       const run=()=>{
         const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
         const dbSecrets=privacy?.strict?loadDbSecrets(config.dbFile):null;
@@ -200,7 +207,7 @@ function start(){
   store.purge();
   const app=createMcpApp({config,store,sessions}),server=http.createServer(app.handler);
   const timer=setInterval(()=>{try{store.purge()}catch(error){console.error(`mcp purge: ${error.message}`)}},6*3600_000);timer.unref();
-  server.listen(config.port,config.bind,()=>console.log(`Home Wallet MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, privacy: ${config.privacy.mode}, hosts: ${[...config.allowedHosts].join(', ')})`));
+  server.listen(config.port,config.bind,()=>console.log(`Home Wallet MCP listening on ${config.bind}:${config.port} (wallet-ui ${config.walletHost}:${config.walletPort}, privacy: ${config.privacy.mode}, bảng bí danh chung: ${config.sharedAliases?'bật':'tắt'}, hosts: ${[...config.allowedHosts].join(', ')})`));
   const stop=()=>{clearInterval(timer);server.close(()=>{try{store.close()}catch{}process.exit(0)});setTimeout(()=>process.exit(0),3000).unref()};
   process.on('SIGTERM',stop);process.on('SIGINT',stop);
 }

@@ -5,7 +5,7 @@ RUN apk add --no-cache poppler-utils
 # Phụ thuộc duy nhất: SDK chính thức của Anthropic cho cố vấn tài chính (khóa phiên bản trong package-lock.json)
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY index.html style.css script.js server.js health.js invest.js db.js topup.js bills.js provision.js insurance.js card.js auth.js mailer.js mailsink.js totp.js qrcode.js capital.js internal-loan.js contribution.js subaccount.js budget.js goals.js goal-import.js goal-breakdown-ui.js social.js upcoming.js advisor.js advisor-llm.js advisor-reader.js advisor-tools.js advisor-actions.js advisor-files.js advisor-selftest.js mcp-store.js mcp-protocol.js mcp-privacy.js mcp-tools.js mcp-oauth.js mcp-server.js mcp-admin.js mcp-stdio.js categories.js freedom.js gifts.js gift-book-ui.js goal-links.js local-config.js login.html health-config.json category-taxonomy.json category-rules.json ./
+COPY index.html style.css script.js server.js health.js invest.js db.js topup.js bills.js provision.js insurance.js card.js auth.js mailer.js mailsink.js totp.js qrcode.js capital.js internal-loan.js contribution.js subaccount.js budget.js goals.js goal-import.js goal-breakdown-ui.js social.js upcoming.js advisor.js advisor-llm.js advisor-reader.js advisor-tools.js advisor-actions.js advisor-files.js advisor-selftest.js mcp-store.js mcp-protocol.js mcp-privacy.js mcp-tools.js mcp-oauth.js mcp-server.js shared-aliases.js mcp-admin.js mcp-stdio.js categories.js freedom.js gifts.js gift-book-ui.js goal-links.js local-config.js login.html health-config.json category-taxonomy.json category-rules.json ./
 COPY manifest.webmanifest sw.js ./
 COPY advisor-skills ./advisor-skills
 COPY vendor ./vendor

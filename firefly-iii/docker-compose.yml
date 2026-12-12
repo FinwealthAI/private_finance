@@ -110,6 +110,10 @@ services:
       MCP_PRIVACY_MODE: strict
       # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ dự trữ).
       # MCP_MEMBER_ALIASES: "Bích=Chồng,Giang=Vợ"
+      # Bảng bí danh CHUNG của 4 dự án, do comm-radar giữ (sửa ở trang /aliases của comm-radar); ví chỉ đọc qua API, giữ
+      # bản sao import/db/shared-aliases.json. Điền hai biến trong .env (trống = tắt). Trùng tên thì MCP_MEMBER_ALIASES thắng.
+      COMM_RADAR_ALIASES_URL: ${COMM_RADAR_ALIASES_URL:-}
+      COMM_RADAR_ALIASES_TOKEN: ${COMM_RADAR_ALIASES_TOKEN:-}
       # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): đặt MCP_PUBLIC_URL ở docker-compose.override.yml
     volumes:
       - ./import/db:/data/db
