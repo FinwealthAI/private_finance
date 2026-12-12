@@ -41,6 +41,7 @@ test('định tuyến: model decisions chọn chuyên gia, code chạy NGAY chuy
     assert.ok(!/100000000|150000|netWorth|Bích|VCB/.test(sent),'không số liệu nào gửi cho model decisions');
     assert.equal(env.decide.requests[0].headers.authorization,'Bearer dec-key');
     assert.equal(env.decide.requests[0].body.model,'parallel/decisions-fast:free');
+    assert.deepEqual(env.decide.requests[0].body.provider,{data_collection:'deny'},'định tuyến: mặc định chặn nhà cung cấp lưu / dùng dữ liệu');
     assert.deepEqual(Object.keys(env.decide.requests[0].body.questions),['primary','secondary']);
     assert.ok(Object.hasOwn(env.decide.requests[0].body.questions.primary.criteria,'bookkeeping'));
   }finally{await env.close()}
