@@ -48,6 +48,8 @@ services:
       context: ../WalletUIClone
     container_name: wallet_ui
     restart: unless-stopped
+    # Chạy bằng user của chủ máy (PUID/PGID trong .env, init-local.sh điền sẵn); trống = root như trước.
+    user: "${PUID:-0}:${PGID:-0}"
     # Khóa Anthropic cho cố vấn tài chính nằm riêng ở import/anthropic.env (gitignored); thiếu tệp thì cố vấn tắt, các phần khác chạy bình thường.
     # Cố ý KHÔNG đặt vào .env dùng chung: tệp đó được nạp cho cả container Firefly.
     env_file:
@@ -96,6 +98,7 @@ services:
       context: ../WalletUIClone
     container_name: wallet_mcp
     restart: unless-stopped
+    user: "${PUID:-0}:${PGID:-0}"
     command: ["node", "mcp-server.js"]
     environment:
       PORT: "8090"

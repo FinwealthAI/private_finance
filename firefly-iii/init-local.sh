@@ -1,6 +1,6 @@
 #!/bin/bash
 # Chuẩn bị các tệp riêng cho bản clone mới (không bao giờ ghi đè tệp đã có):
-#   .env, .db.env              ← .env.example, .db.env.example (sinh sẵn khoá ngẫu nhiên và mật khẩu DB)
+#   .env, .db.env              ← .env.example, .db.env.example (sinh sẵn khoá ngẫu nhiên, mật khẩu DB, PUID/PGID = user đang chạy)
 #   import/profiles.json       ← import.example/profiles.example.json (trống: app tự tạo hồ sơ "Tài khoản chính" từ token)
 #   import/token.txt           ← tệp trống quyền 600: dán Personal Access Token của Firefly vào sau khi tạo user
 #   import/gold-price.json, import/fx-rates.json ← "{}" (Compose gắn từng tệp; thiếu thì Docker tạo nhầm thành thư mục)
@@ -17,7 +17,8 @@ if [ ! -f .env ] || [ ! -f .db.env ]; then
   pass=$(rand 24)
   if [ ! -f .env ]; then
     sed -e "s/^APP_KEY=.*/APP_KEY=$(rand 32)/" -e "s/^STATIC_CRON_TOKEN=.*/STATIC_CRON_TOKEN=$(rand 32)/" \
-        -e "s/^DB_PASSWORD=.*/DB_PASSWORD=$pass/" .env.example > .env && made .env
+        -e "s/^DB_PASSWORD=.*/DB_PASSWORD=$pass/" -e "s/^PUID=.*/PUID=$(id -u)/" -e "s/^PGID=.*/PGID=$(id -g)/" \
+        .env.example > .env && made .env
   fi
   if [ ! -f .db.env ]; then
     sed -e "s/^MYSQL_PASSWORD=.*/MYSQL_PASSWORD=$pass/" .db.env.example > .db.env && made .db.env
