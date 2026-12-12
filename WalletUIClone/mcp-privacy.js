@@ -56,7 +56,7 @@ const RE_BANK_BARE=/(?<![A-Za-z0-9.,])\d{10,19}(?!\s*(?:₫|đ(?![\p{L}\p{N}])|v
 
 const VN_MOBILE_PREFIXES=new Set(['3','5','7','8','9']);
 
-// Tên khoản vay tổ chức/ngân hàng/dự phòng được giữ nguyên (sau khi che tên thành viên & STK); khoản vay/cho vay cá nhân được ẩn danh thành "Đối tác #N".
+// Tên khoản vay tổ chức/ngân hàng/dự phòng được giữ nguyên (sau khi che tên thành viên & STK); khoản vay/cho vay cá nhân dùng bí danh nếu có cấu hình, không thì giữ tên.
 const RE_INSTITUTIONAL_DEBT=/(?<![\p{L}\p{N}])(?:vay|ngân\s*hàng|ngan\s*hang|bank|vcb|tcb|bidv|acb|vpb|vpbank|vib|mbbank|mb|tpb|tpbank|msb|shb|ocb|hdbank|eximbank|sacombank|agribank|vietinbank|vietcombank|techcombank|seabank|lpbank|namabank|abbank|pvcombank|bacabank|hsbc|scb|uob|shinhan|woori|standard\s*chartered|citibank|fe\s*credit|home\s*credit|hd\s*saison|mirae|shinhan\s*finance|trả\s*góp|tra\s*gop|thế\s*chấp|the\s*chap|tín\s*chấp|tin\s*chap|mortgage|loan|thẻ|the\s*tin\s*dung|card|visa|mastercard|jcb|amex|dự\s*phòng|du\s*phong|provision|công\s*ty|cong\s*ty|cty|thuế|thue|bhxh|bảo\s*hiểm|bao\s*hiem)(?![\p{L}\p{N}])/iu;
 
 // Khóa định danh bị xóa hoàn toàn ở chế độ strict.
@@ -222,12 +222,19 @@ function loadDbSecrets(dbFile){
 }
 
 class PrivacyGuard{
-  constructor({scopes=null,dbSecrets=null,grantEmail=null,customAliases=null,hideFacility=false,txSummaryOnly=false,today=null}={}){
+  constructor({scopes=null,dbSecrets=null,grantEmail=null,customAliases=null,sharedAliases=null,hideFacility=false,txSummaryOnly=false,today=null}={}){
     this.hideFacility=Boolean(hideFacility);
     this.txSummaryOnly=Boolean(txSummaryOnly);
     this.today=today||new Date().toISOString().slice(0,10);
 
-    // Bảng alias người dùng cấu hình: khớp theo id (lowercase) hoặc họ tên bỏ dấu.
+    // Thứ tự bí danh: 1) bảng bí danh CHUNG (comm-radar, khoá là tên) thắng mọi thứ; 2) bảng riêng MCP_MEMBER_ALIASES
+    // (khoá id lowercase hoặc họ tên bỏ dấu); 3) không ai cấu hình → giữ TÊN THẬT (người dùng chọn vậy). Các lớp che khác
+    // (ngày sinh, email, số thẻ/tài khoản, chuỗi bí mật) vẫn giữ nguyên.
+    this._sharedByName=new Map();
+    for(const [k,v] of Object.entries(sharedAliases||{})){
+      const alias=String(v||'').trim(),fk=fold(k);
+      if(alias&&fk&&!this._sharedByName.has(fk))this._sharedByName.set(fk,alias);
+    }
     this._cfgById=new Map();
     this._cfgByName=new Map();
     for(const [k,v] of Object.entries(customAliases||{})){
@@ -237,14 +244,14 @@ class PrivacyGuard{
       const fk=fold(k);
       if(fk)this._cfgByName.set(fk,alias);
     }
+    for(const [fk,alias] of this._sharedByName)this._cfgByName.set(fk,alias);  // trùng tên: bảng chung thắng
+    const pick=(id,name)=>this._sharedByName.get(fold(name))||(id!=null?this._cfgById.get(String(id).toLowerCase()):undefined)||this._cfgByName.get(fold(name));
 
     this.scopeList=(scopes?.list||[]).slice();
     this.memberEntries=[];      // chỉ các thành viên cá nhân (profile + người ngoài profile như con cái, người được BH)
     this.byRealScopeId=new Map(); // realId -> memberEntry (chỉ cho member scopes)
     this.byFoldedName=new Map();  // fold(realName) -> memberEntry
     this.nonMemberScopes=[];      // nhóm, quỹ riêng, hồ sơ chung — giữ nguyên tên, không bí danh hoá
-    this._usedAliases=new Set();
-    this._autoN=1;
 
     // 1. Đăng ký các member profiles (ổn định theo thứ tự id).
     const memberScopes=this.scopeList.filter(isMemberScope).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
@@ -267,20 +274,10 @@ class PrivacyGuard{
     }
     const allMemberProfiles=[...memberScopes,...extraGroupMembers.sort((a,b)=>String(a.id).localeCompare(String(b.id)))];
 
-    // Dự phòng danh sách alias đã chọn sẵn (tránh P1 trùng với alias tự đặt).
-    for(const m of allMemberProfiles){
-      const custom=this._cfgById.get(String(m.id).toLowerCase())||this._cfgByName.get(fold(m.name));
-      if(custom)this._usedAliases.add(fold(custom));
-    }
-    for(const p of dbSecrets?.people||[]){
-      const custom=this._cfgByName.get(fold(p.name));
-      if(custom)this._usedAliases.add(fold(custom));
-    }
-
     let profileIdx=1;
     for(const m of allMemberProfiles){
-      const custom=this._cfgById.get(String(m.id).toLowerCase())||this._cfgByName.get(fold(m.name));
-      const alias=custom||this._nextAutoAlias();
+      const custom=pick(m.id,m.name);
+      const alias=custom||String(m.name||'').trim()||`p${profileIdx}`;
       const entry={
         realId:m.id,
         realName:m.name,
@@ -310,7 +307,7 @@ class PrivacyGuard{
     // Đăng ký thêm các tên thật khai trong MCP_MEMBER_ALIASES chưa có trong scopes/DB (vd. tên thật chỉ xuất hiện trong diễn giải giao dịch).
     const matchedProfileIds=new Set(allMemberProfiles.map(m=>String(m.id).toLowerCase()));
     const nonMemberIds=new Set(this.nonMemberScopes.map(s=>String(s.id).toLowerCase()));
-    for(const [k,v] of Object.entries(customAliases||{})){
+    for(const [k,v] of [...Object.entries(sharedAliases||{}),...Object.entries(customAliases||{})]){
       const rawKey=String(k||'').trim(),alias=String(v||'').trim();
       if(!rawKey||!alias)continue;
       const lower=rawKey.toLowerCase();
@@ -333,13 +330,6 @@ class PrivacyGuard{
     this._compilePatterns();
   }
 
-  _nextAutoAlias(){
-    while(this._usedAliases.has(`p${this._autoN}`))this._autoN++;
-    const alias=`P${this._autoN++}`;
-    this._usedAliases.add(fold(alias));
-    return alias;
-  }
-
   registerPerson(name,birth=null,{recompile=true}={}){
     const rawName=String(name||'').trim();
     if(birth)this._births.add(String(birth).trim());
@@ -354,7 +344,7 @@ class PrivacyGuard{
       return existing;
     }
     const custom=this._cfgByName.get(fn);
-    const alias=custom||this._nextAutoAlias();
+    const alias=custom||rawName;  // không có bí danh → tên thật
     const entry={
       realId:null,
       realName:rawName,
@@ -374,6 +364,7 @@ class PrivacyGuard{
     const seen=new Set();
     const sorted=[...this.memberEntries].sort((a,b)=>b.realName.length-a.realName.length);
     for(const entry of sorted){
+      if(fold(entry.alias)===fold(entry.realName))continue;  // chưa có bí danh: để nguyên tên thật
       const parts=fold(entry.realName).split(' ').filter(Boolean);
       const candidates=[];
       if(parts.length>=2){
@@ -463,7 +454,7 @@ class PrivacyGuard{
   }
 
   // Giải tham số scope từ MCP client:
-  // - Hồ sơ thành viên: CHỈ khớp opaqueId (p1) hoặc bí danh (Chồng / P1) — từ chối tên thật và id thật.
+  // - Hồ sơ thành viên: CHỈ khớp opaqueId (p1) hoặc tên hiển thị (bí danh, hoặc tên nếu chưa có bí danh) — từ chối id thật và tên thật đã có bí danh.
   // - Nhóm / quỹ riêng / hồ sơ chung: khớp theo id, tên gốc hoặc tên hiển thị (đã lọc tên thành viên).
   // Không lặp lại chuỗi đầu vào trong thông báo lỗi để tránh oracle dò tên thật ↔ bí danh.
   resolveScopeInput(requested){
@@ -605,12 +596,11 @@ class PrivacyGuard{
       if(out.debt&&Array.isArray(out.debt.items)){
         const partyMap=new Map();
         const personalNames=out.debt.items.filter(item=>item&&item.kind!=='card'&&item.name&&!RE_INSTITUTIONAL_DEBT.test(item.name)).map(item=>item.name);
-        let idx=1;
-        for(const name of [...new Set(personalNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
+                for(const name of [...new Set(personalNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
           const fn=fold(name);
           if(!fn||partyMap.has(fn))continue;
           const member=this.aliasForName(name);
-          partyMap.set(fn,member?member.alias:`Đối tác #${idx++}`);
+          partyMap.set(fn,member?member.alias:name);
         }
         out.debt={...out.debt,items:out.debt.items.map(item=>item&&typeof item==='object'&&partyMap.has(fold(item.name))?{...item,name:partyMap.get(fold(item.name))}:item)};
       }
@@ -621,12 +611,11 @@ class PrivacyGuard{
       if(out.kind==='liabilities'&&Array.isArray(out.accounts)){
         const partyMap=new Map();
         const personalNames=out.accounts.filter(item=>item&&item.name&&!RE_INSTITUTIONAL_DEBT.test(item.name)).map(item=>item.name);
-        let idx=1;
-        for(const name of [...new Set(personalNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
+                for(const name of [...new Set(personalNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
           const fn=fold(name);
           if(!fn||partyMap.has(fn))continue;
           const member=this.aliasForName(name);
-          partyMap.set(fn,member?member.alias:`Đối tác #${idx++}`);
+          partyMap.set(fn,member?member.alias:name);
         }
         out.accounts=out.accounts.map(item=>item&&typeof item==='object'&&partyMap.has(fold(item.name))?{...item,name:partyMap.get(fold(item.name))}:item);
       }
@@ -751,17 +740,16 @@ class PrivacyGuard{
     }
 
     if(toolName==='get_debts'){
-      // Ẩn danh tên đối tác cá nhân (người vay / cho vay ngoài gia đình) thành "Đối tác #1", "Đối tác #2"… ổn định.
+      // Tên đối tác cá nhân (người vay / cho vay): bí danh nếu bảng chung hoặc MCP_MEMBER_ALIASES có, không thì giữ tên.
       const counterpartyMap=new Map();
       const rawNames=[];
       for(const row of out.iOwe?.borrowedFromPeople?.rows||[])if(row?.name)rawNames.push(row.name);
       for(const row of out.owedToMe?.rows||[])if(row?.name)rawNames.push(row.name);
-      let idx=1;
-      for(const name of [...new Set(rawNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
+            for(const name of [...new Set(rawNames)].sort((a,b)=>fold(a).localeCompare(fold(b)))){
         const fn=fold(name);
         if(!fn||counterpartyMap.has(fn))continue;
         const member=this.aliasForName(name);
-        counterpartyMap.set(fn,member?member.alias:`Đối tác #${idx++}`);
+        counterpartyMap.set(fn,member?member.alias:name);
       }
       const anonParty=name=>counterpartyMap.get(fold(name))||this._personText(name);
       if(out.iOwe&&typeof out.iOwe==='object'){

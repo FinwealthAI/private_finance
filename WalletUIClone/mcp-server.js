@@ -14,7 +14,7 @@ const {createOAuth}=require('./mcp-oauth');
 const {createReader,plain}=require('./advisor-reader');
 const actions=require('./advisor-actions');
 const {parsePrivacyConfig,resolvePrivacy,loadDbSecrets}=require('./mcp-privacy');
-const {createSharedAliases,parseSharedAliasConfig,mergeAliases}=require('./shared-aliases');
+const {createSharedAliases,parseSharedAliasConfig}=require('./shared-aliases');
 
 const SERVER_INFO={name:'personal-homewallet',title:'Home Wallet',version:'1.0.0'};
 const LOOPBACK=new Set(['localhost','127.0.0.1','[::1]']);
@@ -123,8 +123,8 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     let result;
     try{
       // Kết nối MCP không có "hồ sơ đang xem": công cụ đọc không truyền scope dùng phạm vi mặc định của kết nối (đặt bằng mcp-admin --default), mặc định là nhóm gia đình.
-      // Chế độ riêng tư: gộp bảng bí danh chung (comm-radar) với MCP_MEMBER_ALIASES; biến riêng của ví thắng khi trùng tên.
-      if(privacy?.strict&&shared)privacy={...privacy,aliases:mergeAliases(await shared.get(),privacy.aliases)};
+      // Chế độ riêng tư: bảng bí danh chung (comm-radar) đứng trước MCP_MEMBER_ALIASES; trùng tên thì bảng chung thắng.
+      if(privacy?.strict&&shared)privacy={...privacy,sharedAliases:await shared.get()};
       const run=()=>{
         const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
         const dbSecrets=privacy?.strict?loadDbSecrets(config.dbFile):null;
