@@ -12,7 +12,7 @@
 #        firefly-iii/docker-compose.yml      → build + `up -d` toàn bộ stack (compose chỉ tạo lại dịch vụ có cấu hình đổi)
 #        phần khác (skills/, ios-app/, README, test…) → chỉ cập nhật mã, không khởi động lại gì
 #   3. Build image mới, chạy toàn bộ unit test (WalletUIClone/test) NGAY TRONG image mới. Build/test hỏng → giữ nguyên bản đang chạy.
-#   4. Backup (backup_server.sh) rồi thay container, chờ wallet-ui trả 200 và wallet-mcp healthz 200.
+#   4. Backup (backup_server.sh của máy, hoặc deploy/backup.sh khi ops.env có BACKUP_DIR) rồi thay container, chờ wallet-ui trả 200 và wallet-mcp healthz 200.
 #      Không lên trong 120 giây → tự quay lại image + commit cũ.
 #   Commit hỏng được ghi lại để không thử lại mỗi phút; push commit sửa lỗi là tự deploy lại.
 #
@@ -40,6 +40,9 @@ main() {
 
   mkdir -p "$STATE"
   log() { echo "$(date '+%F %T') $*"; }
+  # Cấu hình vận hành riêng của máy (firefly-iii/import/ops.env): kênh báo lỗi ALERT_CMD, sao lưu deploy/backup.sh
+  local OPS_ROOT=$REPO
+  if [[ -r $REPO/deploy/_ops_env.sh ]]; then . "$REPO/deploy/_ops_env.sh"; else ops_get() { printf '%s' "${2-}"; }; ops_alert() { :; }; fi
 
   case "$MODE" in
     status)
@@ -147,8 +150,14 @@ main() {
   fi
   log "test OK: $(grep -E '^ℹ (pass|fail) ' "$OUT" | tr '\n' ' ')"
 
-  if [[ -x $APP/backup_server.sh ]]; then
-    "$APP/backup_server.sh" >"$STATE/backup.log" 2>&1 && log "backup OK" ||
+  # Sao lưu trước khi thay container: ưu tiên backup_server.sh riêng của máy (giữ cách cũ); không có thì dùng
+  # deploy/backup.sh (mã hoá age/gpg) khi ops.env đã đặt BACKUP_DIR.
+  local BACKUP_CMD=""
+  if [[ -x $APP/backup_server.sh ]]; then BACKUP_CMD=$APP/backup_server.sh
+  elif [[ -n $(ops_get BACKUP_DIR) ]]; then BACKUP_CMD=$REPO/deploy/backup.sh
+  fi
+  if [[ -n $BACKUP_CMD ]]; then
+    "$BACKUP_CMD" >"$STATE/backup.log" 2>&1 && log "backup OK" ||
       { rollback_code; fail "backup trước deploy lỗi: $(tail -3 "$STATE/backup.log" | tr '\n' ' ')"; return 1; }
   fi
 
