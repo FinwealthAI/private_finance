@@ -65,6 +65,54 @@ function paidRuns(billId,transactions,start,end){
   for(const item of transactions){const run=parseBillRun(item.notes);if(run&&run.bill===String(billId)&&run.due>=start&&run.due<=end)found.push({date:/^\d{4}-\d{2}-\d{2}/.test(String(item.date||''))?String(item.date).slice(0,10):run.due,due:run.due,transactionId:item.id||null,journalId:item.journalId||null})}
   return found.sort((a,b)=>a.date.localeCompare(b.date));
 }
+// Số tháng của một chu kỳ (tuần tính là 1 tháng), tối đa 12: dùng để biết phải nhìn lùi bao xa tìm khoản ghi trước hạn.
+function periodMonths(freq,skip=0){const step=Math.max(1,Number(skip||0)+1);return Math.min(12,freq==='weekly'?1:(MONTH_STEPS[freq]||1)*step)}
+const PERIOD_DAYS={weekly:7,monthly:30,quarterly:91,'half-year':182,yearly:365};
+const dayGap=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86400000);
+// Gán mỗi khoản đã ghi của một hóa đơn vào kỳ mà nó trả. payments: [{date, due?}], date là ngày giao dịch.
+// - Có dấu kỳ (due) trong ghi chú: trả đúng kỳ đó.
+// - Không có dấu: trả muộn cho kỳ chưa trả đã qua nếu cách kỳ đó không quá nửa chu kỳ (vd. hạn 01, trả 03);
+//   còn lại là trả trước hạn cho kỳ chưa trả kế tiếp (vd. hạn 30, ghi từ 27).
+// Firefly thì chỉ coi giao dịch là trả cho các kỳ đến hạn từ trước ngày giao dịch, nên ghi trước hạn vẫn bị tính là chưa trả kỳ tới.
+function settleRuns({first,freq,skip=0,endDate=null,payments,from,until}){
+  const step=Math.max(1,Number(skip||0)+1),grace=Math.floor((PERIOD_DAYS[freq]||30)*step/2);
+  const dues=dueDates({first,freq,skip,since:from,until:endDate&&endDate<until?endDate:until});
+  const taken=new Set(),runs=[];
+  for(const payment of payments)if(payment.due){taken.add(payment.due);runs.push({...payment})}
+  for(const payment of payments.filter(item=>!item.due).sort((a,b)=>a.date.localeCompare(b.date))){
+    const late=dues.find(due=>due<=payment.date&&!taken.has(due)&&dayGap(due,payment.date)<=grace);
+    const due=late||dues.find(item=>item>payment.date&&!taken.has(item))||null;
+    if(due)taken.add(due);
+    runs.push({...payment,due});
+  }
+  return runs.sort((a,b)=>a.date.localeCompare(b.date)||String(a.due).localeCompare(String(b.due)));
+}
+// Các giao dịch trả cho một hóa đơn: chi gắn hóa đơn (bill_id) hoặc có dấu kỳ của hóa đơn trong ghi chú (thu, đầu tư, hay ghi tay trước hạn).
+function billPayments(billId,transactions){
+  const id=String(billId),found=new Map();
+  for(const item of transactions){
+    const run=parseBillRun(item.notes),mine=run&&run.bill===id;
+    if(!mine&&String(item.billId||'')!==id)continue;
+    const key=String(item.journalId||item.id);if(found.has(key))continue;
+    const date=/^\d{4}-\d{2}-\d{2}/.test(String(item.date||''))?String(item.date).slice(0,10):mine?run.due:'';
+    if(date)found.set(key,{date,...(mine?{due:run.due}:{}),transactionId:item.id||null,journalId:item.journalId||null});
+  }
+  return [...found.values()];
+}
+// Đối chiếu một hóa đơn của tháng [start, end] với giao dịch (lấy từ ít nhất một chu kỳ trước start):
+// paidDates gồm các khoản trả cho một kỳ trong tháng hoặc ghi trong tháng, mỗi khoản kèm kỳ nó trả (due);
+// nextDate là kỳ chưa trả kế tiếp: lấy kỳ Firefly báo rồi bỏ qua các kỳ đã có khoản trả (kể cả ghi trước hạn).
+function settleBill(row,transactions,{start,end}){
+  const months=periodMonths(row.repeatFreq,row.skip),from=addMonths(start,-months);
+  const payments=billPayments(row.id,transactions).filter(item=>item.due||item.date>=from);
+  const runs=settleRuns({first:row.date,freq:row.repeatFreq,skip:row.skip,endDate:row.endDate||null,payments,from:addMonths(start,-2*months),until:addMonths(start,months+2)});
+  const paidDates=runs.filter(item=>(item.due&&item.due>=start&&item.due<=end)||(item.date>=start&&item.date<=end))
+    .map(item=>({date:item.date,due:item.due,transactionId:item.transactionId,journalId:item.journalId}));
+  const covered=new Set(runs.map(item=>item.due).filter(Boolean));
+  let nextDate=row.nextDate||'';
+  for(let guard=0;nextDate&&covered.has(nextDate)&&guard<120;guard++)nextDate=nextDue({first:row.date,freq:row.repeatFreq,skip:row.skip,from:addDays(nextDate,1),endDate:row.endDate||null});
+  return {paidDates,nextDate};
+}
 // Giao dịch tương ứng với một kỳ: chi thì rút từ tài khoản (gắn hóa đơn để Firefly đánh dấu đã trả), thu thì nạp vào tài khoản,
 // đầu tư thì chuyển khoản sang tài khoản đầu tư (giống nút "Nạp tiền"; Firefly chỉ gắn hóa đơn cho giao dịch chi nên không có bill_id).
 function runTransaction(run,expenseAccountName='chi tiêu khác',incomeAccountName='Thu nhập khác'){
@@ -75,4 +123,4 @@ function runTransaction(run,expenseAccountName='chi tiêu khác',incomeAccountNa
     :{...base,type:'withdrawal',source_id:run.rule.accountId,destination_name:expenseAccountName,bill_id:run.billId};
 }
 
-module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,addDays,dueDates,nextDue,plannedRuns,runTransaction,paidRuns};
+module.exports={RULE_TAG,RUN_TAG,parseBillRule,plainBillNotes,withBillRule,parseBillRun,addDays,dueDates,nextDue,plannedRuns,runTransaction,paidRuns,periodMonths,settleRuns,billPayments,settleBill};

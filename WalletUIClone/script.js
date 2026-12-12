@@ -3461,7 +3461,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(error){toast(error.message,true)}
   }
   // Điền sẵn form theo cấu hình của khoản định kỳ: loại thu/chi/chuyển, tài khoản, hạng mục, số tiền mỗi kỳ.
-  // Khoản tự động: gắn dấu kỳ sắp tới để máy chủ không ghi trùng kỳ đó nữa.
   async function openBillPay(bill){
     const rule=bill.rule,direction=rule?.direction||'expense',type=direction==='invest'?'transfer':direction==='income'?'income':'expense';
     if(!state.assets.length)try{state.assets=(await api('/accounts?type=asset')).data}catch(error){toast(`Không tải được danh sách tài khoản: ${error.message}`,true)}
@@ -3472,8 +3471,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if(type!=='income'){ensureAccountOption($('#txnSourceAccount'),rule.accountId);$('#txnSourceAccount').value=String(rule.accountId)}
       const destination=type==='income'?rule.accountId:type==='transfer'?rule.targetId:'';
       if(destination){ensureAccountOption($('#txnDestinationAccount'),destination);$('#txnDestinationAccount').value=String(destination)}
-      if(rule.auto&&bill.nextDate)state.editingMarkers=`[FINWEALTH_BILL_RUN]${JSON.stringify({bill:String(bill.id),due:bill.nextDate})}`;
     }
+    // Gắn dấu kỳ đang ghi (kỳ chưa trả kế tiếp) cho mọi khoản, kể cả ghi trước hạn: máy chủ coi kỳ đó là đã trả nên không nhắc quá hạn nữa,
+    // và khoản tự động không bị ghi trùng kỳ đó.
+    if(bill.nextDate)state.editingMarkers=`[FINWEALTH_BILL_RUN]${JSON.stringify({bill:String(bill.id),due:bill.nextDate})}`;
     if(type==='expense'){await ensureBillOptions();$('#txnBill').value=String(bill.id);setAdvancedOpen(true)}
     $('#addTxnModal').classList.add('open');$('#txnAmount').focus();
     await ensureCategories();
