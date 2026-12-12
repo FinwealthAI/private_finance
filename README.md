@@ -11,6 +11,9 @@ Quản lý tài chính gia đình trên Firefly III, có giao diện riêng Finw
 | `skills/` | Kỹ năng Claude Code: đối chiếu sao kê thẻ, bảo hiểm, nhập chi tiêu gia đình |
 
 ## Chạy lại ở máy mới (hoặc cho người khác dùng)
+
+Từng bước từ lúc clone, kèm thử bằng dữ liệu mẫu và cách tạo token cho health_finwealth, central-brain: [SETUP.md](SETUP.md).
+
 Code không chứa dữ liệu, tên người nhà, IP hay tên máy của ai. Mọi phần riêng nằm ở các chỗ sau, đều không vào git.
 Bản clone mới: chạy `firefly-iii/init-local.sh` trước (tạo các tệp còn thiếu từ tệp mẫu, không ghi đè tệp đã có):
 
