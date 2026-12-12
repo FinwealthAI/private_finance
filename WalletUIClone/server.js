@@ -232,7 +232,7 @@ function transactionSubcategory(transaction){
   const match=String(transaction.notes||'').match(/(?:^|\n)Hạng mục con:\s*(.+?)(?:\n|$)/);
   return match?match[1].trim():'';
 }
-// Tiền nhận từ quỹ riêng (chân "in" của Chuyển nội bộ do app tạo, chân "out" nằm ở hồ sơ quỹ): với hồ sơ nhận (Boss, gia đình) đó là nguồn thu nên tính vào thu nhập.
+// Tiền nhận từ quỹ riêng (chân "in" của Chuyển nội bộ do app tạo, chân "out" nằm ở hồ sơ quỹ): với hồ sơ nhận (Bích, gia đình) đó là nguồn thu nên tính vào thu nhập.
 // Các chân chuyển nội bộ khác vẫn là dời tiền giữa hai hồ sơ, không phải thu/chi. Hồ sơ tổng hợp có cả hai hồ sơ thì chân này là nội bộ (xem getGroupTransactions).
 function fundIncomeFrom(t){
   if(t.type!=='deposit')return '';
@@ -291,7 +291,7 @@ async function getGroupTransactions(start,end,accountId){
     return (await getTransactions(start,end,idOf(member))).map(item=>({...item,profileId:member.id,profileName:member.name,profileLabel:label}));
   })));
   // Tiền nhận từ quỹ riêng mà quỹ cũng nằm trong nhóm: hai chân cùng nhóm nên là dời tiền nội bộ, không tính thu.
-  // Ghép theo từng hồ sơ thì Boss hết rồi mới tới Quỹ đen; phải xếp lại mới → cũ như Firefly, nếu không dòng của hồ sơ sau bị đẩy xuống cuối danh sách
+  // Ghép theo từng hồ sơ thì Bích hết rồi mới tới Quỹ dự trữ; phải xếp lại mới → cũ như Firefly, nếu không dòng của hồ sơ sau bị đẩy xuống cuối danh sách
   // và số dư từng dòng (tính ngược từ số dư hiện tại) sai trên tài khoản gộp. Sắp xếp ổn định: cùng thời điểm thì giữ thứ tự cũ.
   return subaccount.remap(parts.flat().map(item=>{const next=item.fundFrom&&memberIds.has(item.fundFrom)?{...item,capital:true}:item;return internalLoanLib.isInternalTxnInGroup(next,memberIds)?{...next,internalLoanInGroup:true}:next}),redirects).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
 }
@@ -788,7 +788,7 @@ const inProfile=(profileId,work)=>{const profile=profiles.find(item=>item.id===p
 const notFound=message=>Object.assign(new Error(message),{status:404});
 // Mỗi hợp đồng thuộc một hồ sơ quản lý: chỉ hiện hợp đồng của hồ sơ đang xem (all=true để xem tất cả).
 async function getInsurance({all=false}={}){
-  // Người không phải chủ chỉ thấy tên các hồ sơ của chính họ trong danh sách hồ sơ gửi kèm (không lộ hồ sơ khác như Quỹ đen).
+  // Người không phải chủ chỉ thấy tên các hồ sơ của chính họ trong danh sách hồ sơ gửi kèm (không lộ hồ sơ khác như Quỹ dự trữ).
   const session=requestContext.getStore().session,shown=session&&!session.owner?new Set(visibleProfiles(session).map(item=>item.id)):null,listed=profiles.filter(item=>!shown||shown.has(item.id));
   const today=todayLocal(),cfg=insuranceLib.settings(healthConfig),allContracts=store.insuranceContracts(),members=groupMembers(),memberIds=members?new Set(members.map(member=>member.id)):null,contracts=allContracts.filter(item=>all||(memberIds?memberIds.has(item.profileId):item.profileId===profileKey())),contractIds=new Set(contracts.map(item=>item.id));
   const links=store.insuranceLinks().filter(link=>contractIds.has(link.contractId)),values=store.insuranceValues().filter(value=>contractIds.has(value.contractId)),benefits=store.insuranceBenefits().filter(benefit=>contractIds.has(benefit.contractId)),warnings=[];
@@ -826,7 +826,7 @@ function getSocialInsurance(options={}){
   return {available:people.length>0,group:true,people};
 }
 // ----- Báo cáo số tháng sống được (Sức khỏe): mốc dài hạn + tạm tính nếu đóng đủ BHXH -----
-// Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo Tự do tài chính theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ đen).
+// Trước 16/11/2026 là mục tiêu "Số tháng sống được"; nay là báo cáo Tự do tài chính theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm cả Quỹ dự trữ).
 // Kế hoạch theo hồ sơ/nhóm: app_settings 'runway_targets' = {scopeId: {target, costChanges, children, retire}} (goals.normalizeRunwayPlan đọc cả bản cũ {months, tier} và costDrop);
 // người sửa được phạm vi mới lưu được.
 const runwayTargets=()=>store.setting('runway_targets')||{};
@@ -836,10 +836,10 @@ const pensionPerson=person=>({
   minYears:person.params?.minYears??null,atRetirement:person.pension.contributionYears,retireMonth:person.pension.retireMonth,birth:person.person?.birth||null,
   // Kịch bản về hưu: người còn đi làm khi người khác đã nghỉ có thu nhập ước từ lương đóng BHXH trừ phần người lao động đóng (chưa trừ thuế TNCN).
   netSalaries:(person.salaries||[]).map(row=>({fromMonth:row.fromMonth,net:Math.max(row.salary-row.employee,0)}))});
-// Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Boss và Madam, mỗi người nhập ở hồ sơ của mình), cùng giả định,
+// Lương hưu ước tính của MỌI người trong hồ sơ/nhóm đang xem đã nhập BHXH (vd. Cả nhà: Bích và Giang, mỗi người nhập ở hồ sơ của mình), cùng giả định,
 // ai xem được hồ sơ/nhóm đều thấy như nhau — cùng phạm vi với trang BHXH. Người không thuộc nhóm (hồ sơ/user riêng ngoài nhóm) không được tính.
 // Kế hoạch Tự do tài chính (mức, khoản mơ ước, kịch bản về hưu, mốc dài hạn) là kế hoạch chung của gia đình: ai xem được nhóm thì lưu được kế hoạch
-// của nhóm đó (user chọn 2026-11-18, vd. Madam lưu cho Cả nhà). Chỉ nới cho báo cáo này; ngân sách, mục tiêu nhóm vẫn theo scopeEditable (chủ tài khoản).
+// của nhóm đó (user chọn 2026-11-18, vd. Giang lưu cho Cả nhà). Chỉ nới cho báo cáo này; ngân sách, mục tiêu nhóm vẫn theo scopeEditable (chủ tài khoản).
 // Hồ sơ: chỉ hồ sơ của chính mình (hồ sơ thành viên chỉ được xem qua nhóm thì không).
 function runwayPlanEditable(session,scopeId){
   if(groups.some(group=>group.id===scopeId))return visibleGroups(session).some(group=>group.id===scopeId);
@@ -1201,10 +1201,10 @@ async function sharedGoalWrite(req,res,session,goal,partText){
 }
 // ===== Góp tiền (một form, câu hỏi chính "Tiền nằm ở đâu?") — xem goals.contributeSources =====
 // Chạy trong ngữ cảnh phạm vi chứa mục tiêu. way 'link': gắn tài khoản (không tạo giao dịch); 'move': chuyển khoản thật từ ví vào tài khoản đã gắn
-// (khác hồ sơ thì đi đúng cơ chế hai chân đang có: Chuyển nội bộ quỹ đen ↔ chủ quỹ, Góp vốn cá nhân → gia đình); target 'new-fund': tách quỹ riêng từ ví.
+// (khác hồ sơ thì đi đúng cơ chế hai chân đang có: Chuyển nội bộ quỹ dự trữ ↔ chủ quỹ, Góp vốn cá nhân → gia đình); target 'new-fund': tách quỹ riêng từ ví.
 // Ghi tay vẫn là POST /goals/:id/entries.
 const GOAL_FUND_TAG='finwealth-goal';
-// Đường chuyển tiền giữa hai hồ sơ cho nút Góp tiền: cùng hồ sơ, quỹ đen ↔ chủ quỹ, hoặc góp vốn vào hồ sơ chung. null = chưa có cơ chế (không chuyển chéo user Firefly).
+// Đường chuyển tiền giữa hai hồ sơ cho nút Góp tiền: cùng hồ sơ, quỹ dự trữ ↔ chủ quỹ, hoặc góp vốn vào hồ sơ chung. null = chưa có cơ chế (không chuyển chéo user Firefly).
 function goalMoveRoute(session,fromId,toId){
   if(fromId===toId)return {route:'same'};
   const from=profiles.find(item=>item.id===fromId),to=profiles.find(item=>item.id===toId);
@@ -1569,7 +1569,7 @@ function transactionInput(input,{existingCategory}={}){
   if(DEBT_UI_TYPES.includes(input.uiType))tags.push(`wallet-ui:${input.uiType}`);if(subcategory)tags.push(`${SUBCATEGORY_TAG_PREFIX}${subcategory}`);if(tags.length)txn.tags=[...new Set(tags)];return txn;
 }
 
-// Tên người góp (nhãn Boss/Madam, nguồn của khoản Góp vốn) và cờ hồ sơ chung (nơi nhận góp vốn). Để trống thì bỏ khỏi file.
+// Tên người góp (nhãn Bích/Giang, nguồn của khoản Góp vốn) và cờ hồ sơ chung (nơi nhận góp vốn). Để trống thì bỏ khỏi file.
 function profileFlags(input){const contributor=String(input.contributor||'').trim().slice(0,30);return {contributor:contributor||undefined,common:input.common?true:undefined}}
 // ---- Cấu hình nhóm (hồ sơ tổng hợp) và vai trò hồ sơ: chỉ chủ (admin) chỉnh, lưu vào profiles.json.
 // Chế độ xem của nhóm: all = ai thấy đủ mọi thành viên; any = ai thấy ít nhất một thành viên (chỉ đọc); viewers = chỉ các email chỉ định.
@@ -1844,9 +1844,9 @@ async function investCashSources(session){
     accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(item=>capitalLib.canGiveFrom(item)&&!['realEstate','savings'].includes(item.group)).map(accountOption)})));
   return list.filter(item=>item.accounts.length);
 }
-// ---- Chuyển nội bộ giữa Boss (hoặc Madam) và Quỹ đen: hai chân, không tính thu chi. Chân ở hồ sơ không phải quỹ đen ghi nhãn trung tính.
+// ---- Chuyển nội bộ giữa Bích (hoặc Giang) và Quỹ dự trữ: hai chân, không tính thu chi. Chân ở hồ sơ không phải quỹ dự trữ ghi nhãn trung tính.
 const FUND_CATEGORY='Chuyển nội bộ',FUND_NEUTRAL='Chuyển khoản nội bộ';
-// Quỹ đen (fund:true) gắn với đúng một chủ quỹ (fundOwner = id hồ sơ): chỉ hai hồ sơ đó chuyển cho nhau.
+// Quỹ dự trữ (fund:true) gắn với đúng một chủ quỹ (fundOwner = id hồ sơ): chỉ hai hồ sơ đó chuyển cho nhau.
 const fundPartners=(current,session)=>visibleProfiles(session).filter(item=>current.fund?item.id===current.fundOwner:item.fund&&item.fundOwner===current.id);
 async function fundOptions(session){
   const current=profiles.find(item=>item.id===profileKey());if(!current)throw badRequest('Chưa chọn hồ sơ.');
@@ -1856,11 +1856,11 @@ async function fundOptions(session){
   const targets=await Promise.all(partners.map(async profile=>({profileId:profile.id,profileName:profile.name,accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(capitalLib.canMoveFund).map(accountOption)})));
   return {profileName:current.name,fundSide:Boolean(current.fund),from,targets};
 }
-// ---- Cân bằng quỹ đen, hai chiều:
-// • toParent: tài khoản cha bên chủ quỹ đang âm mà tiểu khoản bên quỹ đen đang dương thì chuyển nội bộ từ quỹ đen về cho tài khoản cha (đích = mức đệm bên cha).
-// • toSub: tiểu khoản bên quỹ đen đang âm mà tài khoản cha đang dương thì chuyển nội bộ từ tài khoản cha sang tiểu khoản (đích = mức mong muốn bên quỹ đen, mặc định 0).
+// ---- Cân bằng quỹ dự trữ, hai chiều:
+// • toParent: tài khoản cha bên chủ quỹ đang âm mà tiểu khoản bên quỹ dự trữ đang dương thì chuyển nội bộ từ quỹ dự trữ về cho tài khoản cha (đích = mức đệm bên cha).
+// • toSub: tiểu khoản bên quỹ dự trữ đang âm mà tài khoản cha đang dương thì chuyển nội bộ từ tài khoản cha sang tiểu khoản (đích = mức mong muốn bên quỹ dự trữ, mặc định 0).
 // Đích không phải 0 mà một mức đệm: nửa tháng chi của tài khoản cha (chi trực tiếp + trả thẻ tín dụng, bình quân 3 tháng gần nhất), làm tròn lên 1 triệu.
-// Một tháng chi thường vượt cả số dư quỹ đen và rút cạn nó, nửa tháng thì đủ dùng mà quỹ vẫn giữ phần còn lại.
+// Một tháng chi thường vượt cả số dư quỹ dự trữ và rút cạn nó, nửa tháng thì đủ dùng mà quỹ vẫn giữ phần còn lại.
 const BALANCE_BUFFER_MONTHS=3,BALANCE_BUFFER_SHARE=0.5,BALANCE_BUFFER_STEP=1_000_000;
 async function monthlyOutflow(accountId,cardIds){
   const window=monthWindow(shiftMonth(todayLocal().slice(0,7),-1),BALANCE_BUFFER_MONTHS);
@@ -1899,7 +1899,7 @@ async function postFundBalance(session,input){
     const amount=balanceAmount(item,target);
     if(amount<=0){results.push({subName:item.subName,parentName:item.parentName,amount:0});continue}
     if(item.direction==='toParent')await postFundTransfer(session,{fromAccountId:item.subId,toProfileId:plan.ownerId,toAccountId:item.parentId,amount,date,description:`Cân bằng ${item.subName} → ${item.parentName}`});
-    // Chiều Boss → quỹ đen: chân đi ghi ở hồ sơ chủ quỹ, nên chạy trong hồ sơ đó (cặp chủ quỹ ↔ quỹ đen vẫn là cặp duy nhất được chuyển cho nhau).
+    // Chiều Bích → quỹ dự trữ: chân đi ghi ở hồ sơ chủ quỹ, nên chạy trong hồ sơ đó (cặp chủ quỹ ↔ quỹ dự trữ vẫn là cặp duy nhất được chuyển cho nhau).
     else await inProfile(plan.ownerId,()=>postFundTransfer(session,{fromAccountId:item.parentId,toProfileId:fundId,toAccountId:item.subId,amount,date,description:`Cân bằng ${item.parentName} → ${item.subName}`}));
     results.push({subName:item.subName,parentName:item.parentName,amount,direction:item.direction});
   }
@@ -1965,7 +1965,7 @@ function internalLoanPartners(current,session){
     if(!group.members.some(member=>member.id===current.id))continue;
     for(const member of group.members){
       if(member.id===current.id)continue;
-      // Quỹ đen (fund:true) chỉ hiện với chính người sở hữu quỹ (ownIds), không bao giờ lộ sang thành viên khác.
+      // Quỹ dự trữ (fund:true) chỉ hiện với chính người sở hữu quỹ (ownIds), không bao giờ lộ sang thành viên khác.
       if(member.fund&&!ownIds.has(member.id))continue;
       connected.set(member.id,member);
     }
@@ -2210,7 +2210,7 @@ async function groupCategoryList(){
   }
   return [...merged.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi'));
 }
-// ---- Sổ hiếu hỉ (gifts.js: mọi dịp hiếu hỉ — cưới, tang, thôi nôi, đầy tháng...): sổ thuộc NHÓM gia đình (không chứa hồ sơ quỹ riêng). Ai xem được nhóm đó (chủ, Madam...) thì xem và sửa được sổ;
+// ---- Sổ hiếu hỉ (gifts.js: mọi dịp hiếu hỉ — cưới, tang, thôi nôi, đầy tháng...): sổ thuộc NHÓM gia đình (không chứa hồ sơ quỹ riêng). Ai xem được nhóm đó (chủ, Giang...) thì xem và sửa được sổ;
 // người không thấy nhóm thì không có sổ. Đang xem hồ sơ thường: sổ của nhóm chứa hồ sơ đó; đang xem nhóm có quỹ riêng ("Tất cả"): nhóm gia đình nằm trong nó.
 function giftBook(session){
   const current=profileKey(),members=groupMembers(),visible=visibleGroups(session).filter(group=>!group.members.some(member=>member.fund));
@@ -2661,7 +2661,7 @@ async function handleApi(req, res, url) {
     if(attributes.currency_code)payload.currency_code=attributes.currency_code;
     if(typeof input.includeNetWorth==='boolean')payload.include_net_worth=input.includeNetWorth;else if(typeof attributes.include_net_worth==='boolean')payload.include_net_worth=attributes.include_net_worth;
     if(input.saving===true){const interest=Number(input.interest),termMonths=Number(input.termMonths);if(!Number.isFinite(interest)||interest<0||![1,3,6,9,12,24].includes(termMonths)||!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(input.maturityDate||'')||!String(input.bank||'').trim())throw Object.assign(new Error('Thông tin sổ tiết kiệm không hợp lệ.'),{status:400});payload.interest=String(interest);payload.interest_period='yearly';payload.notes=`[FINWEALTH_SAVING]${JSON.stringify({bank:String(input.bank),termMonths,startDate:input.startDate,maturityDate:input.maturityDate})}`;}
-    // Quỹ tách cho mục tiêu giữ nguyên dấu quỹ (ô tiểu khoản chỉ dành cho quỹ đen ↔ chủ quỹ).
+    // Quỹ tách cho mục tiêu giữ nguyên dấu quỹ (ô tiểu khoản chỉ dành cho quỹ dự trữ ↔ chủ quỹ).
     if('parentId' in input&&!subaccount.isFund(attributes.notes)){
       const parentId=input.parentId?String(input.parentId):'',child=account(current.data);
       if(parentId){

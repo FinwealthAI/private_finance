@@ -1,4 +1,4 @@
-// Ví nguồn góp (vd. "cash boss", "cash madam"): người góp quỹ luôn bù đủ phần đã chi, nhưng không ghi từng lần nạp.
+// Ví nguồn góp (vd. "cash bich", "cash giang"): người góp quỹ luôn bù đủ phần đã chi, nhưng không ghi từng lần nạp.
 // Mỗi tháng có một khoản thu "Góp quỹ" tự động bằng đúng phần chi vượt số dư, để ví không âm và thấy được ai góp bao nhiêu.
 const {norm,num,day}=require('./invest');
 const TOPUP_TAG='FINWEALTH_TOPUP';

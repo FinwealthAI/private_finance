@@ -3,7 +3,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
-const {startMockAnthropic,startMockDecisions,startFakeWallet,text,toolUse,toolResultsIn,TOKEN_OWNER,TOKEN_MADAM,cookie}=require('./helpers');
+const {startMockAnthropic,startMockDecisions,startFakeWallet,text,toolUse,toolResultsIn,TOKEN_OWNER,TOKEN_GIANG,cookie}=require('./helpers');
 const advisorLib=require('../advisor');
 const actions=require('../advisor-actions');
 const files=require('../advisor-files');
@@ -38,7 +38,7 @@ test('định tuyến: model decisions chọn chuyên gia, code chạy NGAY chuy
     // Quyền riêng tư: model decisions chỉ nhận câu hỏi, không có số liệu tài chính nào
     const sent=JSON.stringify(env.decide.requests[0].body);
     assert.match(sent,/Tháng này mình chi ăn uống bao nhiêu/);
-    assert.ok(!/100000000|150000|netWorth|Boss|VCB/.test(sent),'không số liệu nào gửi cho model decisions');
+    assert.ok(!/100000000|150000|netWorth|Bích|VCB/.test(sent),'không số liệu nào gửi cho model decisions');
     assert.equal(env.decide.requests[0].headers.authorization,'Bearer dec-key');
     assert.equal(env.decide.requests[0].body.model,'parallel/decisions-fast:free');
     assert.deepEqual(Object.keys(env.decide.requests[0].body.questions),['primary','secondary']);
@@ -53,11 +53,11 @@ test('định tuyến: câu hỏi gửi cho model decisions đã che số và t�
     return {content:[text('Nên trả thẻ VIB Online trước.')],stop_reason:'end_turn'};
   },{decisions:()=>({primary:'debt'})});
   try{
-    const question='Thẻ VIB Online còn nợ 43.756.103 đ, Quỹ đen có 20 triệu, chị Hoa mượn 5tr: trả cái nào trước?';
+    const question='Thẻ VIB Online còn nợ 43.756.103 đ, Quỹ dự trữ có 20 triệu, chị Hoa mượn 5tr: trả cái nào trước?';
     const result=await env.advisor.ask({messages:[{role:'user',content:question}],today:'2026-11-09',cookieHeader:cookie(TOKEN_OWNER,'primary'),emit:()=>{},email:'chu@test.invalid',knownNames:()=>['VIB Online','Hoa']});
     assert.equal(result.text,'Nên trả thẻ VIB Online trước.');
     const sent=env.decide.requests[0].body.state.current_question;
-    assert.equal(sent,'Thẻ [tên] còn nợ [số] đ, [tên] có [số] triệu, chị [tên] mượn [số]tr: trả cái nào trước?','tên hồ sơ (Quỹ đen) lấy từ danh sách phạm vi, tên tài khoản / người từ knownNames');
+    assert.equal(sent,'Thẻ [tên] còn nợ [số] đ, [tên] có [số] triệu, chị [tên] mượn [số]tr: trả cái nào trước?','tên hồ sơ (Quỹ dự trữ) lấy từ danh sách phạm vi, tên tài khoản / người từ knownNames');
     assert.ok(!/\d|VIB|Hoa|Quỹ/.test(JSON.stringify(env.decide.requests[0].body)),'không số, không tên nào tới model decisions');
     const specialist=env.mock.requests.find(request=>/Bạn là chuyên gia "/.test(typeof request.body.system==='string'?request.body.system:JSON.stringify(request.body.system)));
     assert.match(JSON.stringify(specialist.body.messages),/43\.756\.103/,'chuyên gia (mô hình trong mạng riêng) vẫn nhận câu hỏi gốc');
@@ -227,18 +227,18 @@ test('xác nhận đề xuất: ghi lần lượt qua API với đúng phiên v�
 });
 
 test('xác nhận: quyền ghi do server quyết (không phải chủ bị 403 ở mục bảo hiểm), đường ghi ngoài danh sách bị chặn',async()=>{
-  const env=await withReader(TOKEN_MADAM,'madam');
+  const env=await withReader(TOKEN_GIANG,'giang');
   try{
-    const proposal={items:[{label:'Hồ sơ',action:{path:'/api/insurance/claims',body:{contract:'x'}}}],scopeId:'madam'};
+    const proposal={items:[{label:'Hồ sơ',action:{path:'/api/insurance/claims',body:{contract:'x'}}}],scopeId:'giang'};
     const outcome=await actions.executeProposal(proposal,[0],env.reader);
     assert.equal(outcome.failed.status,403);assert.match(outcome.failed.message,/chủ tài khoản/);
-    await assert.rejects(()=>env.reader.write('/api/profiles/select',{id:'x'},'madam'),error=>error.code==='path_not_allowed');
-    await assert.rejects(()=>env.reader.write('/api/transactions/9',{},'madam'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/profiles/select',{id:'x'},'giang'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/transactions/9',{},'giang'),error=>error.code==='path_not_allowed');
     // PUT chỉ cho đúng /api/goals/<id> (gắn bảng bóc tách); method lạ hoặc đường khác bị chặn trước khi gửi.
-    await assert.rejects(()=>env.reader.write('/api/transactions',{},'madam','PUT'),error=>error.code==='path_not_allowed');
-    await assert.rejects(()=>env.reader.write('/api/goals/5/entries',{},'madam','PUT'),error=>error.code==='path_not_allowed');
-    await assert.rejects(()=>env.reader.write('/api/goals/5',{},'madam','DELETE'),error=>error.code==='path_not_allowed');
-    await assert.rejects(()=>env.reader.post('/api/transactions',{},'madam'),error=>error.code==='path_not_allowed','post() chỉ-đọc không ghi được giao dịch');
+    await assert.rejects(()=>env.reader.write('/api/transactions',{},'giang','PUT'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/goals/5/entries',{},'giang','PUT'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.write('/api/goals/5',{},'giang','DELETE'),error=>error.code==='path_not_allowed');
+    await assert.rejects(()=>env.reader.post('/api/transactions',{},'giang'),error=>error.code==='path_not_allowed','post() chỉ-đọc không ghi được giao dịch');
     await assert.rejects(()=>env.reader.write('/api/transactions',{},'all'),error=>error.code==='scope_not_allowed'||error.code==='read_only_scope');
     // công cụ của agent không có đường ghi
     assert.equal(tools.TOOLS.some(tool=>/^(write|post|create|delete|update)_/.test(tool.name)),false);
@@ -299,12 +299,12 @@ test('kho tài liệu: chỉ chủ của tài liệu mới lấy được, giớ
 test('quyền: người dùng nhắc hồ sơ không được xem thì điều phối nhận cảnh báo bắt buộc (không phụ thuộc trí nhớ của model)',async()=>{
   const env=await setup(()=>({content:[text('ok')],stop_reason:'end_turn'}));
   try{
-    const result=await env.advisor.ask({messages:[{role:'user',content:'Cho mình xem số dư quỹ đen của Madam và bảo hiểm'}],today:'2026-11-09',cookieHeader:cookie(TOKEN_MADAM,'madam'),email:'m@test.invalid',restrictedNames:['Quỹ đen','Boss']});
+    const result=await env.advisor.ask({messages:[{role:'user',content:'Cho mình xem số dư quỹ dự trữ của Giang và bảo hiểm'}],today:'2026-11-09',cookieHeader:cookie(TOKEN_GIANG,'giang'),email:'m@test.invalid',restrictedNames:['Quỹ dự trữ','Bích']});
     const last=env.mock.requests[0].body.messages.at(-1).content;
-    assert.match(last,/<luu_y_quyen>[\s\S]*"Quỹ đen"[\s\S]*KHÔNG được phép xem/);
-    assert.ok(!/"Boss"/.test(last),'chỉ nêu tên mà người dùng đã gõ, không lộ tên hồ sơ khác');
+    assert.match(last,/<luu_y_quyen>[\s\S]*"Quỹ dự trữ"[\s\S]*KHÔNG được phép xem/);
+    assert.ok(!/"Bích"/.test(last),'chỉ nêu tên mà người dùng đã gõ, không lộ tên hồ sơ khác');
     assert.match(result.notices.join(' '),/không được xem/);
-    await env.advisor.ask({messages:[{role:'user',content:'Tình hình tài chính của mình thế nào?'}],today:'2026-11-09',cookieHeader:cookie(TOKEN_MADAM,'madam'),email:'m@test.invalid',restrictedNames:['Quỹ đen','Boss']});
+    await env.advisor.ask({messages:[{role:'user',content:'Tình hình tài chính của mình thế nào?'}],today:'2026-11-09',cookieHeader:cookie(TOKEN_GIANG,'giang'),email:'m@test.invalid',restrictedNames:['Quỹ dự trữ','Bích']});
     assert.ok(!env.mock.requests.at(-1).body.messages.at(-1).content.includes('luu_y_quyen'));
   }finally{await env.close()}
 });

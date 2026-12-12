@@ -31,7 +31,7 @@ function startMockWallet({transactions=[],cards=[],liabilities=[],gifts=[],delay
         inFlight--;
         writes.push({method:req.method,path:url.pathname,body});
       }
-      if(url.pathname==='/api/profiles')return send(res,200,{data:{currentId:'primary',profiles:[{id:'primary',name:'Madam'}]}});
+      if(url.pathname==='/api/profiles')return send(res,200,{data:{currentId:'primary',profiles:[{id:'primary',name:'Giang'}]}});
       if(url.pathname==='/api/accounts'){
         if(url.searchParams.get('type')==='liabilities')return send(res,200,{data:liabilities});
         return send(res,200,{data:[{id:'1',name:'VPB',typeLabel:'defaultAsset',balance:20e6,active:true},{id:'2',name:'VPB Lady',typeLabel:'ccAsset',balance:-2e6,active:true}]});
@@ -91,7 +91,7 @@ test('P0.1: propose_update_transactions & propose_delete_transactions qua confir
   ]});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const upd=await mcpTools.runTool('propose_update_transactions',{updates:[
       {id:'15178',date:'2026-11-29',category:'Dịch vụ sinh hoạt'},
       {id:'15179',date:'2026-11-29',note:'sửa ngày'}
@@ -131,7 +131,7 @@ test('P0.2: propose_card_config tạo mới & cập nhật gộp cấu hình cũ
   const wallet=await startMockWallet({cards:[existingCard]});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const reward={
       mode:'cashback',cap:600000,
       tiers:[
@@ -181,7 +181,7 @@ test('P0.3: lend/borrow báo lỗi rõ danh sách nợ hiện có và hỗ trợ
   const wallet=await startMockWallet({liabilities:[{id:'50',name:'Cty PMH',active:true},{id:'51',name:'Ba',active:true}]});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     // Without createDebtIfMissing → clear error listing existing debts
     const err=await mcpTools.runTool('propose_transactions',{entries:[{date:'2026-11-21',amount:5e6,uiType:'lend',description:'Huy mượn',source:'VPB',destination:'Huy'}]},ctx);
     assert.equal(err.isError,true);
@@ -219,7 +219,7 @@ test('P1.4: phát hiện trùng 2 mức: không bỏ chọn false positive cùng
   const wallet=await startMockWallet({transactions:existing});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const res=await mcpTools.runTool('propose_transactions',{entries:[
       {date:'2026-11-29',amount:35000,uiType:'expense',description:'bánh ướt Bin',category:'Con cái',source:'VPB'},
       {date:'2026-11-29',amount:100000,uiType:'expense',description:'nạp đt',category:'Dịch vụ sinh hoạt',source:'VPB'},
@@ -251,7 +251,7 @@ test('P1.5 & P1.6: hỗ trợ lô > 60 khoản (MAX_ITEMS=200) và confirm_propo
   const wallet=await startMockWallet({delayMs:30});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const entries=Array.from({length:70},(_,i)=>({date:'2026-11-29',amount:10000+i*1000,uiType:'expense',description:`Khoản ${i+1}`,category:'Ăn tiệm',source:'VPB'}));
     const res=await mcpTools.runTool('propose_transactions',{entries},ctx);
     assert.equal(res.isError,false,res.content);
@@ -309,7 +309,7 @@ test('Lễ nghĩa: propose_transactions hỗ trợ giftPerson (có sẵn & creat
   const wallet=await startMockWallet({gifts:[{id:42,name:'Nguyễn Văn Huy',group:'Bạn ĐH'}]});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const res=await mcpTools.runTool('propose_transactions',{createGiftPersonIfMissing:true,entries:[
       {date:'2026-11-29',amount:1000000,uiType:'expense',description:'Đi đám cưới Huy',category:'Lễ nghĩa',subcategory:'Weddings',source:'VPB',giftPerson:'Huy'},
       {date:'2026-11-29',amount:500000,uiType:'expense',description:'Thôi nôi bé An',category:'Lễ nghĩa',subcategory:'Biếu tặng',source:'VPB',giftPerson:'Chị Lan'}
@@ -327,17 +327,17 @@ test('Lễ nghĩa: propose_transactions hỗ trợ giftPerson (có sẵn & creat
 
 // ---- Chi hộ: ghi đủ 2 bút toán Chi tiêu + Cho vay ----
 test('Chi hộ: propose_transactions với reimburseFor lập đủ 2 bút toán Chi tiêu + Cho vay (và tự tạo khoản nợ nếu thiếu)',async()=>{
-  const wallet=await startMockWallet({liabilities:[{id:'50',name:'Boss',active:true}]});
+  const wallet=await startMockWallet({liabilities:[{id:'50',name:'Bích',active:true}]});
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
-    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const res=await mcpTools.runTool('propose_transactions',{createDebtIfMissing:true,entries:[
-      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Mua sữa Bin',category:'Con cái',subcategory:'Sữa',source:'VPB',reimburseFor:'Boss'},
+      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Mua sữa Bin',category:'Con cái',subcategory:'Sữa',source:'VPB',reimburseFor:'Bích'},
       {date:'2026-11-29',amount:300000,uiType:'expense',description:'Mua vé xe',category:'Đi lại',source:'VPB',reimburseFor:'Huy'}
     ]},ctx);
     assert.equal(res.isError,false,res.content);
     const view=parseProposalView(res.content);
-    // 1 tạo khoản nợ Huy + 2 bút toán cho Boss + 2 bút toán cho Huy = 5 mục
+    // 1 tạo khoản nợ Huy + 2 bút toán cho Bích + 2 bút toán cho Huy = 5 mục
     assert.equal(view.items.length,5);
     assert.match(view.items[0].label,/Tạo khoản nợ mới "Huy"/);
     assert.match(view.items[1].label,/Chi 500\.000 đ/);

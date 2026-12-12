@@ -18,18 +18,18 @@ test('gửi thư qua SMTP tới hộp thư nội bộ (không TLS chỉ trong te
   await new Promise(resolve=>server.once('listening',resolve));
   try{
     const config={host:'127.0.0.1',port:server.address().port,user:'user',pass:'pass',from:'Finwealth <noreply@x.com>'};
-    await mailer.sendMail(config,{to:'Boss <boss@x.com>',subject:'Thử',text:'Dòng 1\n.dòng bắt đầu bằng chấm'},{insecure:true});
+    await mailer.sendMail(config,{to:'Bích <bich@x.com>',subject:'Thử',text:'Dòng 1\n.dòng bắt đầu bằng chấm'},{insecure:true});
     await new Promise(resolve=>setTimeout(resolve,50));
-    assert.equal(received.length,1);assert.deepEqual(received[0].to,['boss@x.com']);
+    assert.equal(received.length,1);assert.deepEqual(received[0].to,['bich@x.com']);
     assert.ok(mailSink.decodedBodies(received[0].raw).includes('Dòng 1\n.dòng bắt đầu bằng chấm'));
     // Không có STARTTLS mà không bật insecure: từ chối gửi tài khoản qua kết nối chưa mã hóa
-    await assert.rejects(()=>mailer.sendMail(config,{to:'boss@x.com',subject:'x',text:'x'}),/STARTTLS/);
+    await assert.rejects(()=>mailer.sendMail(config,{to:'bich@x.com',subject:'x',text:'x'}),/STARTTLS/);
     await mailer.verifySmtp(config,{insecure:true});
   }finally{server.close()}
 });
 test('hộp thư nội bộ: lấy mã đặt lại từ thư Firefly (quoted-printable có ngắt dòng mềm, hoặc base64)',()=>{
   const token='a'.repeat(30)+'B9c8D7e6F5a4B3c2D1e0f9A8b7C6d5E4';
-  const qp=`Subject: =?UTF-8?Q?Reset_your_password?=\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<a href=3D"http://localhost/password/reset/${token.slice(0,40)}=\r\n${token.slice(40)}?email=3Dboss%40x.com">Reset</a>\r\n`;
+  const qp=`Subject: =?UTF-8?Q?Reset_your_password?=\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<a href=3D"http://localhost/password/reset/${token.slice(0,40)}=\r\n${token.slice(40)}?email=3Dbich%40x.com">Reset</a>\r\n`;
   assert.equal(mailSink.resetTokenOf(qp),token);
   assert.equal(mailSink.headerOf(qp,'Subject'),'Reset your password');
   const b64=`Subject: x\r\nContent-Type: multipart/alternative; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from(`Open http://app:8080/password/reset/${token} now`).toString('base64')}\r\n--b--\r\n`;

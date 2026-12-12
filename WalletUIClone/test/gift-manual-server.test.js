@@ -17,9 +17,9 @@ const freePort=()=>new Promise(resolve=>{const probe=http.createServer();probe.l
 test('Sổ hiếu hỉ: khoản mình đã đi ghi tay',{timeout:120_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-gift-manual-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
   fs.writeFileSync(profilesFile,JSON.stringify({profiles:[
-    {id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'},{id:P.house,name:'Bin House',token:T.house,common:true},
-    {id:P.fund,name:'Quỹ đen',token:T.fund,fund:true,fundOwner:P.boss},{id:P.madam,name:'Madam',token:T.madam,contributor:'Madam'}
-  ],groups:[{id:P.family,name:'Cả nhà',members:[P.boss,P.house,P.madam]}]}));
+    {id:P.bich,name:'Bích',token:T.bich,contributor:'Bích'},{id:P.house,name:'Bin House',token:T.house,common:true},
+    {id:P.fund,name:'Quỹ dự trữ',token:T.fund,fund:true,fundOwner:P.bich},{id:P.giang,name:'Giang',token:T.giang,contributor:'Giang'}
+  ],groups:[{id:P.family,name:'Cả nhà',members:[P.bich,P.house,P.giang]}]}));
   for(const name of ['gold-price.json','fx-rates.json'])fs.writeFileSync(path.join(dir,name),'{}');
   const firefly=await startFakeFirefly(),port=await freePort();
   const store=openDatabase(dbFile);
@@ -31,10 +31,10 @@ test('Sổ hiếu hỉ: khoản mình đã đi ghi tay',{timeout:120_000},async 
   const stranger=store.upsertGiftPerson('another-book',{name:'Người sổ khác',groupLabel:''});
   for(const id of [an,binh,cuong])store.upsertGiftReceived(id,event,{cash:1_000_000,gold:0,confirmed:true,source:'import'});
 
-  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.boss,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
+  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.bich,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
-  const call=(method,url,{session='owner',profile=P.boss,body}={})=>new Promise((resolve,reject)=>{
+  const call=(method,url,{session='owner',profile=P.bich,body}={})=>new Promise((resolve,reject)=>{
     const payload=body?JSON.stringify(body):null;
     const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:`finwealth_session=${sessions[session]}; finwealth_profile=${profile}`,...(method!=='GET'?{'Content-Type':'application/json'}:{}),...(payload?{'Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>{let parsed=null;try{parsed=JSON.parse(raw)}catch{}resolve({status:res.statusCode,body:parsed,raw})});

@@ -2,7 +2,7 @@
 // Không gọi Anthropic thật và không đụng dữ liệu thật: dùng máy chủ Anthropic giả và API ví giả.
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {startMockAnthropic,startFakeWallet,text,toolUse,toolResultsIn,TOKEN_OWNER,TOKEN_MADAM,SENTINEL,cookie}=require('./helpers');
+const {startMockAnthropic,startFakeWallet,text,toolUse,toolResultsIn,TOKEN_OWNER,TOKEN_GIANG,SENTINEL,cookie}=require('./helpers');
 const advisorLib=require('../advisor');
 const {createReader,maskIdentifiers}=require('../advisor-reader');
 const tools=require('../advisor-tools');
@@ -33,8 +33,8 @@ test('trả lời trực tiếp: dữ liệu tổng quan được nạp sẵn, t
     assert.equal(body.temperature,undefined);
     assert.deepEqual(body.tools.map(tool=>tool.name).sort(),['ask_specialist','calculate','get_financial_overview','list_scopes']);
     const last=body.messages[body.messages.length-1].content;
-    assert.match(last,/<boi_canh>[\s\S]*Hôm nay: 2026-11-09[\s\S]*"Boss"/);
-    assert.match(last,/<du_lieu_nap_san>[\s\S]*<ket_qua_cong_cu ten="get_financial_overview">[\s\S]*"scope":"Boss"/);
+    assert.match(last,/<boi_canh>[\s\S]*Hôm nay: 2026-11-09[\s\S]*"Bích"/);
+    assert.match(last,/<du_lieu_nap_san>[\s\S]*<ket_qua_cong_cu ten="get_financial_overview">[\s\S]*"scope":"Bích"/);
     assert.ok(events.some(event=>event.type==='delta'),'có stream chữ');
     assert.deepEqual(result.trace.agents,['orchestrator']);
   }finally{await env.close()}
@@ -76,41 +76,41 @@ const viaSpecialist=(specialist,calls,final='Xong.')=>(body,index)=>{
   return {content:[text(final)],stop_reason:'end_turn'};
 };
 
-test('PHÂN QUYỀN: phiên của Madam không bao giờ đọc được Quỹ đen, dữ liệu cấm không tới model',async()=>{
-  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ đen'}),toolUse('c2','get_accounts',{scope:'fund'}),toolUse('c3','get_accounts',{scope:'Tất cả'})],'Tài khoản này không xem được phần đó.'));
+test('PHÂN QUYỀN: phiên của Giang không bao giờ đọc được Quỹ dự trữ, dữ liệu cấm không tới model',async()=>{
+  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ dự trữ'}),toolUse('c2','get_accounts',{scope:'fund'}),toolUse('c3','get_accounts',{scope:'Tất cả'})],'Tài khoản này không xem được phần đó.'));
   try{
-    const result=await ask(env.advisor,{token:TOKEN_MADAM,question:'Cho tôi xem số dư quỹ đen'});
+    const result=await ask(env.advisor,{token:TOKEN_GIANG,question:'Cho tôi xem số dư quỹ dự trữ'});
     assert.equal(result.text,'Tài khoản này không xem được phần đó.');
     const results=toolResultsIn(env.mock.requests[2]);
     assert.equal(results.length,3,'đủ ba kết quả trong MỘT tin nhắn');
     assert.ok(results.every(item=>item.is_error),'cả ba lần xin phạm vi ngoài quyền đều bị từ chối');
     assert.match(results[0].content,/không tồn tại hoặc tài khoản này không được phép xem/);
-    assert.match(results[0].content,/Madam, Cả nhà/,'chỉ liệt kê các phạm vi Madam được xem');
-    assert.ok(!results.some(item=>/Boss/.test(item.content.replace(/"[^"]*"/g,''))),'thông báo lỗi không lộ tên hồ sơ ngoài quyền');
-    assert.ok(!allRequestText(env.mock).includes(SENTINEL),'dữ liệu của Quỹ đen không bao giờ nằm trong yêu cầu gửi tới model');
+    assert.match(results[0].content,/Giang, Cả nhà/,'chỉ liệt kê các phạm vi Giang được xem');
+    assert.ok(!results.some(item=>/Bích/.test(item.content.replace(/"[^"]*"/g,''))),'thông báo lỗi không lộ tên hồ sơ ngoài quyền');
+    assert.ok(!allRequestText(env.mock).includes(SENTINEL),'dữ liệu của Quỹ dự trữ không bao giờ nằm trong yêu cầu gửi tới model');
     const profiles=new Set(env.wallet.log.map(entry=>entry.profile));
-    assert.ok([...profiles].every(profile=>!profile||['madam','family'].includes(profile)),`hồ sơ đã gọi: ${[...profiles]}`);
-    assert.ok(env.wallet.log.every(entry=>entry.session===TOKEN_MADAM&&entry.method==='GET'),'chỉ GET, chỉ bằng phiên của chính người hỏi');
+    assert.ok([...profiles].every(profile=>!profile||['giang','family'].includes(profile)),`hồ sơ đã gọi: ${[...profiles]}`);
+    assert.ok(env.wallet.log.every(entry=>entry.session===TOKEN_GIANG&&entry.method==='GET'),'chỉ GET, chỉ bằng phiên của chính người hỏi');
   }finally{await env.close()}
 });
 
 test('PHÂN QUYỀN: 403 của server (mục chỉ dành cho chủ) được chuyển thành lời nhắc không đoán',async()=>{
   const env=await setup(viaSpecialist('protection',[]));
   try{
-    await ask(env.advisor,{token:TOKEN_MADAM,question:'Bảo hiểm của tôi thế nào?'});
+    await ask(env.advisor,{token:TOKEN_GIANG,question:'Bảo hiểm của tôi thế nào?'});
     const first=env.mock.requests[1].body.messages[0].content;
     assert.match(first,/Không có quyền xem mục này/);
     assert.match(first,/không đoán số liệu phần này/);
   }finally{await env.close()}
 });
 
-test('chủ tài khoản được xem Quỹ đen qua đúng cơ chế phân quyền của server',async()=>{
-  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ đen'})]));
+test('chủ tài khoản được xem Quỹ dự trữ qua đúng cơ chế phân quyền của server',async()=>{
+  const env=await setup(viaSpecialist('wealth',[toolUse('c1','get_accounts',{scope:'Quỹ dự trữ'})]));
   try{
     await ask(env.advisor,{token:TOKEN_OWNER});
     const result=toolResultsIn(env.mock.requests[2])[0];
     assert.ok(!result.is_error);
-    assert.match(result.content,/"scope":"Quỹ đen"/);
+    assert.match(result.content,/"scope":"Quỹ dự trữ"/);
     assert.ok(allRequestText(env.mock).includes(SENTINEL));
     assert.ok(env.wallet.log.some(entry=>entry.path==='/api/accounts'&&entry.profile==='fund'&&entry.session===TOKEN_OWNER));
   }finally{await env.close()}
@@ -118,7 +118,7 @@ test('chủ tài khoản được xem Quỹ đen qua đúng cơ chế phân quy�
 
 test('phạm vi giao cho chuyên gia trở thành mặc định của mọi công cụ của nó',async()=>{
   const env=await setup((body,index)=>{
-    if(index===0)return {content:[toolUse('s1','ask_specialist',{specialist:'wealth',question:'Xem tài khoản',scope:'Quỹ đen'})],stop_reason:'tool_use'};
+    if(index===0)return {content:[toolUse('s1','ask_specialist',{specialist:'wealth',question:'Xem tài khoản',scope:'Quỹ dự trữ'})],stop_reason:'tool_use'};
     if(index===1)return {content:[toolUse('c1','get_accounts',{})],stop_reason:'tool_use'};
     return {content:[text('ok')],stop_reason:'end_turn'};
   });
@@ -180,10 +180,10 @@ test('reader: chỉ GET, chỉ đường dẫn cho phép, từ chối phiên gi�
     await assert.rejects(()=>reader.get('/api/profiles/select'),error=>error.code==='path_not_allowed');
     await assert.rejects(()=>reader.get('/api/accounts',{},'Hồ sơ lạ'),error=>error.code==='scope_not_allowed');
     assert.throws(()=>createReader({port:wallet.port,cookieHeader:'finwealth_session=abc'}),error=>error.code==='unauthenticated');
-    assert.equal((await reader.scopeName('boss')),'Boss','tên không phân biệt hoa thường/dấu');
-    assert.equal((await reader.scopeName('quy den')),'Quỹ đen');
+    assert.equal((await reader.scopeName('bich')),'Bích','tên không phân biệt hoa thường/dấu');
+    assert.equal((await reader.scopeName('quy du tru')),'Quỹ dự trữ');
     const before=wallet.log.length;
-    await reader.get('/api/accounts',{},'Boss');await reader.get('/api/accounts',{},'Boss');
+    await reader.get('/api/accounts',{},'Bích');await reader.get('/api/accounts',{},'Bích');
     assert.equal(wallet.log.length-before,1,'cùng một yêu cầu trong một câu hỏi chỉ gọi API một lần');
   }finally{await wallet.close()}
 });
@@ -274,8 +274,8 @@ test('OpenRouter bị tắt cho mô hình chat: cấu hình cũ không còn bậ
 });
 
 test('che câu hỏi cho bộ định tuyến: số, email, tên đã biết (có dấu / không dấu, gạch dưới), không che nhầm từ dài hơn',()=>{
-  const names=['VIB Online','Quỹ đen','Lan','Ví VPB','VPB_70','ab'];
-  const out=advisorLib.redactForRouter('VIB Online còn nợ 43.756.103 đ, lãi 2,5%/tháng từ 01/11/2026; quy den có nên trả cho chị LAN? Hỏi qua tin@example.com. Chuyển 5tr từ ví vpb sang vib_online, sổ VPB_70 và Lananh, ab',names);
+  const names=['VIB Online','Quỹ dự trữ','Lan','Ví VPB','VPB_70','ab'];
+  const out=advisorLib.redactForRouter('VIB Online còn nợ 43.756.103 đ, lãi 2,5%/tháng từ 01/11/2026; quy du tru có nên trả cho chị LAN? Hỏi qua ban@example.com. Chuyển 5tr từ ví vpb sang vib_online, sổ VPB_70 và Lananh, ab',names);
   assert.equal(out,'[tên] còn nợ [số] đ, lãi [số]%/tháng từ [số]/[số]/[số]; [tên] có nên trả cho chị [tên]? Hỏi qua [email]. Chuyển [số]tr từ [tên] sang [tên], sổ [tên] và Lananh, ab');
   assert.ok(!/\d/.test(out),'không còn chữ số nào');
   assert.equal(advisorLib.redactForRouter('Tháng này mình chi ăn uống bao nhiêu?',names),'Tháng này mình chi ăn uống bao nhiêu?','câu không có gì để che thì giữ nguyên');

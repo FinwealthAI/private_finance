@@ -1,6 +1,6 @@
 // Chạy: cd WalletUIClone && node --test test/mcp-privacy.test.js
 // Kiểm thử 4 lớp bảo mật PII cho MCP server (MCP_PRIVACY_MODE=strict mặc định):
-//   Lớp 1: Bí danh hoá CHỈ tên thành viên (không bí danh hoá nhóm/quỹ như "Cả nhà", "Quỹ đen", hồ sơ chung); chống dò tên thật ở đầu vào.
+//   Lớp 1: Bí danh hoá CHỈ tên thành viên (không bí danh hoá nhóm/quỹ như "Cả nhà", "Quỹ dự trữ", hồ sơ chung); chống dò tên thật ở đầu vào.
 //   Lớp 2: Cắt/che trường định danh (ngày sinh, email, số hợp đồng BH, mã bồi thường, STK/last4/accountNo, tên đối tác nợ, tên file).
 //   Lớp 3: Quét & che PII đệ quy trên mọi JSON/text/lỗi; giữ nguyên số tiền, tỷ lệ %, ngày giao dịch, tên cửa hàng (PAYOO-…).
 //   Lớp 4: Chặn công cụ ghi sổ, đối chiếu sao kê, sổ hiếu hỉ; cập nhật STRICT_INSTRUCTIONS; hỗ trợ ghi đè --privacy theo kết nối.
@@ -41,11 +41,11 @@ test('parsePrivacyConfig: mặc định strict, từ chối giá trị lạ, par
   assert.equal(off.txSummaryOnly,true);
 
   assert.throws(()=>parsePrivacyConfig({MCP_PRIVACY_MODE:'partial'}),/MCP_PRIVACY_MODE/);
-  assert.deepEqual(parseAliases('boss=Chồng, Nguyễn Thị Lan = Vợ , invalid'),{boss:'Chồng','Nguyễn Thị Lan':'Vợ'});
+  assert.deepEqual(parseAliases('bich=Chồng, Nguyễn Thị Lan = Vợ , invalid'),{bich:'Chồng','Nguyễn Thị Lan':'Vợ'});
 });
 
 // ---------- Unit test: Lớp 1 — chỉ bí danh thành viên, giữ nguyên nhóm/quỹ ----------
-test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả nhà) và quỹ (Quỹ đen), chống dò tên thật',()=>{
+test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả nhà) và quỹ (Quỹ dự trữ), chống dò tên thật',()=>{
   const scopes={
     currentId:'uuid-chong-001',
     defaultId:'grp-canha',
@@ -53,9 +53,9 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
       {id:'uuid-chong-001',name:'Hoàng Minh Đức',kind:'profile'},
       {id:'uuid-vo-002',name:'Nguyễn Thị Lan',kind:'shared-profile'},
       {id:'common-house',name:'Tài sản chung',kind:'profile',common:true},
-      {id:'fund-black',name:'Quỹ đen',kind:'private-fund'},
+      {id:'fund-black',name:'Quỹ dự trữ',kind:'private-fund'},
       {id:'grp-canha',name:'Cả nhà',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Hoàng Minh Đức',fund:false},{id:'uuid-vo-002',name:'Nguyễn Thị Lan',fund:false}]},
-      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ đen',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Hoàng Minh Đức',fund:false},{id:'fund-black',name:'Quỹ đen',fund:true}]}
+      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ dự trữ',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Hoàng Minh Đức',fund:false},{id:'fund-black',name:'Quỹ dự trữ',fund:true}]}
     ]
   };
   const guard=new PrivacyGuard({
@@ -75,10 +75,10 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
   // Nhận nguyên tên nhóm / quỹ / hồ sơ chung
   assert.equal(guard.resolveScopeInput('Cả nhà'),'grp-canha');
   assert.equal(guard.resolveScopeInput('ca nha'),'grp-canha');
-  assert.equal(guard.resolveScopeInput('Quỹ đen'),'fund-black');
+  assert.equal(guard.resolveScopeInput('Quỹ dự trữ'),'fund-black');
   assert.equal(guard.resolveScopeInput('Tài sản chung'),'common-house');
-  // Nhóm có tên thành viên bên trong: nhận cả tên đã lọc ("Chồng + Quỹ đen")
-  assert.equal(guard.resolveScopeInput('Chồng + Quỹ đen'),'grp-with-name');
+  // Nhóm có tên thành viên bên trong: nhận cả tên đã lọc ("Chồng + Quỹ dự trữ")
+  assert.equal(guard.resolveScopeInput('Chồng + Quỹ dự trữ'),'grp-with-name');
 
   // Từ chối tên thật & UUID thật của thành viên, KHÔNG lộ tên thật hay ánh xạ trong thông báo lỗi
   assert.throws(()=>guard.resolveScopeInput('Hoàng Minh Đức'),err=>{
@@ -89,7 +89,7 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
     assert.match(err.message,/Chồng \(p1\)/);
     assert.match(err.message,/Vợ \(p2\)/);
     assert.match(err.message,/Cả nhà/);
-    assert.match(err.message,/Quỹ đen/);
+    assert.match(err.message,/Quỹ dự trữ/);
     return true;
   });
   assert.throws(()=>guard.resolveScopeInput('uuid-chong-001'),/scope_not_allowed|không tìm thấy/i);
@@ -103,19 +103,19 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
       {id:'uuid-chong-001',name:'Hoàng Minh Đức',kind:'profile',readOnly:false},
       {id:'uuid-vo-002',name:'Nguyễn Thị Lan',kind:'shared-profile',readOnly:true},
       {id:'common-house',name:'Tài sản chung',kind:'profile',common:true,readOnly:false},
-      {id:'fund-black',name:'Quỹ đen',kind:'private-fund',readOnly:false},
+      {id:'fund-black',name:'Quỹ dự trữ',kind:'private-fund',readOnly:false},
       {id:'grp-canha',name:'Cả nhà',kind:'group',readOnly:true,members:[{name:'Hoàng Minh Đức'},{name:'Nguyễn Thị Lan'}]},
-      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ đen',kind:'group',readOnly:true,members:[{name:'Hoàng Minh Đức'},{name:'Quỹ đen',privateFund:true}]}
+      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ dự trữ',kind:'group',readOnly:true,members:[{name:'Hoàng Minh Đức'},{name:'Quỹ dự trữ',privateFund:true}]}
     ]
   });
   assert.equal(out.default.name,'Cả nhà');
   assert.equal(out.current.id,'p1');
   assert.equal(out.current.name,'Chồng');
-  assert.equal(out.available.find(x=>x.id==='fund-black').name,'Quỹ đen');
+  assert.equal(out.available.find(x=>x.id==='fund-black').name,'Quỹ dự trữ');
   assert.equal(out.available.find(x=>x.id==='common-house').name,'Tài sản chung');
   assert.deepEqual(out.available.find(x=>x.id==='grp-canha').members,[{name:'Chồng'},{name:'Vợ'}]);
-  assert.equal(out.available.find(x=>x.id==='grp-with-name').name,'Chồng + Quỹ đen');
-  assert.deepEqual(out.available.find(x=>x.id==='grp-with-name').members,[{name:'Chồng'},{name:'Quỹ đen',privateFund:true}]);
+  assert.equal(out.available.find(x=>x.id==='grp-with-name').name,'Chồng + Quỹ dự trữ');
+  assert.deepEqual(out.available.find(x=>x.id==='grp-with-name').members,[{name:'Chồng'},{name:'Quỹ dự trữ',privateFund:true}]);
 });
 
 // ---------- Unit test: Lớp 3 — PII Scrubber bảo toàn số liệu tài chính ----------
@@ -166,12 +166,12 @@ async function startPiiWallet(){
     const send=data=>{res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({data}))};
     if(url.pathname==='/api/profiles'){
       return send({
-        currentId:'prof-boss-real-id',
+        currentId:'prof-bich-real-id',
         profiles:[
-          {id:'prof-boss-real-id',name:'Hoàng Minh Đức',common:false,fund:false},
-          {id:'prof-madam-real-id',name:'Nguyễn Thị Lan',shared:true,common:false,fund:false},
-          {id:'prof-fund-real-id',name:'Quỹ đen',common:false,fund:true},
-          {id:'grp-family-id',name:'Cả nhà',group:true,members:['Hoàng Minh Đức','Nguyễn Thị Lan'],memberProfiles:[{id:'prof-boss-real-id',name:'Hoàng Minh Đức',fund:false},{id:'prof-madam-real-id',name:'Nguyễn Thị Lan',fund:false}]}
+          {id:'prof-bich-real-id',name:'Hoàng Minh Đức',common:false,fund:false},
+          {id:'prof-giang-real-id',name:'Nguyễn Thị Lan',shared:true,common:false,fund:false},
+          {id:'prof-fund-real-id',name:'Quỹ dự trữ',common:false,fund:true},
+          {id:'grp-family-id',name:'Cả nhà',group:true,members:['Hoàng Minh Đức','Nguyễn Thị Lan'],memberProfiles:[{id:'prof-bich-real-id',name:'Hoàng Minh Đức',fund:false},{id:'prof-giang-real-id',name:'Nguyễn Thị Lan',fund:false}]}
         ]
       });
     }
@@ -185,7 +185,7 @@ async function startPiiWallet(){
           memberWarnings:[{member:'Nguyễn Thị Lan',months:3,recent:2_000_000,previous:15_000_000}]},
         runwayPlan:{
           children:[{name:'Hoàng Gia Huy',birth:'2020-05-09'}],
-          pension:{people:[{id:'prof-boss-real-id',label:'Hoàng Minh Đức',birth:'1990-03-14',monthly:12_000_000,startDate:'2052-03',eligibleNow:false}]}
+          pension:{people:[{id:'prof-bich-real-id',label:'Hoàng Minh Đức',birth:'1990-03-14',monthly:12_000_000,startDate:'2052-03',eligibleNow:false}]}
         },
         debt:{total:200_000_000,rows:[{name:'Vay mua nhà VCB',amount:150_000_000,kind:'loan'},{name:'Lê Văn Hùng',amount:50_000_000,kind:'personal'}],receivables:80_000_000,allowance:0,toAssets:0.04,toIncome:0.17,serviceRatio:0.1,monthlyRepay:10_000_000,monthlyIncome:100_000_000,warn:30,danger:40},
         budget:{limit:40_000_000,spent:10_000_000,percent:25,unbudgetedCount:0},
@@ -291,14 +291,14 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
 
     // Nạp dữ liệu PII thật vào SQLite để kiểm loadDbSecrets()
     const cid=appStore.saveInsuranceContract(null,{
-      profileId:'prof-boss-real-id',kind:'life',name:'AIA Khỏe Trọn Vẹn',insurer:'AIA',policyNo:'AIA-UL-998877',
+      profileId:'prof-bich-real-id',kind:'life',name:'AIA Khỏe Trọn Vẹn',insurer:'AIA',policyNo:'AIA-UL-998877',
       policyholder:'Hoàng Minh Đức',insured:'Hoàng Minh Đức',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',
       startDate:'2020-01-01',endDate:null,status:'active',premiumAmount:30_000_000,premiumPeriod:'year',anchorDate:null,
       graceDays:0,mandatoryYears:3,sumAssured:2_000_000_000,asset:1,accountId:null,openingCost:0,assumedRate:null,
       adminFeeMonth:0,guarantee:null,costSchedule:null,benefits:null,notes:''
     });
     appStore.saveInsuranceClaim(null,{contractId:cid,claimNo:'CLM-2026-0042',treatmentDate:'2026-10-10',endDate:null,approvedDate:null,facility:'Bệnh viện Vinmec',diagnosis:'Khám',claimed:5_000_000,approved:4_500_000,status:'approved',note:'',source:'hoa-don.pdf',lines:[]});
-    appStore.saveSocialPerson('prof-boss-real-id',{birth:'1990-03-14',sex:'male'});
+    appStore.saveSocialPerson('prof-bich-real-id',{birth:'1990-03-14',sex:'male'});
     appStore.saveSetting('runway_targets',{'grp-family-id':{children:[{name:'Hoàng Gia Huy',birth:'2020-05-09'}]}});
 
     const loaded=loadDbSecrets(dbFile);
@@ -336,7 +336,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
 
     const prompts=(await rpc(base,strictToken,'prompts/list')).json.result.prompts;
     assert.ok(!prompts.some(p=>p.name==='ghi_giao_dich'),'strict không hiện prompt ghi sổ');
-    assert.ok(!JSON.stringify(prompts).includes('Boss'),'prompt strict không chứa biệt danh thật');
+    assert.ok(!JSON.stringify(prompts).includes('Bích'),'prompt strict không chứa biệt danh thật');
 
     // Gọi trực tiếp tool bị chặn → bị từ chối
     const blockedCall=await rpc(base,strictToken,'tools/call',{name:'tra_so_hieu_hi',arguments:{name:'An'}});
@@ -345,7 +345,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     // Gọi lần lượt mọi tool tài chính quan trọng và kiểm tra KHÔNG CÓ PII lọt ra, số liệu tài chính giữ nguyên
     const FORBIDDEN_PII=[
       'Hoàng Minh Đức','Minh Đức','Nguyễn Thị Lan','Thị Lan','Hoàng Gia Huy','Gia Huy',
-      'prof-boss-real-id','prof-madam-real-id',
+      'prof-bich-real-id','prof-giang-real-id',
       '1990-03-14','14/03/1990','2020-05-09','09/05/2020',
       OWNER_EMAIL,WIFE_EMAIL,
       'AIA-UL-998877','CLM-2026-0042',
@@ -365,7 +365,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     assert.equal(scopes.data.default.name,'Cả nhà');
     assert.equal(scopes.data.current.name,'Chồng');
     assert.equal(scopes.data.current.id,'p1');
-    assert.ok(scopes.data.available.some(x=>x.name==='Quỹ đen'),'giữ nguyên tên Quỹ đen');
+    assert.ok(scopes.data.available.some(x=>x.name==='Quỹ dự trữ'),'giữ nguyên tên Quỹ dự trữ');
 
     // Dò tên thật ở scope → bị từ chối, không lộ tên thật
     const probe=extractPayload(await rpc(base,strictToken,'tools/call',{name:'get_financial_overview',arguments:{scope:'Hoàng Minh Đức'}}));

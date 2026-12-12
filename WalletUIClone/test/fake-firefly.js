@@ -3,21 +3,21 @@
 // Không gọi Firefly thật. Dùng ở test/goal-contribute-server.test.js và để chạy server.js trên máy mà không đụng dữ liệu thật.
 const http=require('http');
 
-const OWNER='owner@example.test',MADAM_EMAIL='madam@example.test';
-const T={boss:'b'.repeat(64),house:'h'.repeat(64),fund:'f'.repeat(64),madam:'m'.repeat(64)};
+const OWNER='owner@example.test',GIANG_EMAIL='giang@example.test';
+const T={bich:'b'.repeat(64),house:'h'.repeat(64),fund:'f'.repeat(64),giang:'m'.repeat(64)};
 // Mật khẩu web của từng user (trang /login của Firefly, dùng cho đăng nhập bằng mật khẩu của app ví).
-const PASSWORDS={[OWNER]:'mat-khau-chu-dung-16',[MADAM_EMAIL]:'mat-khau-madam-dung-16'};
-const P={boss:'p-boss',house:'p-house',fund:'p-fund',madam:'p-madam',family:'family-all'};
+const PASSWORDS={[OWNER]:'mat-khau-chu-dung-16',[GIANG_EMAIL]:'mat-khau-giang-dung-16'};
+const P={bich:'p-bich',house:'p-house',fund:'p-fund',giang:'p-giang',family:'family-all'};
 
 // ---- Firefly giả: mỗi token là một user Firefly với tài khoản riêng ----
 function startFakeFirefly(port=0){
-  const users={[T.boss]:{email:OWNER,role:'owner'},[T.house]:{email:OWNER,role:'owner'},[T.fund]:{email:OWNER,role:'owner'},[T.madam]:{email:MADAM_EMAIL,role:'user'}};
+  const users={[T.bich]:{email:OWNER,role:'owner'},[T.house]:{email:OWNER,role:'owner'},[T.fund]:{email:OWNER,role:'owner'},[T.giang]:{email:GIANG_EMAIL,role:'user'}};
   const accounts=new Map(),transactions=[];let nextAccount=500,nextTx=9000;
   const add=(token,id,name,balance,role='defaultAsset',notes='',extra={})=>accounts.set(String(id),{token,id:String(id),name,balance,type:extra.type||'asset',role,notes,active:true,...extra});
-  add(T.boss,10,'Ví VPB',12e6);add(T.boss,11,'Tiền mặt',4e6);add(T.boss,248,'VPB_70',70e6,'savingAsset');add(T.boss,249,'Sổ VIB Boss',30e6,'savingAsset');
+  add(T.bich,10,'Ví VPB',12e6);add(T.bich,11,'Tiền mặt',4e6);add(T.bich,248,'VPB_70',70e6,'savingAsset');add(T.bich,249,'Sổ VIB Bích',30e6,'savingAsset');
   add(T.house,135,'VIB 6 tháng',60e6,'savingAsset');add(T.house,136,'Tài khoản chung',5e6);
   add(T.fund,400,'Quỹ ví',8e6);
-  add(T.madam,300,'Ví Madam',3e6);add(T.madam,301,'Sổ Madam',50e6,'savingAsset');
+  add(T.giang,300,'Ví Giang',3e6);add(T.giang,301,'Sổ Giang',50e6,'savingAsset');
   const requests=[];
   const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body))};
   const view=item=>({id:item.id,type:'accounts',attributes:{name:item.name,type:item.type||'asset',...(item.type==='liabilities'?{liability_type:item.liabilityType||'debt',liability_direction:item.liabilityDirection||'credit',interest:String(item.interest??'0'),interest_period:item.interestPeriod||'monthly'}:{account_role:item.role}),current_balance:String(item.balance),active:item.active,include_net_worth:true,notes:item.notes,currency_code:'VND'}});
@@ -94,4 +94,4 @@ function startFakeFirefly(port=0){
   });
   return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({url:`http://127.0.0.1:${server.address().port}`,accounts,requests,close:()=>new Promise(done=>server.close(done))})));
 }
-module.exports={startFakeFirefly,OWNER,MADAM_EMAIL,PASSWORDS,T,P};
+module.exports={startFakeFirefly,OWNER,GIANG_EMAIL,PASSWORDS,T,P};

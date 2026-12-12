@@ -11,19 +11,19 @@ const path=require('path');
 const {spawn}=require('child_process');
 const {openDatabase}=require('../db');
 const totp=require('../totp');
-const {startFakeFirefly,OWNER,MADAM_EMAIL,PASSWORDS,T,P}=require('./fake-firefly');
+const {startFakeFirefly,OWNER,GIANG_EMAIL,PASSWORDS,T,P}=require('./fake-firefly');
 
 const freePort=()=>new Promise(resolve=>{const probe=http.createServer();probe.listen(0,'127.0.0.1',()=>{const port=probe.address().port;probe.close(()=>resolve(port))})});
 const SERVE={'X-Forwarded-For':'100.64.0.11','X-Forwarded-Proto':'https','X-Forwarded-Host':'may-chu.tailnet-mau.ts.net:8443'};
 
 test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale Serve được, proxy khác không',{timeout:60_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-totp-login-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
-  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.boss,name:'Boss',token:T.boss},{id:P.madam,name:'Madam',token:T.madam}],groups:[]}));
+  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.bich,name:'Bích',token:T.bich},{id:P.giang,name:'Giang',token:T.giang}],groups:[]}));
   for(const name of ['gold-price.json','fx-rates.json'])fs.writeFileSync(path.join(dir,name),'{}');
-  const secret=totp.generateSecret(),madamSecret=totp.generateSecret(),store=openDatabase(dbFile);
-  store.saveSetting('totp_logins',{[OWNER]:{secret,enabledAt:new Date().toISOString()},[MADAM_EMAIL]:{secret:madamSecret,enabledAt:new Date().toISOString()}});
+  const secret=totp.generateSecret(),giangSecret=totp.generateSecret(),store=openDatabase(dbFile);
+  store.saveSetting('totp_logins',{[OWNER]:{secret,enabledAt:new Date().toISOString()},[GIANG_EMAIL]:{secret:giangSecret,enabledAt:new Date().toISOString()}});
   const firefly=await startFakeFirefly(),port=await freePort();
-  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.boss,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1,may-chu.tailnet-mau.ts.net',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
+  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.bich,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1,may-chu.tailnet-mau.ts.net',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
 
@@ -78,8 +78,8 @@ test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale S
     for(const headers of [{...SERVE,'X-Forwarded-For':'203.0.113.9'},{...SERVE,'Tailscale-Funnel-Request':'?1'},{'X-Forwarded-For':'100.64.0.11, 203.0.113.9'},{...SERVE,'X-Real-IP':'100.64.0.11'}]){
       const res=await loginCode(phone,{headers,code:'000000'});assert.equal(res.status,403,JSON.stringify(headers));assert.match(res.body.message,/chỉ dùng được qua Tailscale/);
     }
-    const other=await loginCode(phone,{email:MADAM_EMAIL,code:totp.codeAt(madamSecret,totp.stepAt(Date.now()))});
-    assert.equal(other.status,403);assert.equal(other.body.code,'device_untrusted','thiết bị tin cậy của chủ không dùng được cho Madam');
+    const other=await loginCode(phone,{email:GIANG_EMAIL,code:totp.codeAt(giangSecret,totp.stepAt(Date.now()))});
+    assert.equal(other.status,403);assert.equal(other.body.code,'device_untrusted','thiết bị tin cậy của chủ không dùng được cho Giang');
     const forged=device();forged.jar.set('finwealth_device','a'.repeat(64));
     assert.equal((await loginCode(forged,{code:'000000'})).body.code,'device_untrusted','cookie tự bịa');
   });

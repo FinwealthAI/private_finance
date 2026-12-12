@@ -1,5 +1,5 @@
 // Quản trị kết nối MCP. Chạy trong container: docker exec -it wallet_mcp node mcp-admin.js <lệnh>
-//   token  --email E [--label L] [--write] [--profiles "Boss,Cả nhà"] [--default "Cả nhà"] [--privacy strict|off] [--days 90]  Tạo token cố định. In token MỘT lần.
+//   token  --email E [--label L] [--write] [--profiles "Bích,Cả nhà"] [--default "Cả nhà"] [--privacy strict|off] [--days 90]  Tạo token cố định. In token MỘT lần.
 //   pair   --email E [--label L] [--write] [--profiles ...] [--default ...] [--privacy strict|off] [--days 90]                 Tạo mã ghép nối 10 phút cho OAuth.
 //   service --email E --tools t1,t2 [--label L] [--days 365]                          Token dịch vụ cho thành phần khác (vd. Health Finwealth): chỉ đọc đúng các công cụ đã liệt kê, không bị "Đăng xuất mọi thiết bị" thu hồi.
 //   list   [--all]                                                                    Các kết nối đang hiệu lực (--all: cả đã thu hồi/hết hạn).

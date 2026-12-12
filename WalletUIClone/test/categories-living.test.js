@@ -132,12 +132,12 @@ test('hồ sơ nhóm: cảnh báo thành viên gần như không có giao dịch
   const transactions=[];let id=1;
   for(let offset=1;offset<=24;offset++){
     const date=new Date(Date.UTC(2026,10-offset,10)).toISOString().slice(0,10);
-    transactions.push(spend(id++,date,20_000_000,'Ăn tiệm','x','Boss'));
-    if(offset>12)transactions.push(spend(id++,date,12_000_000,'Ăn ở nhà','x','Madam'));
+    transactions.push(spend(id++,date,20_000_000,'Ăn tiệm','x','Bích'));
+    if(offset>12)transactions.push(spend(id++,date,12_000_000,'Ăn ở nhà','x','Giang'));
   }
-  transactions.push(spend(id++,'2026-10-12',300_000,'Ăn ở nhà','x','Madam'));
-  const warnings=living({transactions,members:['Boss','Madam']}).runway.memberWarnings;
-  assert.equal(warnings.length,1);assert.equal(warnings[0].member,'Madam');assert.equal(warnings[0].emptyMonths,11);
+  transactions.push(spend(id++,'2026-10-12',300_000,'Ăn ở nhà','x','Giang'));
+  const warnings=living({transactions,members:['Bích','Giang']}).runway.memberWarnings;
+  assert.equal(warnings.length,1);assert.equal(warnings[0].member,'Giang');assert.equal(warnings[0].emptyMonths,11);
   assert.deepEqual(living({transactions,members:null}).runway.memberWarnings,[],'hồ sơ thường không cảnh báo');
 });
 

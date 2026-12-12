@@ -108,8 +108,8 @@ services:
       ALLOWED_HOSTS: localhost,127.0.0.1,[::1]
       # Chế độ riêng tư 4 lớp cho MCP (strict: ẩn tên thật/ngày sinh/email/STK/CCCD/SĐT/số HĐ, chỉ bí danh thành viên, giữ nguyên nhóm/quỹ và số liệu tài chính; off: hiện đủ).
       MCP_PRIVACY_MODE: strict
-      # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ đen).
-      # MCP_MEMBER_ALIASES: "Boss=Chồng,Madam=Vợ"
+      # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ dự trữ).
+      # MCP_MEMBER_ALIASES: "Bích=Chồng,Giang=Vợ"
       # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): đặt MCP_PUBLIC_URL ở docker-compose.override.yml
     volumes:
       - ./import/db:/data/db

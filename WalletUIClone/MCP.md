@@ -12,10 +12,10 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 
 ## Mô hình an toàn
 
-- **Token MCP không phải phiên đăng nhập web.** Máy chủ MCP không có token Firefly và không tự đọc dữ liệu; nó gọi API của wallet-ui bằng một phiên riêng (6 giờ, tự cấp lại) mang đúng quyền xem của email đã gắn với kết nối. Chủ/không chủ, hồ sơ, nhóm, Quỹ đen... vẫn do `server.js` quyết ở một chỗ, giống Cố vấn. Lộ token MCP chỉ cho làm được những gì công cụ MCP cho phép, không mở được giao diện web.
+- **Token MCP không phải phiên đăng nhập web.** Máy chủ MCP không có token Firefly và không tự đọc dữ liệu; nó gọi API của wallet-ui bằng một phiên riêng (6 giờ, tự cấp lại) mang đúng quyền xem của email đã gắn với kết nối. Chủ/không chủ, hồ sơ, nhóm, Quỹ dự trữ... vẫn do `server.js` quyết ở một chỗ, giống Cố vấn. Lộ token MCP chỉ cho làm được những gì công cụ MCP cho phép, không mở được giao diện web.
 - **Mặc định CHỈ ĐỌC.** Công cụ ghi sổ chỉ xuất hiện khi tạo kết nối với `--write`; kể cả khi đó vẫn hai bước (`propose_*` lập đề xuất, người dùng đồng ý trong cuộc trò chuyện, `confirm_proposal` mới ghi). Đề xuất của kết nối này không xác nhận được từ kết nối khác. Giao dịch ghi kèm tag `finwealth-source:ai`.
-- **Giới hạn hồ sơ theo kết nối** (`--profiles "Boss"`): nền tảng chỉ thấy các hồ sơ/nhóm liệt kê; Quỹ đen và nhóm gộp không tồn tại với nó. Lưu ý nhóm (vd. "Cả nhà") gộp số của cả thành viên: chỉ cho phép nhóm khi chấp nhận lộ số gộp đó.
-- **Phạm vi mặc định** (`--default "Cả nhà"`): công cụ ĐỌC không truyền `scope` dùng phạm vi này. Không đặt thì tự chọn nhóm gia đình: nhóm chứa hồ sơ riêng của email, KHÔNG chứa hồ sơ quỹ riêng, đông thành viên nhất (Boss → Cả nhà, Madam → Cả nhà); không có nhóm nào thì hồ sơ riêng. Công cụ GHI và đối chiếu sao kê không truyền `scope` luôn dùng hồ sơ riêng của email. `list_scopes` trả `default` (phạm vi đọc) và `current` (hồ sơ ghi).
+- **Giới hạn hồ sơ theo kết nối** (`--profiles "Bích"`): nền tảng chỉ thấy các hồ sơ/nhóm liệt kê; Quỹ dự trữ và nhóm gộp không tồn tại với nó. Lưu ý nhóm (vd. "Cả nhà") gộp số của cả thành viên: chỉ cho phép nhóm khi chấp nhận lộ số gộp đó.
+- **Phạm vi mặc định** (`--default "Cả nhà"`): công cụ ĐỌC không truyền `scope` dùng phạm vi này. Không đặt thì tự chọn nhóm gia đình: nhóm chứa hồ sơ riêng của email, KHÔNG chứa hồ sơ quỹ riêng, đông thành viên nhất (Bích → Cả nhà, Giang → Cả nhà); không có nhóm nào thì hồ sơ riêng. Công cụ GHI và đối chiếu sao kê không truyền `scope` luôn dùng hồ sơ riêng của email. `list_scopes` trả `default` (phạm vi đọc) và `current` (hồ sơ ghi).
 - **Quyền chụp lúc cấp**, từ lần đăng nhập web gần nhất của email. wallet-ui đối chiếu lại quyền đó với chủ token hiện tại của từng hồ sơ ở mỗi lần gọi (làm mới tối đa 10 phút/lần), nên **rút quyền** (đổi token hồ sơ, bỏ quyền chủ Firefly) có hiệu lực cho cả MCP mà không phải thu hồi kết nối; mất hết quyền thì kết nối tự bị thu hồi ở lần gọi kế tiếp. **Thêm** quyền thì không tự mở rộng: cấp lại kết nối.
 - **Thu hồi ngay**: `mcp-admin.js revoke`. "Đăng xuất mọi thiết bị" trong app cũng chặn MCP: phiên riêng bị xóa nên lần gọi kế tiếp tự thu hồi kết nối. Riêng token dịch vụ (`mcp-admin.js service`) không bị thu hồi theo cách này; muốn chặn thì `revoke`.
 - **Nhật ký** `mcp_audit`: kết nối nào, công cụ nào, hồ sơ nào, thành công không. Không lưu tham số hay số liệu. Giới hạn 60 lượt gọi công cụ mỗi phút mỗi kết nối.
@@ -23,7 +23,7 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 - Kiểm tra `Host` và `Origin` (chống DNS rebinding), cổng chỉ công bố ở `127.0.0.1` và IP Tailscale như wallet-ui. Kết quả công cụ bọc trong `<ket_qua_cong_cu>` và thoát ký tự `<`, nên diễn giải giao dịch chứa chữ giống chỉ thị không thoát ra ngoài khối dữ liệu.
 
 **Dữ liệu đi đâu & bảo mật PII 4 lớp (`MCP_PRIVACY_MODE=strict`, mặc định bật).** Khác với trang Cố vấn nội bộ (giữ nguyên toàn bộ dữ liệu để dùng với AI local), khi nối MCP vào claude.ai / ChatGPT / Cursor thì dữ liệu đi qua 4 lớp bảo vệ tại `mcp-privacy.js`:
-1. **Bí danh hoá chỉ tên thành viên:** hồ sơ cá nhân, người được bảo hiểm, con cái được đổi sang bí danh (`MCP_MEMBER_ALIASES`, hoặc mặc định `P1`, `P2`…) kèm id mờ (`p1`, `p2`…). Tên nhóm/quỹ (như `Cả nhà`, `Quỹ đen`, hồ sơ chung) **giữ nguyên**. Tham số `scope` chỉ nhận bí danh/id mờ của thành viên hoặc tên nhóm — từ chối tên thật và không liệt kê tên thật trong thông báo lỗi.
+1. **Bí danh hoá chỉ tên thành viên:** hồ sơ cá nhân, người được bảo hiểm, con cái được đổi sang bí danh (`MCP_MEMBER_ALIASES`, hoặc mặc định `P1`, `P2`…) kèm id mờ (`p1`, `p2`…). Tên nhóm/quỹ (như `Cả nhà`, `Quỹ dự trữ`, hồ sơ chung) **giữ nguyên**. Tham số `scope` chỉ nhận bí danh/id mờ của thành viên hoặc tên nhóm — từ chối tên thật và không liệt kê tên thật trong thông báo lỗi.
 2. **Cắt / che định danh tài chính & hành chính:** ẩn ngày sinh chính xác (giữ tuổi), email, số hợp đồng bảo hiểm (`policyNo` → `hasPolicyNo: true`), mã bồi thường (`claimNo` → `hasClaimNo: true`), tên chủ hợp đồng/người thụ hưởng, `ref.last4`/`ref.accountNo` của thẻ, tên file đính kèm, và ẩn danh tên đối tác vay/cho vay (`Đối tác #1`, `Đối tác #2`…). **Toàn bộ số liệu tài chính (số dư, số tiền, tỷ lệ %, ngày giao dịch, quyền lợi, ước tính lương hưu…) được giữ nguyên.**
 3. **Quét & che PII đệ quy trên mọi JSON, diễn giải tự do và thông báo lỗi:** tự nạp động tên thật, ngày sinh, số hợp đồng, mã bồi thường, email từ SQLite; che thêm SĐT VN (`[SDT]`), CCCD/CMND (`[CCCD]`), BHYT (`[BHYT]`), email (`[EMAIL]`), địa chỉ có nhãn (`[ĐỊA_CHỈ]`), STK/số thẻ/mã TK CK (`[STK]`) mà không làm hỏng số tiền, tỷ lệ %, ngày giao dịch hay tên cửa hàng (`PAYOO-...`).
 4. **Chặn công cụ nhạy cảm khi `strict`:** ẩn toàn bộ công cụ ghi sổ (`propose_*`, `confirm_proposal`, `discard_proposal`), `audit_card_statement`, `audit_account_statement`, `get_health_insurance_data` và `tra_so_hieu_hi` (có thể mở lại riêng bằng `MCP_PRIVACY_HIDE_HIEU_HI=0`). Có thể ghi đè chế độ riêng tư theo từng kết nối bằng `mcp-admin.js ... --privacy off|strict`. Hãy kết hợp `--profiles` để loại phần không muốn rời máy.
@@ -43,13 +43,13 @@ docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
 **Token cố định**: cho Claude Code, Cursor, VS Code, Claude Desktop, tích hợp tự viết. Token chỉ hiện một lần.
 
 ```bash
-docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --label "Claude Code" [--write] [--profiles "Boss"] [--default "Cả nhà"] [--days 90]
+docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --label "Claude Code" [--write] [--profiles "Bích"] [--default "Cả nhà"] [--days 90]
 ```
 
 **Mã ghép nối** (10 phút, dùng một lần): cho nền tảng dùng OAuth (claude.ai, ChatGPT). Bạn nhập mã vào trang "Kết nối với Finwealth" hiện ra khi thêm kết nối; không có mật khẩu nào đi qua mạng.
 
 ```bash
-docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Boss"] [--default "Cả nhà"]
+docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Bích"] [--default "Cả nhà"]
 ```
 
 **Token dịch vụ**: cho một thành phần khác trên cùng máy chủ gọi Ví qua MCP (hiện có Health Finwealth nhập bảo hiểm và BHXH). Chỉ tạo bằng email chủ, chỉ mở đúng các công cụ đọc liệt kê ở `--tools`, không có công cụ ghi và prompt, luôn đọc đủ dữ liệu (riêng tư `off`) kể cả khi máy chủ đặt `strict`. Khác token thường: "Đăng xuất mọi thiết bị", đặt lại mật khẩu hay khởi động lại `wallet_mcp` không thu hồi token này (MCP tự cấp phiên mới); chỉ ngừng khi hết hạn (mặc định 365 ngày, tối đa 1825) hoặc bị `revoke`.
@@ -148,7 +148,7 @@ Chưa làm: xác nhận ghi sổ bằng elicitation/MRTR (client được hỏi 
 | `MCP_BIND` | `127.0.0.1` | Địa chỉ nghe (compose đặt `0.0.0.0` trong container) |
 | `MCP_TRUST_PROXY` | (tắt) | `1`: lấy IP người gọi từ phần tử cuối của `X-Forwarded-For` (chỉ bật khi có proxy tin cậy ghi header này) để giới hạn nhập sai mã ghép nối theo từng IP |
 | `MCP_PRIVACY_MODE` | `strict` | `strict` (bật 4 lớp ẩn PII, chỉ đọc) hoặc `off` (hiện đủ dữ liệu & cho phép ghi nếu kết nối có `--write`) |
-| `MCP_MEMBER_ALIASES` | (rỗng) | Bảng bí danh thành viên dạng `id_hoac_ten=Bí danh,...` (vd. `Boss=Chồng,Madam=Vợ`); thành viên chưa khai tự gán `P1`, `P2`… |
+| `MCP_MEMBER_ALIASES` | (rỗng) | Bảng bí danh thành viên dạng `id_hoac_ten=Bí danh,...` (vd. `Bích=Chồng,Giang=Vợ`); thành viên chưa khai tự gán `P1`, `P2`… |
 | `MCP_PRIVACY_HIDE_HIEU_HI` | `1` | `1`: ẩn công cụ `tra_so_hieu_hi` ở chế độ `strict`; đặt `0` để bật lại |
 | `MCP_PRIVACY_HIDE_FACILITY` | `0` | `1`: ẩn tên cơ sở khám trong hồ sơ bồi thường bảo hiểm (`[Cơ sở y tế]`) |
 | `MCP_PRIVACY_TX_SUMMARY_ONLY` | `0` | `1`: trong `search_transactions` chỉ trả tổng hợp (`totals`, `breakdown`), bỏ danh sách chi tiết `transactions` |

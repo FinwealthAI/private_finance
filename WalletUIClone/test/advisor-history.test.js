@@ -48,7 +48,7 @@ test('người khác và hồ sơ khác không đọc, không ghi thêm, không 
     const hijack=store.advisorConversationFor({id:mine.id,email:'b@test.invalid',scopeId:'primary',scopeName:'Tin',title:'x'});
     assert.equal(hijack.created,true);assert.notEqual(hijack.id,mine.id);
     // Cùng email nhưng khác hồ sơ cũng mở cuộc mới (không trộn số liệu giữa hồ sơ/nhóm).
-    const crossScope=store.advisorConversationFor({id:mine.id,email:'a@test.invalid',scopeId:'fund',scopeName:'Quỹ đen',title:'x'});
+    const crossScope=store.advisorConversationFor({id:mine.id,email:'a@test.invalid',scopeId:'fund',scopeName:'Quỹ dự trữ',title:'x'});
     assert.equal(crossScope.created,true);assert.notEqual(crossScope.id,mine.id);
   }finally{close()}
 });
@@ -71,7 +71,7 @@ test('cuộc đầy 400 tin thì tự mở cuộc mới; mỗi người giữ t�
 test('xóa một cuộc, xóa toàn bộ của một email, dọn cuộc quá hạn',()=>{
   const {store,close}=tempStore();
   try{
-    const a1=turn(store),a2=turn(store,{scopeId:'fund',scopeName:'Quỹ đen'}),b1=turn(store,{email:'b@test.invalid'});
+    const a1=turn(store),a2=turn(store,{scopeId:'fund',scopeName:'Quỹ dự trữ'}),b1=turn(store,{email:'b@test.invalid'});
     assert.equal(store.deleteAdvisorConversation('a@test.invalid',a1.id),1);
     assert.equal(store.advisorConversation('a@test.invalid','primary',a1.id),null);
     assert.equal(store.deleteAdvisorConversationsOf('a@test.invalid'),1,'xóa cả cuộc ở hồ sơ khác của chính email đó');

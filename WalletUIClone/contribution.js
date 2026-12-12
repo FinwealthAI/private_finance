@@ -1,6 +1,6 @@
 // Ai đã góp bao nhiêu vào từng tài sản/quỹ chung: theo dõi "thành phần" số dư của mỗi tài khoản theo thời gian.
 // - Khoản Góp vốn từ một người cộng vào thành phần của tài khoản nhận (người đó).
-// - Chuyển tiền giữa các tài khoản chung (kể cả ví trung chuyển như cash boss) mang theo thành phần theo đúng tỷ lệ số dư lúc chuyển.
+// - Chuyển tiền giữa các tài khoản chung (kể cả ví trung chuyển như cash bich) mang theo thành phần theo đúng tỷ lệ số dư lúc chuyển.
 // - Chi hoặc cho vay từ tài khoản làm giảm thành phần theo tỷ lệ.
 // - Tiền vào từ ngoài mà không phải Góp vốn (tiền mừng, lãi, thu nợ, số dư mở đầu) thuộc phần "chưa rõ nguồn" (khóa rỗng).
 const OTHER='';

@@ -13,22 +13,22 @@ const {openMcpStore}=require('../mcp-store');
 const {createMcpApp,loadConfig}=require('../mcp-server');
 const {autoDefaultScope}=require('../advisor-reader');
 const {CATALOG}=require('../mcp-tools');
-const {startFakeWallet,TOKEN_OWNER,TOKEN_MADAM,cookie}=require('./helpers');
+const {startFakeWallet,TOKEN_OWNER,TOKEN_GIANG,cookie}=require('./helpers');
 
-const OWNER_EMAIL='chu@test.invalid',MADAM_EMAIL='madam@test.invalid';
+const OWNER_EMAIL='chu@test.invalid',GIANG_EMAIL='giang@test.invalid';
 const profile=(id,name,extra={})=>({id,name,kind:'profile',...extra});
 const group=(id,name,members)=>({id,name,kind:'group',memberProfiles:members});
-const BOSS={id:'boss',name:'Boss'},MADAM={id:'madam',name:'Madam'},HOUSE={id:'bin-house',name:'Bin House'},FUND={id:'fund',name:'Quỹ đen',fund:true};
+const BICH={id:'bich',name:'Bích'},GIANG={id:'giang',name:'Giang'},HOUSE={id:'bin-house',name:'Bin House'},FUND={id:'fund',name:'Quỹ dự trữ',fund:true};
 
 test('chọn mặc định: nhóm chứa hồ sơ riêng, bỏ nhóm có quỹ riêng, nhiều nhóm thì đông thành viên nhất, không có nhóm thì hồ sơ riêng',()=>{
-  const bossList=[profile('boss','Boss'),profile('bin-house','Bin House',{common:true}),{id:'fund',name:'Quỹ đen',kind:'private-fund'},
-    group('family','Cả nhà',[BOSS,HOUSE,MADAM]),group('boss-fund','Boss + Quỹ đen',[BOSS,FUND]),group('all','Tất cả',[BOSS,HOUSE,MADAM,FUND])];
-  assert.equal(autoDefaultScope(bossList),'family','Boss → Cả nhà (Tất cả và Boss + Quỹ đen có Quỹ đen)');
-  const madamList=[profile('madam','Madam'),{id:'boss',name:'Boss',kind:'shared-profile'},{id:'bin-house',name:'Bin House',kind:'shared-profile'},group('family','Cả nhà',[BOSS,HOUSE,MADAM])];
-  assert.equal(autoDefaultScope(madamList),'family','Madam → Cả nhà');
-  assert.equal(autoDefaultScope([profile('boss','Boss'),group('boss-fund','Boss + Quỹ đen',[BOSS,FUND])]),'boss','chỉ có nhóm có quỹ riêng → hồ sơ riêng');
-  assert.equal(autoDefaultScope([profile('boss','Boss')]),'boss','không có nhóm → hồ sơ riêng');
-  assert.equal(autoDefaultScope([profile('boss','Boss'),group('small','Hai người',[BOSS,MADAM]),group('family','Cả nhà',[BOSS,HOUSE,MADAM])]),'family','đông thành viên nhất');
+  const bichList=[profile('bich','Bích'),profile('bin-house','Bin House',{common:true}),{id:'fund',name:'Quỹ dự trữ',kind:'private-fund'},
+    group('family','Cả nhà',[BICH,HOUSE,GIANG]),group('bich-fund','Bích + Quỹ dự trữ',[BICH,FUND]),group('all','Tất cả',[BICH,HOUSE,GIANG,FUND])];
+  assert.equal(autoDefaultScope(bichList),'family','Bích → Cả nhà (Tất cả và Bích + Quỹ dự trữ có Quỹ dự trữ)');
+  const giangList=[profile('giang','Giang'),{id:'bich',name:'Bích',kind:'shared-profile'},{id:'bin-house',name:'Bin House',kind:'shared-profile'},group('family','Cả nhà',[BICH,HOUSE,GIANG])];
+  assert.equal(autoDefaultScope(giangList),'family','Giang → Cả nhà');
+  assert.equal(autoDefaultScope([profile('bich','Bích'),group('bich-fund','Bích + Quỹ dự trữ',[BICH,FUND])]),'bich','chỉ có nhóm có quỹ riêng → hồ sơ riêng');
+  assert.equal(autoDefaultScope([profile('bich','Bích')]),'bich','không có nhóm → hồ sơ riêng');
+  assert.equal(autoDefaultScope([profile('bich','Bích'),group('small','Hai người',[BICH,GIANG]),group('family','Cả nhà',[BICH,HOUSE,GIANG])]),'family','đông thành viên nhất');
 });
 
 async function boot(){
@@ -36,7 +36,7 @@ async function boot(){
   openDatabase(file);const store=openMcpStore(file);
   // Kiểm thử phạm vi mặc định & ghi sổ chạy ở chế độ off; chế độ strict mặc định kiểm ở test/mcp-privacy.test.js.
   const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1',MCP_PRIVACY_MODE:'off'});
-  const sessions={cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_MADAM),wasKilled:()=>false,forget(){}};
+  const sessions={cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_GIANG),wasKilled:()=>false,forget(){}};
   const server=http.createServer(createMcpApp({config,store,sessions}).handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
@@ -52,21 +52,21 @@ async function boot(){
 test('MCP: đọc không truyền scope dùng nhóm gia đình; --default ghi đè; ghi sổ vẫn mặc định hồ sơ riêng',async()=>{
   const env=await boot();
   try{
-    const madam=env.grant({email:MADAM_EMAIL,owner:false,profileIds:['madam'],canWrite:true});
-    const scopes=(await env.call(madam,'list_scopes')).data;
-    assert.equal(scopes.default.name,'Cả nhà');assert.equal(scopes.current.name,'Madam');
-    assert.deepEqual(scopes.available.find(item=>item.name==='Cả nhà').members,[{name:'Boss'},{name:'Madam'}]);
-    const overview=await env.call(madam,'get_financial_overview');
+    const giang=env.grant({email:GIANG_EMAIL,owner:false,profileIds:['giang'],canWrite:true});
+    const scopes=(await env.call(giang,'list_scopes')).data;
+    assert.equal(scopes.default.name,'Cả nhà');assert.equal(scopes.current.name,'Giang');
+    assert.deepEqual(scopes.available.find(item=>item.name==='Cả nhà').members,[{name:'Bích'},{name:'Giang'}]);
+    const overview=await env.call(giang,'get_financial_overview');
     assert.equal(overview.data.scope,'Cả nhà','công cụ đọc không truyền scope → nhóm');
-    assert.equal((await env.call(madam,'get_financial_overview',{scope:'Madam'})).data.scope,'Madam','truyền scope thì theo scope');
-    const proposal=await env.call(madam,'propose_transactions',{entries:[{uiType:'expense',date:'2026-11-01',amount:50000,description:'Ăn trưa',category:'Ăn uống',source:'VCB'}]});
-    assert.equal(proposal.isError,false,proposal.text);assert.equal(proposal.data.scope,'Madam','ghi sổ không truyền scope → hồ sơ riêng, không phải nhóm');assert.match(proposal.text,/"scope":"Madam"/);
-    // Chủ: nhóm duy nhất "Tất cả" có Quỹ đen nên mặc định là hồ sơ riêng Boss; đặt --default thì theo đó.
-    assert.equal((await env.call(env.grant({}),'list_scopes')).data.default.name,'Boss');
+    assert.equal((await env.call(giang,'get_financial_overview',{scope:'Giang'})).data.scope,'Giang','truyền scope thì theo scope');
+    const proposal=await env.call(giang,'propose_transactions',{entries:[{uiType:'expense',date:'2026-11-01',amount:50000,description:'Ăn trưa',category:'Ăn uống',source:'VCB'}]});
+    assert.equal(proposal.isError,false,proposal.text);assert.equal(proposal.data.scope,'Giang','ghi sổ không truyền scope → hồ sơ riêng, không phải nhóm');assert.match(proposal.text,/"scope":"Giang"/);
+    // Chủ: nhóm duy nhất "Tất cả" có Quỹ dự trữ nên mặc định là hồ sơ riêng Bích; đặt --default thì theo đó.
+    assert.equal((await env.call(env.grant({}),'list_scopes')).data.default.name,'Bích');
     assert.equal((await env.call(env.grant({defaultScope:'Tất cả'}),'list_scopes')).data.default.name,'Tất cả');
-    assert.equal((await env.call(env.grant({defaultScope:'Không có'}),'list_scopes')).data.default.name,'Boss','mặc định không còn xem được → tự chọn');
+    assert.equal((await env.call(env.grant({defaultScope:'Không có'}),'list_scopes')).data.default.name,'Bích','mặc định không còn xem được → tự chọn');
     // Hạng mục con / tên cũ được đổi khi lập đề xuất, có cảnh báo; tên lạ bị từ chối.
-    const renamed=await env.call(madam,'propose_transactions',{entries:[{uiType:'expense',date:'2026-11-01',amount:50000,description:'Cà phê',category:'Cà phê',source:'VCB'},{uiType:'expense',date:'2026-11-02',amount:60000,description:'Ăn',category:'Ăn ngoài',source:'VCB'}]});
+    const renamed=await env.call(giang,'propose_transactions',{entries:[{uiType:'expense',date:'2026-11-01',amount:50000,description:'Cà phê',category:'Cà phê',source:'VCB'},{uiType:'expense',date:'2026-11-02',amount:60000,description:'Ăn',category:'Ăn ngoài',source:'VCB'}]});
     assert.equal(renamed.isError,false,renamed.text);assert.match(renamed.data.message,/Ăn uống › Cà phê/);assert.match(renamed.data.message,/hạng mục cũ "Ăn ngoài" ghi thành "Ăn uống"/);
   }finally{await env.close()}
 });
@@ -88,9 +88,9 @@ test('kho MCP: cột default_scope được thêm cho cơ sở dữ liệu cũ; 
     old.close();
     const store=openMcpStore(file);
     assert.equal(store.grant('g_old').defaultScope,null,'kết nối cũ: tự chọn');
-    const {code}=store.createPairing({email:'a@b.c',owner:false,profileIds:['madam'],label:'Chat',canWrite:false,allowedScopes:null,defaultScope:'Cả nhà',days:30});
+    const {code}=store.createPairing({email:'a@b.c',owner:false,profileIds:['giang'],label:'Chat',canWrite:false,allowedScopes:null,defaultScope:'Cả nhà',days:30});
     assert.equal(store.consumePairing(code).defaultScope,'Cả nhà');
-    assert.equal(store.createStaticToken({email:'a@b.c',owner:false,profileIds:[],label:'T',canWrite:false,allowedScopes:null,defaultScope:'Madam',days:1}).grant.defaultScope,'Madam');
+    assert.equal(store.createStaticToken({email:'a@b.c',owner:false,profileIds:[],label:'T',canWrite:false,allowedScopes:null,defaultScope:'Giang',days:1}).grant.defaultScope,'Giang');
     store.close();
     openMcpStore(file).close();// mở lại lần hai: không thêm cột trùng
   }finally{fs.rmSync(dir,{recursive:true,force:true})}

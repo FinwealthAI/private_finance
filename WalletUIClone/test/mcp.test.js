@@ -9,14 +9,14 @@ const os=require('node:os');
 const path=require('node:path');
 const http=require('node:http');
 const {execFileSync,spawn}=require('node:child_process');
-const {startFakeWallet,TOKEN_OWNER,TOKEN_MADAM,SENTINEL,cookie}=require('./helpers');
+const {startFakeWallet,TOKEN_OWNER,TOKEN_GIANG,SENTINEL,cookie}=require('./helpers');
 const {openDatabase}=require('../db');
 const {openMcpStore}=require('../mcp-store');
 const {createMcpApp,createWalletSessions,loadConfig}=require('../mcp-server');
 const {publishedSchema}=require('../mcp-tools');
 
 const MODERN='2026-07-28',META='io.modelcontextprotocol/';
-const OWNER_EMAIL='chu@test.invalid',MADAM_EMAIL='madam@test.invalid';
+const OWNER_EMAIL='chu@test.invalid',GIANG_EMAIL='giang@test.invalid';
 const ROOT=path.join(__dirname,'..');
 
 async function boot({env={},realSessions=false}={}){
@@ -24,11 +24,11 @@ async function boot({env={},realSessions=false}={}){
   const appStore=openDatabase(file),store=openMcpStore(file);
   const expires=new Date(Date.now()+3600e3).toISOString();
   appStore.createAuthSession({tokenHash:crypto.randomBytes(32).toString('hex'),email:OWNER_EMAIL,owner:true,profileIds:[],expiresAt:expires});
-  appStore.createAuthSession({tokenHash:crypto.randomBytes(32).toString('hex'),email:MADAM_EMAIL,owner:false,profileIds:['madam'],expiresAt:expires});
+  appStore.createAuthSession({tokenHash:crypto.randomBytes(32).toString('hex'),email:GIANG_EMAIL,owner:false,profileIds:['giang'],expiresAt:expires});
   // Kiểm thử giao thức/ghi sổ đầy đủ chạy với MCP_PRIVACY_MODE=off; chế độ strict mặc định được kiểm riêng ở test/mcp-privacy.test.js.
   const config=loadConfig({WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,WALLET_DB_FILE:file,ALLOWED_HOSTS:'localhost,127.0.0.1',MCP_PRIVACY_MODE:'off',...env});
   // Phiên giả: ánh xạ thẳng email → phiên đã có trong API ví giả (API giả chỉ biết hai mã phiên cố định).
-  const sessions=realSessions?createWalletSessions({appStore,ttlMs:config.sessionTtlMs}):{cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_MADAM),wasKilled:()=>false,forget(){}};
+  const sessions=realSessions?createWalletSessions({appStore,ttlMs:config.sessionTtlMs}):{cookieFor:grant=>cookie(grant.email===OWNER_EMAIL?TOKEN_OWNER:TOKEN_GIANG),wasKilled:()=>false,forget(){}};
   const app=createMcpApp({config,store,sessions}),server=http.createServer(app.handler);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
@@ -187,26 +187,26 @@ test('công cụ: chạy bằng phiên của chủ kết nối, giới hạn h�
   const env=await boot();
   try{
     const {token}=env.grant(),scopes=payload((await tool(env.base,token,'list_scopes')).text);
-    assert.deepEqual(scopes.available.map(item=>item.name),['Boss','Quỹ đen','Tất cả']);
-    assert.match((await tool(env.base,token,'get_accounts',{scope:'Quỹ đen'})).text,new RegExp(SENTINEL),'không giới hạn: xem được Quỹ đen');
-    // Kết nối giới hạn chỉ cho thấy Boss: Quỹ đen và nhóm gộp không tồn tại với nó
-    const {token:narrow}=env.grant({allowedScopes:['boss']});
-    assert.deepEqual(payload((await tool(env.base,narrow,'list_scopes')).text).available.map(item=>item.name),['Boss']);
-    const denied=await tool(env.base,narrow,'get_accounts',{scope:'Quỹ đen'});
+    assert.deepEqual(scopes.available.map(item=>item.name),['Bích','Quỹ dự trữ','Tất cả']);
+    assert.match((await tool(env.base,token,'get_accounts',{scope:'Quỹ dự trữ'})).text,new RegExp(SENTINEL),'không giới hạn: xem được Quỹ dự trữ');
+    // Kết nối giới hạn chỉ cho thấy Bích: Quỹ dự trữ và nhóm gộp không tồn tại với nó
+    const {token:narrow}=env.grant({allowedScopes:['bich']});
+    assert.deepEqual(payload((await tool(env.base,narrow,'list_scopes')).text).available.map(item=>item.name),['Bích']);
+    const denied=await tool(env.base,narrow,'get_accounts',{scope:'Quỹ dự trữ'});
     assert.equal(denied.isError,true);assert.ok(!denied.text.includes(SENTINEL));
     const allGroup=await tool(env.base,narrow,'get_financial_overview',{scope:'Tất cả'});
     assert.equal(allGroup.isError,true);
     assert.equal((await tool(env.base,narrow,'get_accounts')).isError,false,'hồ sơ mặc định vẫn dùng được');
-    // Phiên của kết nối thuộc Madam chỉ thấy phạm vi của Madam, kể cả khi hỏi Quỹ đen
-    const {token:madam}=env.grant({email:MADAM_EMAIL,owner:false,profileIds:['madam']});
-    assert.deepEqual(payload((await tool(env.base,madam,'list_scopes')).text).available.map(item=>item.name),['Madam','Cả nhà']);
-    // (Không truyền scope thì MCP đọc nhóm gia đình mặc định; ở đây hỏi đúng hồ sơ Madam mà API giả từ chối bảo hiểm.)
-    const insurance=await tool(env.base,madam,'get_insurance',{scope:'Madam'});
+    // Phiên của kết nối thuộc Giang chỉ thấy phạm vi của Giang, kể cả khi hỏi Quỹ dự trữ
+    const {token:giang}=env.grant({email:GIANG_EMAIL,owner:false,profileIds:['giang']});
+    assert.deepEqual(payload((await tool(env.base,giang,'list_scopes')).text).available.map(item=>item.name),['Giang','Cả nhà']);
+    // (Không truyền scope thì MCP đọc nhóm gia đình mặc định; ở đây hỏi đúng hồ sơ Giang mà API giả từ chối bảo hiểm.)
+    const insurance=await tool(env.base,giang,'get_insurance',{scope:'Giang'});
     assert.equal(insurance.isError,true);assert.match(insurance.text,/chủ tài khoản|quyền/i);
     // Tham số sai → isError (để model tự sửa), công cụ không có → lỗi giao thức -32602
     const missing=await tool(env.base,token,'get_insurance_contract',{});
     assert.equal(missing.isError,true);assert.match(missing.text,/contract_id/);
-    assert.equal((await tool(env.base,token,'get_accounts',{scope:'Boss',tham_so_la:1})).isError,true);
+    assert.equal((await tool(env.base,token,'get_accounts',{scope:'Bích',tham_so_la:1})).isError,true);
     assert.equal((await tool(env.base,token,'khong_co_cong_cu')).rpcError.code,-32602);
     assert.equal((await tool(env.base,token,'confirm_proposal',{proposal_id:'x'})).rpcError.code,-32602,'kết nối chỉ đọc không biết công cụ ghi');
     // Máy tính tài chính là công cụ cục bộ, không gọi ví
@@ -251,7 +251,7 @@ test('ghi sổ: propose → confirm chỉ ghi mục được chọn, đúng phi�
       {date:'2026-11-05',amount:45000,uiType:'expense',description:'Cà phê',category:'Ăn uống',subcategory:'Cà phê',source:'VCB'},
       {date:'2026-11-03',amount:150000,uiType:'expense',description:'Ăn trưa',category:'Ăn uống',source:'1'}
     ];
-    const proposed=await tool(env.base,token,'propose_transactions',{scope:'Boss',entries});
+    const proposed=await tool(env.base,token,'propose_transactions',{scope:'Bích',entries});
     assert.equal(proposed.isError,false);
     const {proposalId,pending}=payload(proposed.text);
     assert.ok(proposalId&&pending);
@@ -278,7 +278,7 @@ test('ghi sổ: propose → confirm chỉ ghi mục được chọn, đúng phi�
     assert.equal(again.isError,true);assert.match(again.text,/không còn/);
     assert.equal(env.wallet.posts.filter(post=>post.path==='/api/transactions').length,1);
     // Người dùng muốn ghi cả khoản nghi trùng: chọn tường minh qua include
-    const second=payload((await tool(env.base,token,'propose_transactions',{scope:'Boss',entries})).text).proposalId;
+    const second=payload((await tool(env.base,token,'propose_transactions',{scope:'Bích',entries})).text).proposalId;
     const forced=await tool(env.base,token,'confirm_proposal',{proposal_id:second,include:[0,1]});
     assert.equal(forced.isError,false);assert.equal(payload(forced.text).written.length,2);
     assert.equal(env.wallet.posts.filter(post=>post.path==='/api/transactions').length,3);
@@ -292,18 +292,18 @@ test('ghi sổ: bỏ đề xuất, hồ sơ chỉ xem bị từ chối, hạng m
   try{
     const {token}=env.grant({canWrite:true});
     const one=[{date:'2026-11-05',amount:45000,uiType:'expense',description:'Cà phê',category:'Ăn uống',source:'VCB'}];
-    const {proposalId}=payload((await tool(env.base,token,'propose_transactions',{scope:'Boss',entries:one})).text);
+    const {proposalId}=payload((await tool(env.base,token,'propose_transactions',{scope:'Bích',entries:one})).text);
     assert.equal((await tool(env.base,token,'discard_proposal',{proposal_id:proposalId})).isError,false);
     assert.equal((await tool(env.base,token,'confirm_proposal',{proposal_id:proposalId})).isError,true);
     assert.equal(env.wallet.posts.filter(post=>post.path==='/api/transactions').length,0);
     // Nhóm gộp chỉ để xem: không lập được đề xuất
     const group=await tool(env.base,token,'propose_transactions',{scope:'Tất cả',entries:one});
     assert.equal(group.isError,true);assert.match(group.text,/chỉ xem/);
-    const unknown=await tool(env.base,token,'propose_transactions',{scope:'Boss',entries:[{...one[0],category:'Hạng mục không có'}]});
+    const unknown=await tool(env.base,token,'propose_transactions',{scope:'Bích',entries:[{...one[0],category:'Hạng mục không có'}]});
     assert.equal(unknown.isError,true);assert.match(unknown.text,/không có sẵn/);
     // Lỗi từ API ví: dừng ở mục lỗi, mục sau không bị ghi, kết quả cho biết rõ
     const two=[{...one[0],description:'LOI giao dịch này',amount:11000},{...one[0],description:'Sau đó',amount:22000}];
-    const bad=payload((await tool(env.base,token,'propose_transactions',{scope:'Boss',entries:two})).text);
+    const bad=payload((await tool(env.base,token,'propose_transactions',{scope:'Bích',entries:two})).text);
     const failed=await tool(env.base,token,'confirm_proposal',{proposal_id:bad.proposalId});
     assert.equal(failed.isError,true);
     const report=payload(failed.text);
@@ -315,11 +315,11 @@ test('ghi sổ: bỏ đề xuất, hồ sơ chỉ xem bị từ chối, hạng m
 test('phiên riêng: cấp trong auth_sessions với đúng quyền chụp lúc cấp, tái dùng, và thu hồi kết nối khi phiên bị xóa (đăng xuất mọi thiết bị)',async()=>{
   const env=await boot({realSessions:true});
   try{
-    const sessions=createWalletSessions({appStore:env.appStore,ttlMs:6*3600_000}),{grant}=env.grant({email:MADAM_EMAIL,owner:false,profileIds:['madam']});
+    const sessions=createWalletSessions({appStore:env.appStore,ttlMs:6*3600_000}),{grant}=env.grant({email:GIANG_EMAIL,owner:false,profileIds:['giang']});
     const first=sessions.cookieFor(grant),second=sessions.cookieFor(grant);
     assert.equal(first,second,'tái dùng khi còn lâu mới hết hạn');
     const raw=first.split('=')[1],row=env.appStore.authSession(crypto.createHash('sha256').update(raw).digest('hex'));
-    assert.equal(row.email,MADAM_EMAIL);assert.equal(row.owner,false);assert.deepEqual(row.profileIds,['madam']);
+    assert.equal(row.email,GIANG_EMAIL);assert.equal(row.owner,false);assert.deepEqual(row.profileIds,['giang']);
     assert.ok(Date.parse(row.expiresAt)>Date.now()+5*3600_000);
     sessions.forget(grant.id);
     assert.equal(env.appStore.authSession(crypto.createHash('sha256').update(raw).digest('hex')),null);
@@ -384,7 +384,7 @@ test('mcp-admin service: chỉ email chủ, chỉ công cụ đọc, in token m�
   try{
     const run=(...args)=>execFileSync(process.execPath,[path.join(ROOT,'mcp-admin.js'),...args],{env:{...process.env,WALLET_DB_FILE:env.file},encoding:'utf8',stdio:['ignore','pipe','pipe']});
     const fails=(...args)=>{try{run(...args)}catch(error){return error.stderr}assert.fail(`lẽ ra phải lỗi: ${args.join(' ')}`)};
-    assert.match(fails('service','--email',MADAM_EMAIL,'--tools','get_health_insurance_data'),/quản trị/);
+    assert.match(fails('service','--email',GIANG_EMAIL,'--tools','get_health_insurance_data'),/quản trị/);
     assert.match(fails('service','--email',OWNER_EMAIL,'--tools','propose_transactions'),/Không phải công cụ đọc/);
     assert.match(fails('service','--email',OWNER_EMAIL,'--tools','khong_co'),/Không phải công cụ đọc/);
     assert.match(fails('service','--email',OWNER_EMAIL),/Thiếu --tools/);
@@ -475,13 +475,13 @@ test('OAuth: quyền ghi và giới hạn hồ sơ đi theo mã ghép nối; cli
   const env=await boot();
   try{
     const clientId='https://claude.ai/oauth/mcp-oauth-client-metadata',pair=verifierPair();
-    const {code}=env.store.createPairing({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Có ghi',canWrite:true,allowedScopes:['Boss'],days:30});
+    const {code}=env.store.createPairing({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Có ghi',canWrite:true,allowedScopes:['Bích'],days:30});
     const approved=await authorize(env,clientId,pair.challenge,code);
     assert.equal(approved.status,302);
     const issued=await (await tokenRequest(env,{grant_type:'authorization_code',client_id:clientId,redirect_uri:REDIRECT,code:new URL(approved.headers.get('location')).searchParams.get('code'),code_verifier:pair.verifier})).json();
     assert.equal(issued.scope,'read write');
     assert.equal((await rpc(env.base,issued.access_token,'tools/list')).json.result.tools.length,38);
-    assert.deepEqual(payload((await tool(env.base,issued.access_token,'list_scopes')).text).available.map(item=>item.name),['Boss']);
+    assert.deepEqual(payload((await tool(env.base,issued.access_token,'list_scopes')).text).available.map(item=>item.name),['Bích']);
     // client_id URL ở máy chủ lạ bị từ chối
     assert.equal((await authorize(env,'https://evil.example/client.json',pair.challenge,'AAAAAAAAAA')).status,400);
     // Khóa sau nhiều lần đoán sai: ngay cả mã đúng cũng bị chặn tới hết cửa sổ
@@ -525,11 +525,11 @@ test('mcp-admin: tạo token (chỉ hiện một lần, không lưu thô), liệ
   const env=await boot();
   try{
     const run=(...args)=>execFileSync(process.execPath,[path.join(ROOT,'mcp-admin.js'),...args],{env:{...process.env,WALLET_DB_FILE:env.file},encoding:'utf8'});
-    const created=run('token','--email',OWNER_EMAIL,'--label','Claude Code','--profiles','Boss, Cả nhà','--days','7');
+    const created=run('token','--email',OWNER_EMAIL,'--label','Claude Code','--profiles','Bích, Cả nhà','--days','7');
     const token=created.match(/fwmcp_[A-Za-z0-9_-]+/)[0];
-    assert.match(created,/chỉ đọc/);assert.match(created,/chỉ xem: Boss, Cả nhà/);
+    assert.match(created,/chỉ đọc/);assert.match(created,/chỉ xem: Bích, Cả nhà/);
     assert.equal((await rpc(env.base,token,'tools/list')).status,200);
-    assert.deepEqual(payload((await tool(env.base,token,'list_scopes')).text).available.map(item=>item.name),['Boss'],'--profiles có hiệu lực');
+    assert.deepEqual(payload((await tool(env.base,token,'list_scopes')).text).available.map(item=>item.name),['Bích'],'--profiles có hiệu lực');
     const listing=run('list');
     assert.match(listing,/Claude Code/);assert.ok(!listing.includes(token),'danh sách không in token');
     assert.ok(!fs.readFileSync(env.file).includes(Buffer.from(token)),'token không nằm thô trong cơ sở dữ liệu');

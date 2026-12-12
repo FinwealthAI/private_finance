@@ -23,7 +23,7 @@ const jsonFromBlock=text=>{const match=String(text||'').match(/<ket_qua_cong_cu[
 
 test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tượng nợ mới đúng chuẩn, sửa tên và xóa đối tượng nợ',{timeout:120_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-debt-mcp-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
-  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'}],groups:[]}));
+  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.bich,name:'Bích',token:T.bich,contributor:'Bích'}],groups:[]}));
   for(const name of ['gold-price.json','fx-rates.json'])fs.writeFileSync(path.join(dir,name),'{}');
   const firefly=await startFakeFirefly(),port=await freePort();
   t.after(async()=>{await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
@@ -32,13 +32,13 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
   store.createAuthSession({tokenHash:hash(session),email:OWNER,owner:true,profileIds:[],expiresAt:new Date(Date.now()+3600_000).toISOString()});
 
   // Thêm 1 sổ công nợ nội bộ để kiểm chặn sửa/xóa thủ công.
-  firefly.accounts.set('777',{token:T.boss,id:'777',name:'Madam',balance:0,type:'liabilities',liabilityType:'debt',liabilityDirection:'credit',interest:'0',interestPeriod:'monthly',notes:internalLoanLib.appendAccountMarker('',P.madam),active:true});
+  firefly.accounts.set('777',{token:T.bich,id:'777',name:'Giang',balance:0,type:'liabilities',liabilityType:'debt',liabilityDirection:'credit',interest:'0',interestPeriod:'monthly',notes:internalLoanLib.appendAccountMarker('',P.giang),active:true});
 
-  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.boss,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
+  const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.bich,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(()=>{server.kill()});
 
-  const cookieHeader=`finwealth_session=${session}; finwealth_profile=${P.boss}`;
+  const cookieHeader=`finwealth_session=${session}; finwealth_profile=${P.bich}`;
   const call=(method,url,body)=>new Promise((resolve,reject)=>{
     const payload=body===undefined?null:JSON.stringify(body);
     const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:cookieHeader,...(method!=='GET'?{'Content-Type':'application/json'}:{}),...(payload?{'Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
@@ -56,7 +56,7 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
   const runMcp=(name,input)=>mcpTools.runTool(name,input,{reader,today:'2026-11-30',proposals:{store:proposalStore,email:OWNER}});
 
   await t.test('get_categories không trả về các hạng mục vay/nợ để tránh chọn nhầm cho chi/thu',async()=>{
-    const res=await runMcp('get_categories',{scope:'Boss'});
+    const res=await runMcp('get_categories',{scope:'Bích'});
     assert.equal(res.isError,false,res.content);
     const data=jsonFromBlock(res.content);
     const names=new Set(data.categories.map(item=>item.name));
@@ -68,7 +68,7 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
 
   await t.test('chặn ghi expense/income với hạng mục vay/nợ trên cả MCP lẫn POST /api/transactions',async()=>{
     for(const category of ['Cho vay','Đi vay','Thu nợ','Trả nợ','Dự phòng nợ phải thu']){
-      const mcp=await runMcp('propose_transactions',{scope:'Boss',entries:[{date:'2026-11-21',amount:1_000_000,uiType:'expense',description:'Huy mượn 21/11',category,source:'Ví VPB'}]});
+      const mcp=await runMcp('propose_transactions',{scope:'Bích',entries:[{date:'2026-11-21',amount:1_000_000,uiType:'expense',description:'Huy mượn 21/11',category,source:'Ví VPB'}]});
       assert.equal(mcp.isError,true,`MCP phải chặn ${category}`);
       assert.match(mcp.content,/nghiệp vụ vay\/nợ|uiType="lend"/);
     }
@@ -78,12 +78,12 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
   });
 
   await t.test('MCP: cho vay người mới thiếu createDebtIfMissing thì gợi ý rõ; bật createDebtIfMissing=true thì tạo đúng chuẩn cùng bút toán lend',async()=>{
-    const missing=await runMcp('propose_transactions',{scope:'Boss',entries:[{date:'2026-11-21',amount:1_000_000,uiType:'lend',description:'Huy mượn 21/11',source:'Ví VPB',destination:'Huy em trai'}]});
+    const missing=await runMcp('propose_transactions',{scope:'Bích',entries:[{date:'2026-11-21',amount:1_000_000,uiType:'lend',description:'Huy mượn 21/11',source:'Ví VPB',destination:'Huy em trai'}]});
     assert.equal(missing.isError,true);
     assert.match(missing.content,/createDebtIfMissing=true/);
 
     const beforeCount=firefly.requests.length;
-    const proposed=await runMcp('propose_transactions',{scope:'Boss',entries:[
+    const proposed=await runMcp('propose_transactions',{scope:'Bích',entries:[
       {date:'2026-11-21',amount:1_000_000,uiType:'lend',description:'Huy mượn đợt 1',source:'Ví VPB',destination:'Huy em trai',createDebtIfMissing:true},
       {date:'2026-11-22',amount:500_000,uiType:'lend',description:'Huy mượn đợt 2',source:'Ví VPB',destination:'Huy em trai',createDebtIfMissing:true}
     ]});
@@ -133,7 +133,7 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
     const notDebt=await call('PUT','/api/debt-accounts/10',{name:'Đổi nhầm'});
     assert.equal(notDebt.status,400);
 
-    const internalPut=await call('PUT','/api/debt-accounts/777',{name:'Madam 2'});
+    const internalPut=await call('PUT','/api/debt-accounts/777',{name:'Giang 2'});
     assert.equal(internalPut.status,400);
     assert.match(internalPut.body.message,/nội bộ/);
 

@@ -7,31 +7,31 @@ const actions=require('../advisor-actions');
 const mcpTools=require('../mcp-tools');
 
 const TOKEN='b'.repeat(64);
-const cookie=`finwealth_session=${TOKEN}; finwealth_profile=madam`;
+const cookie=`finwealth_session=${TOKEN}; finwealth_profile=giang`;
 
 function startMultiProfileWallet(){
   const writes=[];
   let nextId=500;
   const accountsByProfile={
-    madam:[{id:'101',name:'Ví Madam',typeLabel:'defaultAsset',balance:10e6,active:true}],
+    giang:[{id:'101',name:'Ví Giang',typeLabel:'defaultAsset',balance:10e6,active:true}],
     'bin-house':[{id:'201',name:'Tài khoản chung',typeLabel:'defaultAsset',balance:50e6,active:true}],
-    primary:[{id:'301',name:'Ví Boss',typeLabel:'defaultAsset',balance:30e6,active:true}]
+    primary:[{id:'301',name:'Ví Bích',typeLabel:'defaultAsset',balance:30e6,active:true}]
   };
   const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body))};
   const server=http.createServer((req,res)=>{
     let raw='';req.on('data',c=>raw+=c);
     req.on('end',()=>{
       const url=new URL(req.url,'http://localhost');
-      const profile=cookieValue(req.headers.cookie,'finwealth_profile')||'madam';
+      const profile=cookieValue(req.headers.cookie,'finwealth_profile')||'giang';
       const body=raw?JSON.parse(raw):null;
       if(req.method!=='GET')writes.push({method:req.method,path:url.pathname,profile,body});
       if(url.pathname==='/api/profiles')return send(res,200,{data:{
-        currentId:'madam',
+        currentId:'giang',
         profiles:[
-          {id:'madam',name:'Madam',common:false,fund:false},
-          {id:'primary',name:'Boss',shared:true,common:false,fund:false},
+          {id:'giang',name:'Giang',common:false,fund:false},
+          {id:'primary',name:'Bích',shared:true,common:false,fund:false},
           {id:'bin-house',name:'Bin House',shared:true,common:true,fund:false},
-          {id:'family-all',name:'Cả nhà',group:true,members:['Madam','Boss','Bin House'],memberProfiles:[{id:'madam',name:'Madam',fund:false},{id:'primary',name:'Boss',fund:false},{id:'bin-house',name:'Bin House',fund:false}]}
+          {id:'family-all',name:'Cả nhà',group:true,members:['Giang','Bích','Bin House'],memberProfiles:[{id:'giang',name:'Giang',fund:false},{id:'primary',name:'Bích',fund:false},{id:'bin-house',name:'Bin House',fund:false}]}
         ]
       }});
       if(url.pathname==='/api/accounts'){
@@ -60,13 +60,13 @@ test('1. list_scopes: current và shared-profile common:true → readOnly:false;
   const wallet=await startMultiProfileWallet();
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie,defaultScope:'auto'});
-    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const res=await mcpTools.runTool('list_scopes',{},ctx);
     assert.equal(res.isError,false,res.content);
     const data=parseJson(res.content);
     const byId=Object.fromEntries(data.available.map(item=>[item.id,item]));
-    assert.equal(byId.madam.kind,'profile');
-    assert.equal(byId.madam.readOnly,false);
+    assert.equal(byId.giang.kind,'profile');
+    assert.equal(byId.giang.readOnly,false);
     assert.equal(byId['bin-house'].kind,'shared-profile');
     assert.equal(byId['bin-house'].common,true);
     assert.equal(byId['bin-house'].readOnly,false,'hồ sơ chung common:true phải ghi được');
@@ -81,10 +81,10 @@ test('2. propose_transactions(scope: "Bin House") + confirm_proposal: validate v
   const wallet=await startMultiProfileWallet();
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie,defaultScope:'auto'});
-    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
-    // Dùng tài khoản của Madam khi scope="Bin House" phải bị từ chối (chứng minh validate theo đúng tenant Bin House)
+    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
+    // Dùng tài khoản của Giang khi scope="Bin House" phải bị từ chối (chứng minh validate theo đúng tenant Bin House)
     const wrongAcct=await mcpTools.runTool('propose_transactions',{scope:'Bin House',entries:[
-      {date:'2026-11-30',amount:5000000,uiType:'expense',description:'Tiền thuê nhà',category:'Nhà cửa',source:'Ví Madam'}
+      {date:'2026-11-30',amount:5000000,uiType:'expense',description:'Tiền thuê nhà',category:'Nhà cửa',source:'Ví Giang'}
     ]},ctx);
     assert.equal(wrongAcct.isError,true);
     assert.match(wrongAcct.content,/Không có tài khoản nguồn/);
@@ -100,25 +100,25 @@ test('2. propose_transactions(scope: "Bin House") + confirm_proposal: validate v
     assert.equal(confirmed.isError,false,confirmed.content);
     assert.equal(confirmed.scopeName,'Bin House');
     assert.equal(wallet.writes.length,1);
-    assert.equal(wallet.writes[0].profile,'bin-house','phải ghi vào hồ sơ chung bin-house, không ghi nhầm sang madam');
+    assert.equal(wallet.writes[0].profile,'bin-house','phải ghi vào hồ sơ chung bin-house, không ghi nhầm sang giang');
     assert.equal(wallet.writes[0].body.sourceId,'201');
   }finally{await wallet.close()}
 });
 
-test('3. propose_transactions với shared-profile thường ("Boss") hoặc group ("Cả nhà") bị từ chối 403',async()=>{
+test('3. propose_transactions với shared-profile thường ("Bích") hoặc group ("Cả nhà") bị từ chối 403',async()=>{
   const wallet=await startMultiProfileWallet();
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie,defaultScope:'auto'});
-    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
-    const boss=await mcpTools.runTool('propose_transactions',{scope:'Boss',entries:[
-      {date:'2026-11-30',amount:100000,uiType:'expense',description:'Cafe',category:'Ăn tiệm',source:'Ví Boss'}
+    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
+    const bich=await mcpTools.runTool('propose_transactions',{scope:'Bích',entries:[
+      {date:'2026-11-30',amount:100000,uiType:'expense',description:'Cafe',category:'Ăn tiệm',source:'Ví Bích'}
     ]},ctx);
-    assert.equal(boss.isError,true);
-    assert.equal(boss.code,'read_only_scope');
-    assert.match(boss.content,/chỉ xem/);
+    assert.equal(bich.isError,true);
+    assert.equal(bich.code,'read_only_scope');
+    assert.match(bich.content,/chỉ xem/);
 
     const grp=await mcpTools.runTool('propose_transactions',{scope:'Cả nhà',entries:[
-      {date:'2026-11-30',amount:100000,uiType:'expense',description:'Cafe',category:'Ăn tiệm',source:'Ví Madam'}
+      {date:'2026-11-30',amount:100000,uiType:'expense',description:'Cafe',category:'Ăn tiệm',source:'Ví Giang'}
     ]},ctx);
     assert.equal(grp.isError,true);
     assert.equal(grp.code,'read_only_scope');
@@ -127,20 +127,20 @@ test('3. propose_transactions với shared-profile thường ("Boss") hoặc gro
   }finally{await wallet.close()}
 });
 
-test('4. propose_transactions bỏ trống scope vẫn mặc định ghi vào current (Madam)',async()=>{
+test('4. propose_transactions bỏ trống scope vẫn mặc định ghi vào current (Giang)',async()=>{
   const wallet=await startMultiProfileWallet();
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie,defaultScope:'auto'});
-    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
+    const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'giang@test'}};
     const proposed=await mcpTools.runTool('propose_transactions',{entries:[
-      {date:'2026-11-30',amount:55000,uiType:'expense',description:'Cà phê sáng',category:'Ăn tiệm',source:'Ví Madam'}
+      {date:'2026-11-30',amount:55000,uiType:'expense',description:'Cà phê sáng',category:'Ăn tiệm',source:'Ví Giang'}
     ]},ctx);
     assert.equal(proposed.isError,false,proposed.content);
-    assert.equal(proposed.scopeName,'Madam');
+    assert.equal(proposed.scopeName,'Giang');
     const confirmed=await mcpTools.runTool('confirm_proposal',{proposal_id:parseJson(proposed.content).proposalId},ctx);
     assert.equal(confirmed.isError,false,confirmed.content);
     assert.equal(wallet.writes.length,1);
-    assert.equal(wallet.writes[0].profile,'madam','bỏ trống scope phải ghi vào current (madam)');
+    assert.equal(wallet.writes[0].profile,'giang','bỏ trống scope phải ghi vào current (giang)');
     assert.equal(wallet.writes[0].body.sourceId,'101');
   }finally{await wallet.close()}
 });

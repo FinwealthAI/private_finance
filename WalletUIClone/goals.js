@@ -502,7 +502,7 @@ function resolveLinks(links,accounts,kind){
 // Mục tiêu đang theo đuổi (đang chạy hoặc TẠM DỪNG) vẫn giữ tiền trong tài khoản gắn: tạm dừng chỉ ngừng góp, phần đã dành chưa trả lại cho mục tiêu khác.
 const FOLLOWING=new Set(['active','paused']);
 const holdsLinks=goal=>isSaving(goal?.kind)&&FOLLOWING.has(goal?.status);
-// Một mục tiêu trong danh sách phân bổ. goal.hidden: người xem không thấy mục tiêu này (vd. mục tiêu của Quỹ đen khi Madam xem): không có id, tên hay hồ sơ, chỉ số tiền.
+// Một mục tiêu trong danh sách phân bổ. goal.hidden: người xem không thấy mục tiêu này (vd. mục tiêu của Quỹ dự trữ khi Giang xem): không có id, tên hay hồ sơ, chỉ số tiền.
 const allocationGoal=(goal,row,amount)=>goal.hidden?{id:null,name:'một mục tiêu khác',scope:'',hidden:true,mode:row.mode,amount}:{id:goal.id,name:goal.name,scope:goal.scopeLabel||'',hidden:false,mode:row.mode,amount};
 // "cả số dư 70tr cho “Bổ sung quỹ khẩn cấp” (Cả nhà), 20tr cho một mục tiêu khác": mục tiêu người xem không thấy gộp lại, không tên, không hồ sơ.
 function allocationText(goals){

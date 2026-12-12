@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Kiểm link tài khoản ↔ mục tiêu, CHỈ ĐỌC: dùng TRƯỚC khi xóa, gộp, đóng hoặc chuyển một tài khoản sang hồ sơ khác (sự cố 19/11: xóa sổ VPB_70 ở Quỹ đen
+// Kiểm link tài khoản ↔ mục tiêu, CHỈ ĐỌC: dùng TRƯỚC khi xóa, gộp, đóng hoặc chuyển một tài khoản sang hồ sơ khác (sự cố 19/11: xóa sổ VPB_70 ở Quỹ dự trữ
 // mà không biết mục tiêu #29 còn gắn với nó).
 //
 //   node goal-links.js --account <profileId>:<accountId>   mọi mục tiêu (mọi hồ sơ/nhóm, mọi trạng thái) đang gắn tài khoản đó

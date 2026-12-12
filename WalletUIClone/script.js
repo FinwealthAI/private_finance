@@ -273,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Quỹ tách từ ví cho mục tiêu (cùng hồ sơ): ví ghi tổng như ngân hàng báo trên sao kê; quỹ ghi là phần của ví nào.
   const fundsText=account=>account?.funds?.length?`<span class="acc-parts">${esc(account.name)} ${money(account.balance)} + ${account.funds.map(fund=>`${esc(fund.name)} ${money(fund.balance)}`).join(' + ')} = <b>${money(account.bankBalance)}</b> (như sao kê ngân hàng)</span>`:account?.fundOfName?`<span class="acc-parts">Quỹ riêng tách từ ${esc(account.fundOfName)}</span>`:'';
   const partsText=account=>(account&&account.parts?.length>1?`<span class="acc-parts">Gồm ${account.parts.map(part=>`${esc(part.profileLabel||part.profileName)} ${money(part.balance)}`).join(' + ')}</span>`:'')+fundsText(account);
-  // Hồ sơ tổng hợp (Cả nhà): mỗi tài khoản/giao dịch mang nhãn người sở hữu (Boss, Madam, Gia đình) để không lẫn thành phần.
+  // Hồ sơ tổng hợp (Cả nhà): mỗi tài khoản/giao dịch mang nhãn người sở hữu (Bích, Giang, Gia đình) để không lẫn thành phần.
   // Màu nhãn thành viên theo thứ tự gặp (không gắn với tên cụ thể): người đầu màu 1, người sau màu 2…
   const memberTone=label=>{const map=state.memberTones||(state.memberTones=new Map());if(!map.has(label))map.set(label,map.size%4+1);return map.get(label)};
   const memberChip=item=>item&&item.profileLabel?`<span class="member-chip" data-tone="${memberTone(item.profileLabel)}" title="Hồ sơ ${esc(item.profileName||'')}">${esc(item.profileLabel)}</span>`:'';
@@ -2630,7 +2630,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Chi phí sinh hoạt của mục tiêu số tháng sống được là trung bình N tháng đã qua (không gồm tháng này), tự trượt mỗi đầu tháng.
   const goalLivingSpan=goal=>{const living=goal.living;return living?.window&&living.from&&living.to?`trung bình ${living.window} tháng ${monthOfDay(living.from+'-01')}–${monthOfDay(living.to+'-01')}`:''};
   // ----- Báo cáo › Tự do tài chính: mốc dài hạn, kịch bản về hưu, dòng thời gian số dư, tạm tính nếu đóng đủ BHXH -----
-  // Theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ đen). Máy chủ gửi health.runwayPlan: target, costChanges, children, retire (kế hoạch đã lưu của phạm vi), canEdit,
+  // Theo hồ sơ/nhóm đang xem (xem "Tất cả" thì gồm Quỹ dự trữ). Máy chủ gửi health.runwayPlan: target, costChanges, children, retire (kế hoạch đã lưu của phạm vi), canEdit,
   // pension.people (mọi người trong phạm vi đã nhập BHXH, giả định đóng đủ tới tuổi nghỉ hưu). Kịch bản về hưu lấy thêm lương hưu khi NGỪNG đóng từ tháng nghỉ
   // (GET /health/runway-scenario) và danh sách mục tiêu (GET /goals). Người xem thử thay đổi được (state.runwayDraft); chỉ người sửa được phạm vi mới lưu.
   // Một nhóm tài sản cho cả báo cáo (ô "Tính trên"): mặc định nhóm của mốc, chưa có mốc thì nhóm 3 (toàn bộ tài sản ròng).
@@ -2731,7 +2731,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
     return `<div class="runway-field runway-people"><label>Ai nghỉ</label><div class="runway-person-list">${rows}</div><small class="goal-muted">Người nghỉ sau vẫn có thu nhập, ước từ lương đóng BHXH đã nhập trừ 10,5% phần người lao động đóng (chưa trừ thuế TNCN), trừ vào chi phí trước khi rút tài sản. Lương hưu mỗi người tính theo tháng người đó ngừng đóng BHXH. Chi phí phát sinh và thu nhập thụ động tính từ khi người đầu tiên nghỉ.</small></div>`;
   }
-  // Ai nghỉ khi nào, dạng chữ: "Boss 11/2036, Madam 11/2038" (không nghỉ sớm = "tuổi hưu").
+  // Ai nghỉ khi nào, dạng chữ: "Bích 11/2036, Giang 11/2038" (không nghỉ sớm = "tuổi hưu").
   const runwayWhoText=persons=>persons.map(person=>`${esc(person.label)} ${monthText(person.stop)}${person.mode==='none'?' (tuổi hưu)':''}`).join(', ');
   // Mọi người nghỉ cùng tháng (hoặc chưa ai nhập BHXH) thì giữ cách ghi cũ "Nghỉ 11/2036".
   const runwaySameMonth=scenario=>!scenario.persons?.length||scenario.persons.every(person=>person.mode!=='none'&&person.stop===scenario.persons[0].stop);
@@ -2797,7 +2797,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<div class="report-chart-card runway-target"><div class="report-card-heading"><div><h3>Mốc dài hạn</h3><p>Số tháng sống được muốn đạt. Chỉ để theo dõi, không phải mục tiêu góp tiền.</p></div>${ctx.canEdit&&!editing?`<button type="button" class="chart-btn" data-runway-action="edit">${target?'Sửa mốc':'Đặt mốc'}</button>`:''}</div>`
       +`<div class="runway-target-top">${select}</div>${body}</div>`;
   }
-  // Mốc dài hạn rơi vào tháng nào và lúc đó mỗi người (đã nhập ngày sinh ở BHXH) bao nhiêu tuổi: "mốc tới 03/2058 (Boss 65, Madam 62 tuổi)".
+  // Mốc dài hạn rơi vào tháng nào và lúc đó mỗi người (đã nhập ngày sinh ở BHXH) bao nhiêu tuổi: "mốc tới 03/2058 (Bích 65, Giang 62 tuổi)".
   function runwayTargetEndText(ctx){
     if(!ctx.target?.months)return '';
     const month=goalAddMonths(ctx.today,Math.round(ctx.target.months)).slice(0,7),ages=ctx.people.filter(person=>person.birth).map(person=>`${esc(person.label)} ${GOALS.ageAtMonth(person.birth,month)}`);
@@ -4141,7 +4141,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Tiền nạp/rút là tiền: không lấy từ (hay trả về) vàng, ngoại tệ, bất động sản.
     const select=$('#cashCounterpart');fillCounterpartSelect(select,id,'',item=>!['gold','forex','realEstate'].includes(item.group));
     $('#investCashModal').classList.add('open');$('#cashAmount').focus();
-    // Hồ sơ chung: thêm tài khoản của hồ sơ cá nhân, ghi thành Góp vốn (Boss chi, hồ sơ chung nhận).
+    // Hồ sơ chung: thêm tài khoản của hồ sơ cá nhân, ghi thành Góp vốn (Bích chi, hồ sơ chung nhận).
     if(direction==='in')api('/investments/cash-sources').then(result=>{
       if(state.cashContext?.id!==String(id)||!(result.data||[]).length)return;
       const own=[...select.options].slice(1),profileName=state.profiles.find(item=>item.id===state.currentProfileId)?.name||'hồ sơ này';
@@ -5076,7 +5076,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fillCapitalTargetAccounts();$('#capitalAmount').value='';$('#capitalDate').value=isoDate();$('#capitalNote').value='';updateCapitalHint();
     $('#capitalModal').classList.add('open');
   }
-  // Chuyển nội bộ giữa Boss và Quỹ đen: cũng một lần nhập, server ghi hai bút toán "Chuyển nội bộ" (không tính thu chi) ở hai hồ sơ.
+  // Chuyển nội bộ giữa Bích và Quỹ dự trữ: cũng một lần nhập, server ghi hai bút toán "Chuyển nội bộ" (không tính thu chi) ở hai hồ sơ.
   const closeFund=()=>$('#fundModal').classList.remove('open');
   function fillFundTargetAccounts(){const profile=state.fund.targets.find(item=>item.profileId===$('#fundToProfile').value),accounts=profile?.accounts||[];$('#fundToAccount').innerHTML=accounts.length?accounts.map(item=>`<option value="${esc(item.id)}">${esc(capitalAccountLabel(item))}</option>`).join(''):'<option value="">Hồ sơ này chưa có tài khoản nhận được</option>';updateFundHint()}
   function updateFundHint(){const profile=state.fund.targets.find(item=>item.profileId===$('#fundToProfile').value),amount=Number($('#fundAmount').value);$('#fundHint').textContent=`Ứng dụng tự ghi hai bút toán "Chuyển nội bộ": chi${amount>0?` ${money(amount)}`:''} ở hồ sơ ${state.fund.profileName} và thu${amount>0?` ${money(amount)}`:''} ở hồ sơ ${profile?.profileName||'nhận'}. Hai khoản này không tính vào thu chi, chỉ chuyển tiền giữa hai hồ sơ.`}
@@ -5091,8 +5091,8 @@ document.addEventListener('DOMContentLoaded', () => {
     fillFundTargetAccounts();$('#fundAmount').value='';$('#fundDate').value=isoDate();$('#fundNote').value='';updateFundHint();
     $('#fundModal').classList.add('open');
   }
-  // ---- Cân bằng: chuyển nội bộ từ tiểu khoản quỹ đen về tài khoản Boss đang âm, về mức đệm hợp lí thay vì 0.
-  // Cùng công thức với server (balanceAmount): toParent = Quỹ đen → tài khoản cha đang âm; toSub = tài khoản cha → tiểu khoản Quỹ đen đang âm. Bên cho không bị kéo xuống âm.
+  // ---- Cân bằng: chuyển nội bộ từ tiểu khoản quỹ dự trữ về tài khoản Bích đang âm, về mức đệm hợp lí thay vì 0.
+  // Cùng công thức với server (balanceAmount): toParent = Quỹ dự trữ → tài khoản cha đang âm; toSub = tài khoản cha → tiểu khoản Quỹ dự trữ đang âm. Bên cho không bị kéo xuống âm.
   const balanceAmount=(item,target)=>item.direction==='toParent'?Math.max(0,Math.min(Math.floor(item.subBalance),Math.floor(target-item.parentBalance))):item.direction==='toSub'?Math.max(0,Math.min(Math.floor(item.parentBalance),Math.ceil(target-item.subBalance))):0;
   const balanceSkipText=(item,owner)=>item.parentBalance>=0&&item.subBalance>=0?'Cả hai bên đều không âm nên không cần cân bằng.':item.parentBalance<0&&item.subBalance<0?'Cả hai bên đều âm, không có số dư dương để chuyển.':item.parentBalance<0?'Quỹ riêng không có số dư dương để chuyển.':`${esc(owner)} không có số dư dương để chuyển.`;
   const closeBalance=()=>$('#balanceModal').classList.remove('open');

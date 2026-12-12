@@ -24,8 +24,8 @@ const GROUP_WRITE_ROUTES=[/^\/api\/goals$/,/^\/api\/goals\/\d+$/,/^\/api\/goals\
 const MAX_BYTES=8*1024*1024;
 
 // Phạm vi mặc định cho kết nối không có "hồ sơ đang xem" (MCP): nhóm (kind=group) có chứa hồ sơ RIÊNG của người dùng (hồ sơ của chính họ, không phải hồ sơ chung
-// hay hồ sơ quỹ), KHÔNG chứa hồ sơ quỹ riêng nào, nhiều nhóm thì nhóm đông thành viên nhất; không có nhóm nào thì hồ sơ riêng. Vd. Boss → "Cả nhà" (bỏ "Tất cả",
-// "Boss + Quỹ đen" vì có Quỹ đen); Madam → "Cả nhà".
+// hay hồ sơ quỹ), KHÔNG chứa hồ sơ quỹ riêng nào, nhiều nhóm thì nhóm đông thành viên nhất; không có nhóm nào thì hồ sơ riêng. Vd. Bích → "Cả nhà" (bỏ "Tất cả",
+// "Bích + Quỹ dự trữ" vì có Quỹ dự trữ); Giang → "Cả nhà".
 function autoDefaultScope(list){
   const own=list.filter(item=>item.kind==='profile'),personal=own.filter(item=>!item.common),mine=new Set((personal.length?personal:own).map(item=>item.id));
   const groups=list.filter(item=>item.kind==='group'&&(item.memberProfiles||[]).some(member=>mine.has(member.id))&&!(item.memberProfiles||[]).some(member=>member.fund))

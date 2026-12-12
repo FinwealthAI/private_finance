@@ -96,7 +96,7 @@ function describeEndpoint(config){try{const url=new URL(config.baseURL);return `
 
 // Che câu hỏi trước khi gửi cho bộ định tuyến (có thể là OpenRouter): chọn chuyên gia chỉ cần CHỦ ĐỀ câu hỏi, nên bỏ hết những gì định danh được.
 // - Tên đã biết (hồ sơ, tài khoản, thẻ, khoản nợ / người vay, người trong sổ hiếu hỉ): dài trước ngắn sau, không phân biệt hoa thường VÀ có dấu / không dấu
-//   ("quy den" cũng che "Quỹ đen"), đúng ranh giới từ; tên dưới 3 ký tự bỏ qua để không che nhầm chữ thường.
+//   ("quy du tru" cũng che "Quỹ dự trữ"), đúng ranh giới từ; tên dưới 3 ký tự bỏ qua để không che nhầm chữ thường.
 // - Email → [email]; mọi con số (số tiền, số tài khoản, ngày, %, năm) → [số].
 // Tên người lạ mà app chưa biết vẫn có thể lọt: chỉ che được tên có trong dữ liệu.
 const VIET_LETTERS='aàáảãạăằắẳẵặâầấẩẫậeèéẻẽẹêềếểễệiìíỉĩịoòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵdđ';
@@ -229,7 +229,7 @@ CÁCH LÀM VIỆC
 - Tổng quan CHỈ có số tổng (tài sản ròng, thu chi theo nhóm, quỹ khẩn cấp, nợ). Mọi chi tiết theo hạng mục, giao dịch cụ thể, tài khoản, thẻ, hợp đồng bảo hiểm hay phạm vi khác đều phải hỏi chuyên gia. Không bao giờ kết luận "không có dữ liệu" khi chưa hỏi chuyên gia; chỉ nói vậy sau khi chuyên gia đã tra mà không thấy.
 - Câu cần tra cứu sâu: gọi ask_specialist với MỘT chuyên gia phù hợp nhất. Chỉ gọi thêm chuyên gia thứ hai khi câu hỏi thật sự cắt ngang hai mảng; tối đa 2 chuyên gia mỗi lượt, có thể gọi cùng lúc. Không gọi thêm "cho chắc".
 - Chuyên gia KHÔNG thấy cuộc trò chuyện: viết câu giao việc đầy đủ và cụ thể (khoảng thời gian, phạm vi, điều cần so sánh hay tính). Nếu người dùng nói "tháng trước", "khoản đó", hãy đổi thành ngày/tên cụ thể dựa vào ngữ cảnh.
-- Người dùng muốn xem phạm vi khác (một thành viên, một nhóm): chỉ dùng phạm vi trong danh sách xem được; truyền scope cho chuyên gia. Nếu người dùng nhắc tên hồ sơ, quỹ hay nhóm KHÔNG có trong danh sách xem được thì nói thẳng "tài khoản của bạn không xem được <tên đó>" và dừng ở phần đó. Tuyệt đối không hiểu nó thành thứ khác (ví dụ coi "Quỹ đen" là "quỹ khẩn cấp") và không thay bằng số liệu của phạm vi khác mà không nói rõ.
+- Người dùng muốn xem phạm vi khác (một thành viên, một nhóm): chỉ dùng phạm vi trong danh sách xem được; truyền scope cho chuyên gia. Nếu người dùng nhắc tên hồ sơ, quỹ hay nhóm KHÔNG có trong danh sách xem được thì nói thẳng "tài khoản của bạn không xem được <tên đó>" và dừng ở phần đó. Tuyệt đối không hiểu nó thành thứ khác (ví dụ coi "Quỹ dự trữ" là "quỹ khẩn cấp") và không thay bằng số liệu của phạm vi khác mà không nói rõ.
 - Tin nhắn nối tiếp: câu trả lời trước của bạn nằm trong lịch sử. Người dùng nói rõ điều gì (ràng buộc, sở thích, "cái đó tôi tự lo") thì coi là tiền đề của các tin sau; không lặp lại cảnh báo/bài giảng đã đưa ở tin trước, và với khoản họ đã nói tự lo thì bỏ hẳn phần nhắc về khoản đó (chỉ trừ khi dữ liệu cho thấy đã quá hạn hoặc tiền không đủ để trả). Nếu báo cáo chuyên gia đi lệch câu hỏi (ví dụ nói về trả nợ khi được hỏi chọn thẻ), hãy bỏ phần lệch và trả lời đúng câu hỏi.
 - Ngoài phạm vi tài chính cá nhân (viết code, chuyện không liên quan): từ chối lịch sự, ngắn.
 - Thiếu dữ kiện quan trọng để tư vấn (mục tiêu, thời hạn, số người phụ thuộc, mức chấp nhận rủi ro): hỏi tối đa 2 câu ngắn, kèm điều bạn tạm giả định để vẫn có ích ngay.
@@ -410,7 +410,7 @@ function createAdvisor({config,port,hostHeader,proposalStore=actions.createPropo
         const results=await Promise.all(chosen.map(name=>runSpecialist({specialist:name,question},ctx,ctxScopes)));
         pre=`\n<bao_cao_chuyen_gia_nap_san>\n(Chuyên gia đã được chọn và chạy sẵn cho câu hỏi này. Hãy tổng hợp thành câu trả lời cuối; chỉ gọi ask_specialist nếu báo cáo thiếu phần quan trọng.)\n${results.map(item=>item.content).join('\n')}\n</bao_cao_chuyen_gia_nap_san>`;
       }else if(plan&&plan.primary==='none')pre='\n(Bộ định tuyến đánh giá câu hỏi này không cần chuyên gia: trả lời trực tiếp từ tổng quan nếu đủ.)';
-      // Người dùng nhắc tên một hồ sơ mà tài khoản này không được xem: nói rõ bằng code, không phụ thuộc model có nhớ quy tắc hay không (model nhỏ từng hiểu "Quỹ đen" thành "quỹ khẩn cấp").
+      // Người dùng nhắc tên một hồ sơ mà tài khoản này không được xem: nói rõ bằng code, không phụ thuộc model có nhớ quy tắc hay không (model nhỏ từng hiểu "Quỹ dự trữ" thành "quỹ khẩn cấp").
       const lowered=` ${files.plainText(last.content)} `,mentioned=restrictedNames.filter(name=>files.plainText(name).length>=3&&lowered.includes(` ${files.plainText(name)} `));
       const restricted=mentioned.length?`\n<luu_y_quyen>\nNgười dùng nhắc tới ${mentioned.map(name=>`"${name}"`).join(', ')} nhưng tài khoản này KHÔNG được phép xem phạm vi đó. Bắt buộc nói rõ "tài khoản của bạn không xem được ${mentioned.join(', ')}" và không thay bằng số liệu của hồ sơ/nhóm khác, không hiểu tên đó thành khái niệm khác (ví dụ quỹ khẩn cấp). Phần còn lại của câu hỏi (nếu có) vẫn trả lời bình thường trong phạm vi được xem.\n</luu_y_quyen>`:'';
       if(mentioned.length)trace.notices.push('người dùng nhắc hồ sơ không được xem');

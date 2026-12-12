@@ -27,11 +27,11 @@ test('SQLite: bật WAL, synchronous=NORMAL và busy_timeout=5000',()=>{
 
 test('máy chủ: không sập với cookie/URL lỗi, có security headers và giới hạn body',{timeout:60_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-hardening-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
-  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'}],groups:[]}));
+  fs.writeFileSync(profilesFile,JSON.stringify({profiles:[{id:P.bich,name:'Bích',token:T.bich,contributor:'Bích'}],groups:[]}));
   for(const name of ['gold-price.json','fx-rates.json'])fs.writeFileSync(path.join(dir,name),'{}');
   const firefly=await startFakeFirefly(),port=await freePort(),store=openDatabase(dbFile),session=crypto.randomBytes(32).toString('hex');
   store.createAuthSession({tokenHash:crypto.createHash('sha256').update(session).digest('hex'),email:OWNER,owner:true,profileIds:[],expiresAt:new Date(Date.now()+3600_000).toISOString()});
-  const server=spawn(process.execPath,[path.join(ROOT,'server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.boss,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
+  const server=spawn(process.execPath,[path.join(ROOT,'server.js')],{env:{...process.env,PORT:String(port),FIREFLY_URL:firefly.url,FIREFLY_TOKEN:T.bich,FIREFLY_PROFILES_FILE:profilesFile,WALLET_DB_FILE:dbFile,GOLD_PRICE_CACHE_FILE:path.join(dir,'gold-price.json'),FX_RATES_CACHE_FILE:path.join(dir,'fx-rates.json'),ALLOWED_HOSTS:'localhost,127.0.0.1',ANTHROPIC_API_KEY:'',MAIL_SINK_PORT:'',SMTP_HOST:''},stdio:['ignore','pipe','pipe']});
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
 

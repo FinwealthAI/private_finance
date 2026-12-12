@@ -7,7 +7,7 @@ const tools=require('../advisor-tools');
 const {READ_PATHS}=require('../advisor-reader');
 
 const TODAY='2026-11-17';
-const SCOPES=[{id:'primary',name:'Boss',kind:'profile',readOnly:false},{id:'madam',name:'Madam',kind:'shared-profile',readOnly:true},{id:'family',name:'Cả nhà',kind:'group',readOnly:true}];
+const SCOPES=[{id:'primary',name:'Bích',kind:'profile',readOnly:false},{id:'giang',name:'Giang',kind:'shared-profile',readOnly:true},{id:'family',name:'Cả nhà',kind:'group',readOnly:true}];
 const GOALS={
   primary:{goals:[
     {id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',links:[],view:{current:2e6,goalAmount:1e7,percent:20}},
@@ -16,17 +16,17 @@ const GOALS={
   ],meta:{members:[]}},
   family:{goals:[
     {id:15,name:'Mua nhà',kind:'save',status:'active',access:'owner',links:[{name:'Vàng',mode:'all',missing:false}],contribution:{mode:'auto',amount:5e6,day:5},view:{current:1e9,goalAmount:3e9}},
-    {id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',owner:{id:'primary',label:'Boss'},links:[],view:{current:2e6,goalAmount:1e7}}
-  ],meta:{members:[{id:'primary',label:'Bố'},{id:'madam',label:'Mẹ'}]}}
+    {id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',owner:{id:'primary',label:'Bích'},links:[],view:{current:2e6,goalAmount:1e7}}
+  ],meta:{members:[{id:'primary',label:'Bố'},{id:'giang',label:'Mẹ'}]}}
 };
-const DETAIL={9:{entries:[{id:1,date:'2026-11-01',amount:2e6,note:'',contributor:''}]},15:{entries:[{id:3,date:'2026-10-01',amount:1e6,contributor:'madam'}]}};
+const DETAIL={9:{entries:[{id:1,date:'2026-11-01',amount:2e6,note:'',contributor:''}]},15:{entries:[{id:3,date:'2026-10-01',amount:1e6,contributor:'giang'}]}};
 
 function fakeReader({transactions=[],after=[],accounts=null}={}){
   const calls=[];
   return {calls,
     async scopes(){return {currentId:'primary',list:SCOPES}},
     async resolveScope(scope){const wanted=String(scope||'').trim();if(!wanted)return 'primary';const hit=SCOPES.find(item=>item.id===wanted||item.name===wanted);if(!hit)throw new Error('scope');return hit.id},
-    async scopeName(scope){return SCOPES.find(item=>item.id===scope)?.name||'Boss'},
+    async scopeName(scope){return SCOPES.find(item=>item.id===scope)?.name||'Bích'},
     async get(path,params={},scope){
       calls.push({path,params,scope});
       const id=await this.resolveScope(scope);
@@ -46,7 +46,7 @@ test('bộ đọc cho phép đường mục tiêu (get_goals từng bị chặn 
 test('propose_goal_entry: góp vào mục tiêu nhóm ghi kèm người góp, ghi vào đúng phạm vi nhóm',async()=>{
   const {proposal,text}=await actions.proposeGoalEntry({reader:fakeReader(),today:TODAY,input:{scope:'Cả nhà',goal:'mua nhà',amount:3_000_000,contributor:'Mẹ',note:'thưởng Tết'},email:'a@b.c'});
   assert.equal(proposal.scopeId,'family');
-  assert.deepEqual(proposal.items[0].action,{path:'/api/goals/15/entries',body:{amount:3_000_000,date:TODAY,note:'thưởng Tết',contributor:'madam'}});
+  assert.deepEqual(proposal.items[0].action,{path:'/api/goals/15/entries',body:{amount:3_000_000,date:TODAY,note:'thưởng Tết',contributor:'giang'}});
   assert.match(proposal.items[0].label,/Góp 3\.000\.000 đ vào mục tiêu “Mua nhà”/);
   assert.ok(proposal.warnings.some(item=>/góp tự động/.test(item)),'nhắc đang góp tự động');
   assert.ok(proposal.warnings.some(item=>/tài khoản gắn/.test(item)),'nhắc tài khoản gắn đã tự tính');

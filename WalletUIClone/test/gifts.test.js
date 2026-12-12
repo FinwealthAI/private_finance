@@ -28,7 +28,7 @@ test('mẫu chuẩn: tệp mẫu đọc lại đúng; số đồng, vàng theo c
 });
 
 const PEOPLE=[{id:1,name:'Tiên',aliases:[]},{id:2,name:'Tiến',group:'Ban ĐH',aliases:[]},{id:3,name:'Tiến',group:'TN_Cấp 2',aliases:[]},{id:4,name:'Phú',aliases:[]},{id:5,name:'Đậu',aliases:[]},{id:6,name:'Gia đình Nhật',aliases:['Nhật']},{id:7,name:'Tuyền',aliases:[]}];
-const txn=(description,extra={})=>({id:'1',journalId:'1',profileId:'boss',date:'2022-05-01',amount:500_000,description,...extra});
+const txn=(description,extra={})=>({id:'1',journalId:'1',profileId:'bich',date:'2022-05-01',amount:500_000,description,...extra});
 const match=description=>gifts.matchCandidates([txn(description)],PEOPLE)[0];
 
 test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi gõ, phân biệt dấu, chi phí đi, không khớp',()=>{
@@ -81,8 +81,8 @@ test('trạng thái đáp lễ và gợi ý: tiền tính trượt giá làm tr�
   const people=[{id:1,name:'An',groupLabel:'Bạn ĐH',aliases:[]},{id:2,name:'Bình',groupLabel:'Nội',aliases:[]},{id:3,name:'Cường',groupLabel:'Bạn ĐH',aliases:[]},{id:4,name:'Dũng',groupLabel:'Bạn ĐH',aliases:[]},{id:5,name:'Em',groupLabel:'',aliases:[]},{id:6,name:'Phong',groupLabel:'',aliases:[]}];
   const events=[{id:10,kind:'cuoi',title:'Đám cưới',date:'2019-12'}];
   const received=[{personId:1,eventId:10,cash:500_000,gold:0,attendees:2},{personId:2,eventId:10,cash:0,gold:1,attendees:null},{personId:3,eventId:10,cash:500_000,gold:0},{personId:4,eventId:10,cash:1_000_000,gold:0}];
-  const transactions=[{id:'t1',journalId:'1',profileId:'boss',date:'2022-03-05',amount:500_000,description:'Đám cưới Cường'},{id:'t2',journalId:'2',profileId:'boss',date:'2018-04-01',amount:1_000_000,description:'Đám cưới Dũng'},{id:'t3',journalId:'3',profileId:'madam',date:'2023-01-01',amount:800_000,description:'Đám cưới Em'},{id:'t4',journalId:'4',profileId:'boss',date:'2022-03-05',amount:200_000,description:'Đi grab đám cưới Cường'}];
-  const links=[{personId:3,profileId:'boss',journalId:'1',kind:'mung'},{personId:3,profileId:'boss',journalId:'4',kind:'chi_phi_di'},{personId:4,profileId:'boss',journalId:'2',kind:'mung'},{personId:5,profileId:'madam',journalId:'3',kind:'mung'},{personId:6,profileId:'boss',journalId:'999',kind:'mung'}];
+  const transactions=[{id:'t1',journalId:'1',profileId:'bich',date:'2022-03-05',amount:500_000,description:'Đám cưới Cường'},{id:'t2',journalId:'2',profileId:'bich',date:'2018-04-01',amount:1_000_000,description:'Đám cưới Dũng'},{id:'t3',journalId:'3',profileId:'giang',date:'2023-01-01',amount:800_000,description:'Đám cưới Em'},{id:'t4',journalId:'4',profileId:'bich',date:'2022-03-05',amount:200_000,description:'Đi grab đám cưới Cường'}];
+  const links=[{personId:3,profileId:'bich',journalId:'1',kind:'mung'},{personId:3,profileId:'bich',journalId:'4',kind:'chi_phi_di'},{personId:4,profileId:'bich',journalId:'2',kind:'mung'},{personId:5,profileId:'giang',journalId:'3',kind:'mung'},{personId:6,profileId:'bich',journalId:'999',kind:'mung'}];
   const view=gifts.bookView({people,events,received,links,transactions,today:'2026-11-19',gold:{price:90_000_000,history:[['2019-12-01',42_000_000],['2026-11-18',90_000_000]]},inflationSteps:[{from:2019,rate:4}]});
   const row=name=>view.people.find(item=>item.name===name);
   assert.equal(row('An').status,'chua_dap_le');
@@ -98,12 +98,12 @@ test('trạng thái đáp lễ và gợi ý: tiền tính trượt giá làm tr�
   assert.deepEqual(row('Cường').balance,{diff:0,level:'equal'});
   assert.equal(row('An').balance,null,'chưa đi lại thì không có cán cân');
   assert.equal(row('Em').balance,null,'họ chưa đi nhà mình thì không có cán cân');
-  const more=gifts.bookView({people,events,received,links:[{personId:4,profileId:'boss',journalId:'2',kind:'mung'},{personId:4,profileId:'boss',journalId:'1',kind:'mung'},{personId:1,profileId:'madam',journalId:'3',kind:'mung'}],transactions:transactions.map(item=>item.id==='t3'?{...item,profileId:'madam',amount:200_000}:item),today:'2026-11-19',gold:null,inflationSteps:[]});
+  const more=gifts.bookView({people,events,received,links:[{personId:4,profileId:'bich',journalId:'2',kind:'mung'},{personId:4,profileId:'bich',journalId:'1',kind:'mung'},{personId:1,profileId:'giang',journalId:'3',kind:'mung'}],transactions:transactions.map(item=>item.id==='t3'?{...item,profileId:'giang',amount:200_000}:item),today:'2026-11-19',gold:null,inflationSteps:[]});
   assert.deepEqual(more.people.find(item=>item.name==='Dũng').balance,{diff:500_000,level:'more'});
   assert.deepEqual(more.people.find(item=>item.name==='An').balance,{diff:-300_000,level:'less'});
   assert.equal(row('Em').status,'chi_minh_di');
   assert.deepEqual(view.missingLinks.map(item=>item.name),['Phong']);
-  const shared=gifts.bookView({people,events,received,links:[{personId:1,profileId:'boss',journalId:'1',kind:'mung'},{personId:2,profileId:'boss',journalId:'1',kind:'mung'}],transactions,today:'2026-11-19',gold:null,inflationSteps:[]});
+  const shared=gifts.bookView({people,events,received,links:[{personId:1,profileId:'bich',journalId:'1',kind:'mung'},{personId:2,profileId:'bich',journalId:'1',kind:'mung'}],transactions,today:'2026-11-19',gold:null,inflationSteps:[]});
   assert.deepEqual(shared.people.filter(row=>row.givenCount).map(row=>[row.name,row.givenTotal,row.given[0].sharedWith.length]),[['An',250_000,1],['Bình',250_000,1]],'khoản chung hai người: mỗi người một nửa');
   assert.equal(view.summary.chuaDapLe,2);
   const noGold=gifts.bookView({people,events,received,links:[],transactions:[],today:'2026-11-19',gold:null,inflationSteps:[]});
@@ -115,7 +115,7 @@ test('khoản mình đã đi ghi tay (ngoài sổ thu chi): tính như đã đi,
   const people=[{id:1,name:'An',groupLabel:'',aliases:[]},{id:2,name:'Bình',groupLabel:'',aliases:[]},{id:3,name:'Cường',groupLabel:'',aliases:[]},{id:4,name:'Dũng',groupLabel:'',aliases:[]},{id:5,name:'Em',groupLabel:'',aliases:[]}];
   const events=[{id:10,kind:'cuoi',title:'Đám cưới',date:'2023-03'}];
   const received=[1,2,3,4].map(personId=>({personId,eventId:10,cash:1_000_000,gold:0,attendees:null}));
-  const transactions=[{id:'t1',journalId:'1',profileId:'boss',date:'2024-08-01',amount:500_000,description:'Đám cưới Cường'}];
+  const transactions=[{id:'t1',journalId:'1',profileId:'bich',date:'2024-08-01',amount:500_000,description:'Đám cưới Cường'}];
   const manual=[
     {id:1,personId:1,date:null,cash:0,gold:0,known:false,reason:'truoc_so',note:''},
     {id:2,personId:2,date:'2024',cash:0,gold:1,known:true,reason:'ngoai_so',note:'vàng nhà'},
@@ -123,7 +123,7 @@ test('khoản mình đã đi ghi tay (ngoài sổ thu chi): tính như đã đi,
     {id:4,personId:4,date:'2018',cash:0,gold:0,known:false,reason:'truoc_so',note:''},
     {id:5,personId:5,date:'2022-01-02',cash:300_000,gold:0,known:true,reason:'khac',note:''}
   ];
-  const view=gifts.bookView({people,events,received,links:[{personId:3,profileId:'boss',journalId:'1',kind:'mung'}],manual,transactions,today:'2026-11-20',
+  const view=gifts.bookView({people,events,received,links:[{personId:3,profileId:'bich',journalId:'1',kind:'mung'}],manual,transactions,today:'2026-11-20',
     gold:{price:90_000_000,history:[['2023-01-01',60_000_000],['2024-06-01',80_000_000]]},inflationSteps:[]});
   const row=name=>view.people.find(item=>item.name===name);
   assert.deepEqual([row('An').status,row('An').compare,row('An').balance,row('An').givenTotal,row('An').givenUnknown],['da_dap_le',null,null,0,1],'không nhớ số, không nhớ ngày: đã đáp lễ, không so');
@@ -148,7 +148,7 @@ test('lưu trữ: nhập lại cùng người/dịp không sinh bản trùng; x�
       const id=store.upsertGiftPerson('family',{name:'An',groupLabel:'Bạn ĐH'});
       store.upsertGiftReceived(id,event,{cash:500_000+round*100_000});
       store.upsertGiftPerson('family',{name:'An',groupLabel:'TN_Cấp 2'});
-      store.linkGift({personId:id,profileId:'boss',journalId:'7'});
+      store.linkGift({personId:id,profileId:'bich',journalId:'7'});
     }
     assert.equal(store.giftPeople('family').length,2);assert.equal(store.giftEvents('family').length,1);
     assert.deepEqual(store.giftReceived('family').map(item=>item.cash),[600_000]);assert.equal(store.giftLinks('family').length,1);
@@ -159,7 +159,7 @@ test('lưu trữ: nhập lại cùng người/dịp không sinh bản trùng; x�
       const right=store.upsertGiftPerson('family',{name:'Phi Bình',groupLabel:'Cựu XYZ'}),dup=store.upsertGiftPerson('family',{name:'Bình XYZ',groupLabel:'XYZ'});
       store.updateGiftPerson(dup,{...store.giftPerson(dup),aliases:['Bình đầu to']});
       store.upsertGiftReceived(right,event,{cash:300_000});store.upsertGiftReceived(dup,event,{cash:200_000});
-      store.linkGift({personId:dup,profileId:'boss',journalId:'99'});store.linkGift({personId:right,profileId:'boss',journalId:'98'});
+      store.linkGift({personId:dup,profileId:'bich',journalId:'99'});store.linkGift({personId:right,profileId:'bich',journalId:'98'});
       store.saveGiftManual(dup,{date:'2018',cash:0,gold:1,known:true,reason:'ngoai_so',note:'vàng nhà'});
       assert.deepEqual(store.mergeGiftPerson(dup,right),{received:1,links:1,manual:1});
       assert.deepEqual(store.giftManual('family').map(item=>[item.personId,item.gold,item.reason]),[[right,1,'ngoai_so']],'khoản ghi tay chuyển sang người đúng');

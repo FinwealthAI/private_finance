@@ -3,7 +3,7 @@
 //
 // Nguyên tắc:
 // 1. Bí danh hoá CHỈ TÊN THÀNH VIÊN (hồ sơ cá nhân, người được bảo hiểm, con cái… → bí danh + id mờ p1, p2…);
-//    KHÔNG đặt bí danh cho nhóm/quỹ (vd. "Cả nhà", "Quỹ đen", hồ sơ chung) — chỉ che tên thành viên nếu xuất hiện bên trong.
+//    KHÔNG đặt bí danh cho nhóm/quỹ (vd. "Cả nhà", "Quỹ dự trữ", hồ sơ chung) — chỉ che tên thành viên nếu xuất hiện bên trong.
 // 2. Cắt / che trường định danh tài chính & hành chính: ngày sinh chính xác (giữ tuổi), email, số hợp đồng BH,
 //    mã bồi thường, số tài khoản/thẻ/last4, tên chủ hợp đồng/người thụ hưởng, tên file nội bộ, tên đối tác vay/cho vay.
 // 3. Quét & che PII đệ quy trên mọi dữ liệu trả về (JSON/text) và mọi thông báo lỗi: họ tên thành viên (có/không dấu),
@@ -162,7 +162,7 @@ function ageOf(birth,today){
   return Math.max(0,age);
 }
 
-// Chỉ bí danh hoá hồ sơ cá nhân của thành viên — KHÔNG bí danh hoá nhóm (Cả nhà), quỹ riêng (Quỹ đen), hay hồ sơ tài sản chung (common).
+// Chỉ bí danh hoá hồ sơ cá nhân của thành viên — KHÔNG bí danh hoá nhóm (Cả nhà), quỹ riêng (Quỹ dự trữ), hay hồ sơ tài sản chung (common).
 function isMemberScope(item){
   if(!item)return false;
   if(item.kind==='group'||item.kind==='private-fund')return false;
@@ -391,7 +391,7 @@ class PrivacyGuard{
       }
       for(const cand of candidates){
         if(seen.has(cand))continue;
-        // Không thay nếu cụm từ trùng đúng tên một nhóm/quỹ không bí danh hoá (vd "ca nha", "quy den").
+        // Không thay nếu cụm từ trùng đúng tên một nhóm/quỹ không bí danh hoá (vd "ca nha", "quy du tru").
         if(this.nonMemberScopes.some(s=>fold(s.name)===cand))continue;
         seen.add(cand);
         const pat=vnPhraseRegex(cand);

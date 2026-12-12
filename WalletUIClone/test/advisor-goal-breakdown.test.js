@@ -8,16 +8,16 @@ const mcpTools=require('../mcp-tools');
 const goalImport=require('../goal-import');
 
 const TODAY='2026-11-18';
-const SCOPES=[{id:'primary',name:'Boss',kind:'profile',readOnly:false},{id:'madam',name:'Madam',kind:'shared-profile',readOnly:true},{id:'family',name:'Cả nhà',kind:'group',readOnly:true}];
+const SCOPES=[{id:'primary',name:'Bích',kind:'profile',readOnly:false},{id:'giang',name:'Giang',kind:'shared-profile',readOnly:true},{id:'family',name:'Cả nhà',kind:'group',readOnly:true}];
 const GROWTH={steps:[{from:'2020-01',rate:4}],indices:[{id:'hoc-phi',label:'Học phí đại học',rate:8}]};
 const goalsFor=id=>({
   primary:{canEdit:true,goals:[{id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',target:1e7,hasBreakdown:false}],meta:{inflation:GROWTH}},
-  madam:{canEdit:false,goals:[],meta:{inflation:GROWTH}},
+  giang:{canEdit:false,goals:[],meta:{inflation:GROWTH}},
   family:{canEdit:true,goals:[
     {id:16,name:'Học phí cho con',kind:'save',status:'active',access:'owner',target:3e9,hasBreakdown:false},
     {id:15,name:'Mua nhà',kind:'save',status:'active',access:'owner',target:3.2e9,hasBreakdown:true},
     {id:24,name:'Du lịch châu Âu',kind:'save',status:'archived',access:'owner',target:1e8},
-    {id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',owner:{id:'primary',label:'Boss'},target:1e7}
+    {id:9,name:'Tạo server riêng',kind:'save',status:'active',access:'owner',owner:{id:'primary',label:'Bích'},target:1e7}
   ],meta:{inflation:GROWTH}}
 }[id]);
 
@@ -26,7 +26,7 @@ function fakeReader(){
   return {calls,
     async scopes(){return {currentId:'primary',list:SCOPES}},
     async resolveScope(scope){const wanted=String(scope||'').trim();if(!wanted)return 'primary';const hit=SCOPES.find(item=>item.id===wanted||item.name===wanted);if(!hit)throw new Error('scope');return hit.id},
-    async scopeName(scope){return SCOPES.find(item=>item.id===scope)?.name||'Boss'},
+    async scopeName(scope){return SCOPES.find(item=>item.id===scope)?.name||'Bích'},
     async get(path,params={},scope){calls.push({path,scope});if(path==='/api/goals')return goalsFor(await this.resolveScope(scope));throw new Error(`unexpected ${path}`)},
     // Bản thật: POST /api/goals/import → goal-import.importGoalFile (không AI).
     async post(path,body,scope){
@@ -42,7 +42,7 @@ const STAGES=[
 const run=input=>actions.proposeGoalBreakdown({reader:fakeReader(),today:TODAY,input,email:'a@b.c'});
 
 test('stages → mục tiêu MỚI: đi qua bộ nhập mẫu, mức tăng giá theo tên trong Cài đặt, trả CSV để lưu',async()=>{
-  const built=await run({scope:'Boss',name:'Quỹ đại học cho Bin',contingency_pct:10,annual_rate_pct:6,stages:STAGES});
+  const built=await run({scope:'Bích',name:'Quỹ đại học cho Bin',contingency_pct:10,annual_rate_pct:6,stages:STAGES});
   const item=built.proposal.items[0];
   assert.equal(item.action.method,'POST');assert.equal(item.action.path,'/api/goals');
   assert.equal(item.action.body.name,'Quỹ đại học cho Bin');assert.equal(item.action.body.kind,'save');assert.equal(item.action.body.annualRate,6);
@@ -78,15 +78,15 @@ test('goal chỉ rõ: thay bảng cũ có cảnh báo; mục tiêu lưu trữ / 
 test('nguyên văn CSV theo mẫu cũng nhận; mức tăng giá lạ / hồ sơ chỉ xem / thiếu dữ liệu bị từ chối rõ ràng',async()=>{
   const goals=require('../goals');
   const csv=goals.rowsToCsv(goals.breakdownToRows({name:'Mua xe',annualRate:6,initialAmount:0},goals.BREAKDOWN_SAMPLE,GROWTH));
-  const built=await run({scope:'Boss',csv});
+  const built=await run({scope:'Bích',csv});
   assert.equal(built.proposal.items[0].action.body.name,'Mua xe');assert.equal(built.proposal.items[0].action.body.breakdown.stages.length,2);
-  await assert.rejects(()=>run({scope:'Boss',name:'X',stages:[{name:'A',start:'2030-01',years:1,items:[{name:'a',amount:1e6,growth:'Giá vàng'}]}]}),/Giá vàng.*Lạm phát chung \| Không tăng \| Học phí đại học/);
-  await assert.rejects(()=>run({scope:'Madam',name:'X',stages:STAGES}),error=>error.code==='read_only_scope');
-  await assert.rejects(()=>run({scope:'Boss',stages:STAGES}),/name/);
-  await assert.rejects(()=>run({scope:'Boss',name:'X',stages:[{name:'A',start:'2030-01',years:1,items:[]}]}),/chưa có khoản chi/);
+  await assert.rejects(()=>run({scope:'Bích',name:'X',stages:[{name:'A',start:'2030-01',years:1,items:[{name:'a',amount:1e6,growth:'Giá vàng'}]}]}),/Giá vàng.*Lạm phát chung \| Không tăng \| Học phí đại học/);
+  await assert.rejects(()=>run({scope:'Giang',name:'X',stages:STAGES}),error=>error.code==='read_only_scope');
+  await assert.rejects(()=>run({scope:'Bích',stages:STAGES}),/name/);
+  await assert.rejects(()=>run({scope:'Bích',name:'X',stages:[{name:'A',start:'2030-01',years:1,items:[]}]}),/chưa có khoản chi/);
   // CSV có mức riêng mới kèm % (chưa có trong Cài đặt) → không tự thêm vào Cài đặt
   const extra=csv.replace('Tăng giá,Lạm phát chung','Tăng giá,Giá xe điện,7\r\nTăng giá,Lạm phát chung').replace(/Giá xe,900000000,Lạm phát chung/,'Giá xe,900000000,Giá xe điện');
-  await assert.rejects(()=>run({scope:'Boss',csv:extra}),/chưa có trong Cài đặt/);
+  await assert.rejects(()=>run({scope:'Bích',csv:extra}),/chưa có trong Cài đặt/);
 });
 
 test('hướng dẫn mẫu: mức tăng giá dùng được, CSV mẫu đọc lại được, chỉ mục tiêu tiết kiệm của chính phạm vi',async()=>{
@@ -101,12 +101,12 @@ test('đăng ký công cụ: mẫu là công cụ đọc; đề xuất cần quy
   assert.ok(mcpTools.WRITE_TOOLS.includes('propose_goal_breakdown'));
   assert.ok(!mcpTools.toolsFor({canWrite:false}).some(tool=>tool.name==='propose_goal_breakdown'));
   const store=actions.createProposalStore(),proposals={store,email:'a@b.c',list:[]};
-  const result=await tools.executeTool('propose_goal_breakdown',{scope:'Boss',name:'Quỹ đại học',stages:STAGES},{reader:fakeReader(),today:TODAY,proposals});
+  const result=await tools.executeTool('propose_goal_breakdown',{scope:'Bích',name:'Quỹ đại học',stages:STAGES},{reader:fakeReader(),today:TODAY,proposals});
   assert.equal(result.isError,false,result.content);
   const body=JSON.parse(result.content.split('\n')[1]);
   assert.match(body.csv,/Quỹ đại học/);assert.ok(body.proposalId);
   assert.equal(proposals.list[0].kind,'goal_breakdown');
-  const bad=await tools.executeTool('propose_goal_breakdown',{scope:'Boss',name:'X',stages:[{name:'A',start:'2030-13',years:1,items:[{name:'a',amount:1}]}]},{reader:fakeReader(),today:TODAY,proposals});
+  const bad=await tools.executeTool('propose_goal_breakdown',{scope:'Bích',name:'X',stages:[{name:'A',start:'2030-13',years:1,items:[{name:'a',amount:1}]}]},{reader:fakeReader(),today:TODAY,proposals});
   assert.equal(bad.isError,true);assert.match(bad.content,/start/);
 });
 

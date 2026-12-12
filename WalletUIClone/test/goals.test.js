@@ -133,7 +133,7 @@ test('evaluate networth: lấy tài sản ròng hiện tại, lãi kỳ vọng l
 });
 
 test('resolveLinks: all / amount, thiếu tài khoản, nợ lấy số dư âm',()=>{
-  const accounts=new Map([['p:1',{id:'1',name:'VIB',balance:50_000_000,active:true,profileLabel:'Boss'}],['p:2',{id:'2',name:'Vay xe',balance:-80_000_000,active:true}]]);
+  const accounts=new Map([['p:1',{id:'1',name:'VIB',balance:50_000_000,active:true,profileLabel:'Bích'}],['p:2',{id:'2',name:'Vay xe',balance:-80_000_000,active:true}]]);
   const links=[{profileId:'p',accountId:'1',mode:'amount',amount:20_000_000},{profileId:'p',accountId:'9',mode:'all',amount:0}];
   const result=goals.resolveLinks(links,accounts,'save');
   assert.equal(result.total,20_000_000);
@@ -256,13 +256,13 @@ test('sortRows: đang theo đuổi trước, ưu tiên cao, hạn gần',()=>{
 test('Sắp tới: hạn mục tiêu đang theo đuổi, chưa đạt, trong cửa sổ; không có số tiền nên không cộng vào tổng',()=>{
   const upcoming=require('../upcoming');
   const goal=(id,extra={})=>({id,name:`Mục tiêu ${id}`,status:'active',achieved:false,targetDate:'2026-12-01',percent:40,remaining:60_000_000,requiredMonthly:20_000_000,...extra});
-  const result=upcoming.build({today:TODAY,days:30,goals:[goal(1,{who:'Boss',regular:true}),goal(2,{targetDate:'2027-03-01'}),goal(3,{status:'paused'}),goal(4,{achieved:true}),goal(5,{targetDate:'2026-11-01'}),goal(6,{targetDate:null})]});
+  const result=upcoming.build({today:TODAY,days:30,goals:[goal(1,{who:'Bích',regular:true}),goal(2,{targetDate:'2027-03-01'}),goal(3,{status:'paused'}),goal(4,{achieved:true}),goal(5,{targetDate:'2026-11-01'}),goal(6,{targetDate:null})]});
   assert.deepEqual(result.items.map(item=>item.key),['goal:1:2026-12-01']);
   const item=result.items[0];
   assert.equal(item.kind,'goal');
   assert.equal(item.direction,'info');
   assert.equal(item.amount,null);
-  assert.equal(item.who,'Boss');
+  assert.equal(item.who,'Bích');
   assert.deepEqual(item.target,{page:'goals',id:1});
   assert.match(item.detail,/đã đạt 40%.*còn thiếu 60\.000\.000 đ.*cần góp 20\.000\.000 đ\/tháng/);
   // mục tiêu không góp đều (chờ tài sản tăng giá): không ghi "cần góp mỗi tháng", chỉ "còn thiếu"
@@ -443,10 +443,10 @@ test('mốc lạm phát: kiểm tra, sắp xếp, ghép theo từng năm; năm t
 
 test('contributions: gộp theo người, phần chưa rõ nguồn xếp cuối, phần trăm trên tổng phần dương',()=>{
   const result=goals.contributions([
-    {label:'Boss',amount:30_000_000,source:'link'},{label:'Madam',amount:10_000_000,source:'link'},
-    {label:'',amount:20_000_000,source:'link'},{label:'Boss',amount:10_000_000,source:'manual'},{label:'Madam',amount:-2_000_000,source:'manual'}
+    {label:'Bích',amount:30_000_000,source:'link'},{label:'Giang',amount:10_000_000,source:'link'},
+    {label:'',amount:20_000_000,source:'link'},{label:'Bích',amount:10_000_000,source:'manual'},{label:'Giang',amount:-2_000_000,source:'manual'}
   ]);
-  assert.deepEqual(result.rows.map(row=>[row.label,row.amount]),[['Boss',40_000_000],['Madam',8_000_000],['',20_000_000]]);
+  assert.deepEqual(result.rows.map(row=>[row.label,row.amount]),[['Bích',40_000_000],['Giang',8_000_000],['',20_000_000]]);
   assert.equal(result.total,68_000_000);
   near(result.rows[0].percent,40/68*100);
   assert.equal(result.rows[0].linked,30_000_000);assert.equal(result.rows[0].manual,10_000_000);
@@ -639,11 +639,11 @@ test('lạm phát: số hiện tại (còn thiếu, %, mốc) so với mục ti�
 });
 
 test('mergeSharedLinks: người được chia sẻ chỉ gắn/bỏ tài khoản của chính họ, tài khoản người tạo giữ nguyên',()=>{
-  const existing=[{profileId:'boss',accountId:'1',mode:'all'},{profileId:'madam',accountId:'7',mode:'all'}];
-  // Madam gửi: bỏ tài khoản của Boss (không được), bỏ 7, gắn 8, cố gắn tài khoản 2 của Boss (không được)
-  const submitted=[{profileId:'madam',accountId:'8',mode:'amount',amount:5},{profileId:'boss',accountId:'2',mode:'all'}];
-  const merged=goals.mergeSharedLinks({existing,submitted,editorProfileIds:['madam']});
-  assert.deepEqual(merged.map(goals.linkKey),['boss:1','madam:8']);
+  const existing=[{profileId:'bich',accountId:'1',mode:'all'},{profileId:'giang',accountId:'7',mode:'all'}];
+  // Giang gửi: bỏ tài khoản của Bích (không được), bỏ 7, gắn 8, cố gắn tài khoản 2 của Bích (không được)
+  const submitted=[{profileId:'giang',accountId:'8',mode:'amount',amount:5},{profileId:'bich',accountId:'2',mode:'all'}];
+  const merged=goals.mergeSharedLinks({existing,submitted,editorProfileIds:['giang']});
+  assert.deepEqual(merged.map(goals.linkKey),['bich:1','giang:8']);
   assert.equal(merged[1].mode,'amount');
 });
 
@@ -854,10 +854,10 @@ test('kịch bản về hưu: lưu vai trò mục tiêu, chi phí phát sinh khi
 });
 
 test('kịch bản về hưu: lưu ai nghỉ khi nào (tháng riêng / không nghỉ sớm), trùng người lấy dòng sau, sai thì báo',()=>{
-  const retire=goals.cleanRetire({month:'2036-11',people:[{id:'boss-1',month:'2031-12'},{id:'madam_2',month:null},{id:'boss-1',month:'2032-01'},{id:'x',month:''}]});
-  assert.deepEqual(retire.people,[{id:'boss-1',month:'2032-01'},{id:'madam_2',month:null},{id:'x',month:null}]);
+  const retire=goals.cleanRetire({month:'2036-11',people:[{id:'bich-1',month:'2031-12'},{id:'giang_2',month:null},{id:'bich-1',month:'2032-01'},{id:'x',month:''}]});
+  assert.deepEqual(retire.people,[{id:'bich-1',month:'2032-01'},{id:'giang_2',month:null},{id:'x',month:null}]);
   assert.deepEqual(goals.cleanRetire({month:'2036-11'}).people,[],'bản cũ không có people');
-  assert.throws(()=>goals.cleanRetire({month:'2036-11',people:[{id:'boss',month:'2031-13'}]}),/từng người/);
+  assert.throws(()=>goals.cleanRetire({month:'2036-11',people:[{id:'bich',month:'2031-13'}]}),/từng người/);
   assert.throws(()=>goals.cleanRetire({month:'2036-11',people:[{id:'a b',month:'2031-12'}]}),/Người nghỉ làm/);
   // Lưu xong đọc lại vẫn giữ
   assert.deepEqual(goals.normalizeRunwayPlan({retire}).retire.people,retire.people);
@@ -865,20 +865,20 @@ test('kịch bản về hưu: lưu ai nghỉ khi nào (tháng riêng / không ng
 
 test('retirePeople: mỗi người nghỉ một tháng; người còn đi làm có thu nhập ước từ lương đóng BHXH tới tháng họ nghỉ',()=>{
   const today='2026-11-18';
-  const boss={profileId:'boss',label:'Boss',retireMonth:'2054-05',netSalaries:[{fromMonth:'2015-01',net:20_000_000},{fromMonth:'2033-01',net:25_000_000}]};
-  const madam={profileId:'madam',label:'Madam',retireMonth:'2056-03',netSalaries:[{fromMonth:'2018-01',net:12_000_000}]};
+  const bich={profileId:'bich',label:'Bích',retireMonth:'2054-05',netSalaries:[{fromMonth:'2015-01',net:20_000_000},{fromMonth:'2033-01',net:25_000_000}]};
+  const giang={profileId:'giang',label:'Giang',retireMonth:'2056-03',netSalaries:[{fromMonth:'2018-01',net:12_000_000}]};
   // Bản cũ (không có people): mọi người nghỉ cùng tháng chung, không có thu nhập còn lại.
-  const same=goals.retirePeople({people:[boss,madam],retire:{month:'2031-12'},today});
+  const same=goals.retirePeople({people:[bich,giang],retire:{month:'2031-12'},today});
   assert.equal(same.startAt,61);assert.equal(same.endAt,61);assert.deepEqual(same.incomes,[]);
-  assert.deepEqual(same.persons.map(item=>[item.id,item.mode,item.stop,item.at]),[['boss','common','2031-12',61],['madam','common','2031-12',61]]);
-  // Boss nghỉ 12/2031, Madam nghỉ 12/2035: từ 12/2031 tới 11/2035 có lương Madam.
-  const split=goals.retirePeople({people:[boss,madam],retire:{month:'2031-12',people:[{id:'madam',month:'2035-12'}]},today});
+  assert.deepEqual(same.persons.map(item=>[item.id,item.mode,item.stop,item.at]),[['bich','common','2031-12',61],['giang','common','2031-12',61]]);
+  // Bích nghỉ 12/2031, Giang nghỉ 12/2035: từ 12/2031 tới 11/2035 có lương Giang.
+  const split=goals.retirePeople({people:[bich,giang],retire:{month:'2031-12',people:[{id:'giang',month:'2035-12'}]},today});
   assert.equal(split.startAt,61);assert.equal(split.endAt,109);
-  assert.deepEqual(split.incomes,[{label:'Madam',monthly:12_000_000,startIn:61,endIn:109,work:true}]);
-  // Madam nghỉ trước (tháng riêng sớm hơn tháng chung), Boss làm tới tuổi hưu: thu nhập Boss theo từng mốc lương, dừng sau tháng đủ tuổi.
-  const late=goals.retirePeople({people:[boss,madam],retire:{month:'2031-12',people:[{id:'boss',month:null},{id:'madam',month:'2028-01'}]},today});
-  assert.equal(late.startAt,14);assert.equal(late.persons.find(item=>item.id==='boss').stop,'2054-06');
-  assert.deepEqual(late.incomes,[{label:'Boss',monthly:20_000_000,startIn:14,endIn:74,work:true},{label:'Boss',monthly:25_000_000,startIn:74,endIn:331,work:true}]);
+  assert.deepEqual(split.incomes,[{label:'Giang',monthly:12_000_000,startIn:61,endIn:109,work:true}]);
+  // Giang nghỉ trước (tháng riêng sớm hơn tháng chung), Bích làm tới tuổi hưu: thu nhập Bích theo từng mốc lương, dừng sau tháng đủ tuổi.
+  const late=goals.retirePeople({people:[bich,giang],retire:{month:'2031-12',people:[{id:'bich',month:null},{id:'giang',month:'2028-01'}]},today});
+  assert.equal(late.startAt,14);assert.equal(late.persons.find(item=>item.id==='bich').stop,'2054-06');
+  assert.deepEqual(late.incomes,[{label:'Bích',monthly:20_000_000,startIn:14,endIn:74,work:true},{label:'Bích',monthly:25_000_000,startIn:74,endIn:331,work:true}]);
   // Không ai nhập BHXH: chỉ có tháng chung.
   assert.deepEqual(goals.retirePeople({people:[],retire:{month:'2031-12'},today}),{persons:[],startAt:61,endAt:61,incomes:[]});
 });
