@@ -66,7 +66,7 @@ function buildConfig(env){
     timeoutMs:number('ADVISOR_LOCAL_TIMEOUT_SECONDS',300)*1000,
     // Bước ĐỊNH TUYẾN bằng model "decisions" (API /alpha/decisions, vd. parallel/decisions-fast:free của OpenRouter — chủ cho phép 2026-11-23): chỉ nhận câu hỏi
     // ĐÃ CHE số, email và tên đã biết (redactForRouter), trả về chuyên gia nào nên xử lý. Tắt / lỗi thì agent điều phối tự chọn chuyên gia.
-    decision:{model:String(env.ADVISOR_DECISION_MODEL||'').trim(),key:String(env.ADVISOR_DECISION_KEY||env.OPENROUTER_API_KEY||'').trim(),url:String(env.ADVISOR_DECISION_URL||'https://openrouter.ai/api/alpha/decisions').trim(),timeoutMs:number('ADVISOR_DECISION_TIMEOUT_MS',25000),minConfidence:0.45,secondMin:0.6},
+    decision:{model:String(env.ADVISOR_DECISION_MODEL||'').trim(),key:String(env.ADVISOR_DECISION_KEY||env.OPENROUTER_API_KEY||'').trim(),url:String(env.ADVISOR_DECISION_URL||'https://openrouter.ai/api/alpha/decisions').trim(),allowDataCollection:/^(1|true|yes|on)$/i.test(String(env.ADVISOR_DECISION_ALLOW_DATA_COLLECTION||'').trim()),timeoutMs:number('ADVISOR_DECISION_TIMEOUT_MS',25000),minConfidence:0.45,secondMin:0.6},
     budget:{maxUsd:number('ADVISOR_MAX_USD_PER_QUESTION',1),maxWallMs:number('ADVISOR_MAX_SECONDS',local?600:180)*1000,maxToolCalls:number('ADVISOR_MAX_TOOL_CALLS',30)},
     limits:{perHour:number('ADVISOR_MAX_QUESTIONS_PER_HOUR',30),tokensPerDay:number('ADVISOR_MAX_TOKENS_PER_DAY',3_000_000)},
     // Lịch sử trò chuyện lưu trên server theo từng tài khoản: giữ bao nhiêu ngày kể từ lần hoạt động cuối; ADVISOR_HISTORY_DAYS=0 để tắt hẳn (không lưu gì).
@@ -81,7 +81,9 @@ async function decide(config,{question,previousQuestion,signal}){
   const started=Date.now(),secondCriteria={...criteria,none:'KHÔNG cần chuyên gia thứ hai (mặc định): một chuyên gia chính đã trả lời trọn vẹn'};
   const body={model:d.model,state:{current_question:String(question).slice(0,1200),...(previousQuestion?{previous_user_question:String(previousQuestion).slice(0,300)}:{}),context:'Cố vấn tài chính cá nhân bằng tiếng Việt: phân loại câu hỏi của người dùng về tiền của chính họ để chọn đúng chuyên gia xử lý.'},
     questions:{primary:{type:'choice',instructions:'Chọn ĐÚNG MỘT chuyên gia phải xử lý current_question (dựa vào chủ đề chính của câu hỏi, không phải thông tin trên web).',criteria},
-      secondary:{type:'choice',instructions:'NGOÀI chuyên gia chính, câu hỏi có BẮT BUỘC cần thêm một chuyên gia thuộc lĩnh vực khác không? Mặc định là none: chỉ chọn khi câu hỏi thật sự cắt ngang hai lĩnh vực.',criteria:secondCriteria}}};
+      secondary:{type:'choice',instructions:'NGOÀI chuyên gia chính, câu hỏi có BẮT BUỘC cần thêm một chuyên gia thuộc lĩnh vực khác không? Mặc định là none: chỉ chọn khi câu hỏi thật sự cắt ngang hai lĩnh vực.',criteria:secondCriteria}},
+    // Mặc định CHẶN nhà cung cấp lưu / dùng dữ liệu (provider.data_collection=deny); model miễn phí không nhận thì lỗi → agent điều phối tự chọn chuyên gia.
+    ...(d.allowDataCollection?{}:{provider:{data_collection:'deny'}})};
   const response=await fetch(d.url,{method:'POST',headers:{Authorization:`Bearer ${d.key}`,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.any([AbortSignal.timeout(d.timeoutMs),...(signal?[signal]:[])])});
   const data=await response.json().catch(()=>null);
   if(!response.ok||!data?.answers)throw new Error(`HTTP ${response.status}${data?.error?.message?`: ${String(data.error.message).slice(0,160)}`:''}`);

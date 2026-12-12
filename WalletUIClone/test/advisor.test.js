@@ -268,6 +268,8 @@ test('OpenRouter bị tắt cho mô hình chat: cấu hình cũ không còn bậ
   }
   assert.equal(advisorLib.loadConfig({OPENROUTER_API_KEY:'x'}).enabled,false,'chỉ có OPENROUTER_API_KEY thì không bật gì');
   assert.equal(advisorLib.loadConfig({OPENROUTER_API_KEY:'x',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free'}).decision.enabled,false,'không có mô hình chat thì không gọi bộ định tuyến');
+  assert.equal(serverLater.decision.allowDataCollection,false,'định tuyến: mặc định không cho nhà cung cấp dùng dữ liệu');
+  assert.equal(advisorLib.loadConfig({ADVISOR_DECISION_ALLOW_DATA_COLLECTION:'1'}).decision.allowDataCollection,true);
   const wallet=await startFakeWallet();
   try{await assert.rejects(()=>ask(advisorLib.createAdvisor({config:legacy,port:wallet.port})),error=>error.code==='not_configured'&&/OpenRouter/.test(error.message));assert.equal(wallet.log.length,0)}
   finally{await wallet.close()}
@@ -377,4 +379,16 @@ test('prompt: chuyên gia nợ biết chọn thẻ theo tỷ lệ hiệu dụng 
   assert.match(advisorLib.SPECIALISTS.debt.playbook,/effectiveRatePct/);
   assert.match(advisorLib.COMMON_RULES,/Không suy diễn tình trạng/);
   assert.match(advisorLib.ORCHESTRATOR_PROMPT,/tiền đề/);
+});
+
+test('định tuyến: gửi kèm provider.data_collection=deny, trừ khi ADVISOR_DECISION_ALLOW_DATA_COLLECTION=1',async()=>{
+  const {startMockDecisions}=require('./helpers');
+  const decisions=await startMockDecisions(()=>({primary:'none'}));
+  try{
+    const base={ADVISOR_LOCAL_URL:'http://ollama:11434/v1',ADVISOR_MODEL:'m',ADVISOR_DECISION_MODEL:'parallel/decisions-fast:free',ADVISOR_DECISION_KEY:'k',ADVISOR_DECISION_URL:decisions.url};
+    await advisorLib.decide(advisorLib.loadConfig(base),{question:'chi tiêu tháng này'});
+    assert.deepEqual(decisions.requests[0].body.provider,{data_collection:'deny'});
+    await advisorLib.decide(advisorLib.loadConfig({...base,ADVISOR_DECISION_ALLOW_DATA_COLLECTION:'1'}),{question:'chi tiêu tháng này'});
+    assert.equal(decisions.requests[1].body.provider,undefined);
+  }finally{await decisions.close()}
 });
