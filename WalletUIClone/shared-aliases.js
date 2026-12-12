@@ -95,7 +95,7 @@ function createSharedAliases({url,token,cacheFile=null,ttlMs=60_000,timeoutMs=2_
     }catch(error){
       if(!current)current=readCache();
       const reason=error instanceof SharedAliasError?error.message:(error.name==='AbortError'?'quá thời gian chờ':'không kết nối được');
-      note(`${reason}; ${current?'dùng bản sao cũ':'chưa có bản sao, chỉ dùng MCP_MEMBER_ALIASES'}`);
+      note(`${reason}; ${current?'dùng bản sao cũ':'chưa có bản sao, chỉ dùng MCP_MEMBER_ALIASES (không có thì tên thật)'}`);
     }finally{
       checkedAt=now();
     }
@@ -116,9 +116,10 @@ function createSharedAliases({url,token,cacheFile=null,ttlMs=60_000,timeoutMs=2_
   };
 }
 
-// Bảng chung + MCP_MEMBER_ALIASES. Biến riêng của ví thắng khi cùng một tên (và là chỗ duy nhất cho mục khoá theo id).
+// Bảng chung + MCP_MEMBER_ALIASES theo khoá tên. Bảng chung thắng khi cùng một tên. (PrivacyGuard nhận hai bảng riêng
+// để bảng chung thắng cả mục khoá theo id của MCP_MEMBER_ALIASES.)
 function mergeAliases(shared,own){
-  return {...(shared||{}),...(own||{})};
+  return {...(own||{}),...(shared||{})};
 }
 
 module.exports={createSharedAliases,parseSharedAliasConfig,toAliasMap,mergeAliases,SharedAliasError};

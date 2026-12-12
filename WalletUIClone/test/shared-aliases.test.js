@@ -41,7 +41,7 @@ test('toAliasMap: mỗi cách gọi → bí danh, bỏ mục hỏng',()=>{
     {'Anh Hùng':'KH-A','Hùng':'KH-A'});
   assert.throws(()=>toAliasMap({}),/không đúng dạng/);
   // biến riêng của ví thắng khi trùng tên
-  assert.deepEqual(mergeAliases({'Lê Thị Hoa':'Mẹ','X':'Y'},{'Lê Thị Hoa':'Bà nội','3f9c0a1b':'P9'}),{'Lê Thị Hoa':'Bà nội','X':'Y','3f9c0a1b':'P9'});
+  assert.deepEqual(mergeAliases({'Lê Thị Hoa':'Mẹ','X':'Y'},{'Lê Thị Hoa':'Bà nội','3f9c0a1b':'P9'}),{'Lê Thị Hoa':'Mẹ','X':'Y','3f9c0a1b':'P9'});
 });
 
 test('kéo bảng qua API, ghi bản sao 600, comm-radar tắt vẫn dùng bản sao',async()=>{
@@ -98,19 +98,30 @@ test('comm-radar chưa có bảng (404) hoặc sai token: không có bản sao t
   }
 });
 
-test('PrivacyGuard dùng bảng chung: tên có bí danh → bí danh, cả khi chỉ xuất hiện trong diễn giải',()=>{
+test('thứ tự bí danh: bảng chung → MCP_MEMBER_ALIASES → tên thật',()=>{
   const shared={'Trần Văn Dũng':'Sếp-D','Lê Thị Hoa':'Mẹ'};
   const guard=new PrivacyGuard({
-    scopes:{list:[{id:'aaaa1111',name:'Lê Thị Hoa',kind:'profile'},{id:'bbbb2222',name:'Phạm Quốc Bảo',kind:'profile'}]},
-    customAliases:mergeAliases(shared,{})
+    scopes:{list:[
+      {id:'aaaa1111',name:'Lê Thị Hoa',kind:'profile'},
+      {id:'bbbb2222',name:'Phạm Quốc Bảo',kind:'profile'},
+      {id:'cccc3333',name:'Đỗ Minh Khang',kind:'profile'}
+    ]},
+    sharedAliases:shared,
+    // bảng riêng đặt bí danh khác cho cùng người (theo id và theo tên): bảng chung vẫn thắng
+    customAliases:{aaaa1111:'Bà nội','Lê Thị Hoa':'Bà nội','Phạm Quốc Bảo':'Bố'},
+    dbSecrets:{births:['1961-02-03']}
   });
-  const out=guard.scrubText('CK cho Trần Văn Dũng 2.000.000; Lê Thị Hoa nhận lương; Phạm Quốc Bảo trả nợ');
-  assert.ok(!out.includes('Trần Văn Dũng')&&!out.includes('Lê Thị Hoa'),out);
-  assert.match(out,/Sếp-D/);
-  assert.match(out,/Mẹ/);
-  // thành viên chưa có bí danh vẫn bị che bằng P1/P2 (giữ cơ chế an toàn cũ của ví)
-  assert.ok(!out.includes('Phạm Quốc Bảo'),out);
+  const out=guard.scrubText('CK cho Trần Văn Dũng 2.000.000; Lê Thị Hoa nhận lương; Phạm Quốc Bảo trả nợ; Đỗ Minh Khang sinh 03/02/1961');
+  assert.match(out,/Sếp-D/);                       // 1) bảng chung, cả tên chỉ có trong diễn giải
+  assert.match(out,/Mẹ nhận lương/);               // 1) bảng chung thắng bảng riêng
+  assert.ok(!out.includes('Bà nội'),out);
+  assert.match(out,/Bố trả nợ/);                   // 2) không có trong bảng chung → bảng riêng
+  assert.match(out,/Đỗ Minh Khang/);               // 3) không ai đặt bí danh → tên thật
+  assert.ok(!/\bP\d\b/.test(out),out);           // không còn mã tự sinh P1, P2
+  assert.ok(!out.includes('03/02/1961'),out);      // các lớp che khác (ngày sinh, số) vẫn giữ
   assert.match(out,/2\.000\.000/);
+  assert.equal(guard.publicScopeName('aaaa1111'),'Mẹ');
+  assert.equal(guard.publicScopeName('cccc3333'),'Đỗ Minh Khang');
 });
 
 test('image Docker có shared-aliases.js (Dockerfile liệt kê từng tệp)',()=>{

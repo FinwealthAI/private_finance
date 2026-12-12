@@ -106,12 +106,12 @@ services:
       WALLET_UI_URL: http://wallet-ui:8080
       WALLET_DB_FILE: /data/db/wallet-ui.db
       ALLOWED_HOSTS: localhost,127.0.0.1,[::1]
-      # Chế độ riêng tư 4 lớp cho MCP (strict: ẩn tên thật/ngày sinh/email/STK/CCCD/SĐT/số HĐ, chỉ bí danh thành viên, giữ nguyên nhóm/quỹ và số liệu tài chính; off: hiện đủ).
+      # Chế độ riêng tư 4 lớp cho MCP (strict: thay tên bằng bí danh nếu có, ẩn ngày sinh/email/STK/CCCD/SĐT/số HĐ, giữ nguyên nhóm/quỹ và số liệu tài chính; off: hiện đủ).
       MCP_PRIVACY_MODE: strict
       # Bảng bí danh thành viên (tùy chọn): id_hoac_ten=BiDanh,... (không cần đặt cho nhóm như Cả nhà, Quỹ đen).
       # MCP_MEMBER_ALIASES: "Boss=Chồng,Madam=Vợ"
       # Bảng bí danh CHUNG của 4 dự án, do comm-radar giữ (sửa ở trang /aliases của comm-radar); ví chỉ đọc qua API, giữ
-      # bản sao import/db/shared-aliases.json. Điền hai biến trong .env (trống = tắt). Trùng tên thì MCP_MEMBER_ALIASES thắng.
+      # bản sao import/db/shared-aliases.json. Điền hai biến trong .env (trống = tắt). Thứ tự: bảng chung → MCP_MEMBER_ALIASES → tên thật.
       COMM_RADAR_ALIASES_URL: ${COMM_RADAR_ALIASES_URL:-}
       COMM_RADAR_ALIASES_TOKEN: ${COMM_RADAR_ALIASES_TOKEN:-}
       # Chỉ khi chủ máy chủ chủ động công bố (vd. Tailscale Funnel): đặt MCP_PUBLIC_URL ở docker-compose.override.yml

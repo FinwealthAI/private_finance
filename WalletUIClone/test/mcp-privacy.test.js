@@ -311,7 +311,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
       WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,
       WALLET_DB_FILE:dbFile,
       ALLOWED_HOSTS:'localhost,127.0.0.1',
-      MCP_MEMBER_ALIASES:'Hoàng Minh Đức=Chồng,Nguyễn Thị Lan=Vợ,Hoàng Gia Huy=Bin'
+      MCP_MEMBER_ALIASES:'Hoàng Minh Đức=Chồng,Nguyễn Thị Lan=Vợ,Hoàng Gia Huy=Bin,Lê Văn Hùng=Anh-H'
     });
     assert.equal(config.privacy.mode,'strict');
     const sessions={cookieFor:()=>`finwealth_session=${'a'.repeat(64)}`,wasKilled:()=>false,forget(){}};
@@ -351,7 +351,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
       'AIA-UL-998877','CLM-2026-0042',
       '19034567890123','00998877665544','4111-2222-3333-4444','***8899','***4444','***0123',
       '079090012345','DN4791234567890','0912345678','0909123456',
-      'hoa-don-tin.pdf','Lê Văn Hùng','Trần Quốc Bảo'
+      'hoa-don-tin.pdf','Lê Văn Hùng'
     ];
     const assertClean=(label,res)=>{
       assert.equal(res.isError,false,`${label} lỗi: ${res.text}`);
@@ -427,10 +427,11 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
 
     const debts=extractPayload(await rpc(base,strictToken,'tools/call',{name:'get_debts',arguments:{scope:'Cả nhà'}}));
     assertClean('get_debts',debts);
-    assert.equal(debts.data.iOwe.borrowedFromPeople.rows[0].name,'Đối tác #1');
-    assert.equal(debts.data.owedToMe.rows[0].name,'Đối tác #2');
+    // Có bí danh cấu hình → bí danh; không ai đặt bí danh → giữ tên (người dùng chọn vậy).
+    assert.equal(debts.data.iOwe.borrowedFromPeople.rows[0].name,'Anh-H');
+    assert.equal(debts.data.owedToMe.rows[0].name,'Trần Quốc Bảo');
     assert.equal(debts.data.iOwe.items.find(x=>x.kind==='loan').name,'Vay mua nhà VCB');
-    assert.equal(debts.data.iOwe.items.find(x=>x.kind==='personal').name,'Đối tác #1');
+    assert.equal(debts.data.iOwe.items.find(x=>x.kind==='personal').name,'Anh-H');
 
     const txs=extractPayload(await rpc(base,strictToken,'tools/call',{name:'search_transactions',arguments:{scope:'Cả nhà',start:'2026-11-01',end:'2026-12-01'}}));
     assertClean('search_transactions',txs);

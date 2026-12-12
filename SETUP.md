@@ -155,7 +155,7 @@ ví che tên theo cùng bảng: điền `COMM_RADAR_ALIASES_URL=http://<IP Tails
 `COMM_RADAR_ALIASES_TOKEN=<ALIASES_READ_TOKEN của comm-radar>` vào `firefly-iii/.env`, rồi `docker compose up -d wallet-mcp`.
 Ví hỏi lại mỗi phút và giữ bản sao `import/db/shared-aliases.json` khi comm-radar tắt. Bí danh cũ trong
 `MCP_MEMBER_ALIASES`: dán nguyên giá trị vào ô "Nhập danh sách có sẵn" ở `/aliases` của comm-radar (mục khoá bằng id cứ
-để lại trong biến này). Trùng tên thì `MCP_MEMBER_ALIASES` thắng.
+để lại trong biến này). Thứ tự che tên: 1) bảng bí danh chung; 2) không có trong bảng thì `MCP_MEMBER_ALIASES`; 3) không ai đặt bí danh thì giữ tên thật (tên đó sẽ đi tới LLM trên mây như vốn có). Trùng tên thì bảng chung thắng. Các lớp che khác (ngày sinh, email, số thẻ/tài khoản, số hợp đồng) vẫn giữ.
 
 Token dịch vụ không bị "Đăng xuất mọi thiết bị" hay khởi động lại thu hồi; hết hạn (mặc định 365 ngày) thì tạo lại.
 Thu hồi: `docker exec -it wallet_mcp node mcp-admin.js revoke <id>`.
