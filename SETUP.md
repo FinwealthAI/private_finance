@@ -140,7 +140,7 @@ Email dùng phải đã đăng nhập web ví ít nhất một lần.
 
 | Ai dùng | Lệnh tạo token | Dán vào |
 |---|---|---|
-| health_finwealth (nhập bảo hiểm, chỉ đọc) | `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `FINWEALTH_MCP_TOKEN` trong `health_finwealth/mcp/.env` |
+| health_finwealth (nhập bảo hiểm, chỉ đọc) | `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `WALLET_MCP_TOKEN` trong `health_finwealth/mcp/.env` |
 | central-brain, đọc | `docker exec -it wallet_mcp node mcp-admin.js token --email <email-chủ> --label central-brain` | `WALLET_MCP_TOKEN` trong `central-brain/.env` |
 | central-brain, ghi (thẻ duyệt mỗi lần) | `docker exec -it wallet_mcp node mcp-admin.js token --email <email-chủ> --label central-brain-ghi --write --privacy off` | `WALLET_WRITE_MCP_TOKEN` trong `central-brain/.env` |
 
