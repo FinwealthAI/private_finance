@@ -150,6 +150,13 @@ URL MCP bên kia điền:
 - máy khác qua Tailscale: `http://<IP Tailscale máy ví>:8082/mcp`, sau khi thêm cổng `"<IP>:8082:8090"` và host đó vào
   `ALLOWED_HOSTS` của `wallet-mcp` trong `docker-compose.override.yml`.
 
+**Bảng bí danh chung (tuỳ chọn).** Bí danh của cả 4 dự án nằm ở comm-radar, sửa ở trang `/aliases` bên đó. Để MCP của
+ví che tên theo cùng bảng: điền `COMM_RADAR_ALIASES_URL=http://<IP Tailscale máy comm-radar>:8710/internal/aliases` và
+`COMM_RADAR_ALIASES_TOKEN=<ALIASES_READ_TOKEN của comm-radar>` vào `firefly-iii/.env`, rồi `docker compose up -d wallet-mcp`.
+Ví hỏi lại mỗi phút và giữ bản sao `import/db/shared-aliases.json` khi comm-radar tắt. Bí danh cũ trong
+`MCP_MEMBER_ALIASES`: dán nguyên giá trị vào ô "Nhập danh sách có sẵn" ở `/aliases` của comm-radar (mục khoá bằng id cứ
+để lại trong biến này). Trùng tên thì `MCP_MEMBER_ALIASES` thắng.
+
 Token dịch vụ không bị "Đăng xuất mọi thiết bị" hay khởi động lại thu hồi; hết hạn (mặc định 365 ngày) thì tạo lại.
 Thu hồi: `docker exec -it wallet_mcp node mcp-admin.js revoke <id>`.
 
