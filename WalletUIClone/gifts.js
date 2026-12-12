@@ -129,7 +129,7 @@ function nameScore(part,person,exact=''){
     const accented=lowerWords(candidate).join(' ');
     if(exact&&accented===exact)return 4;
     // exact chỉ có khi câu diễn giải gõ có dấu: khi đó bắt buộc trùng dấu.
-    // Diễn giải gõ CÓ dấu thì tên phải trùng cả dấu ("Phượng" ≠ "Phương", "Hoà" ≠ "Hoa", "Phụ" ≠ "Phú"), kể cả khi so phần đầu tên.
+    // Diễn giải gõ CÓ dấu thì tên phải trùng cả dấu ("Hường" ≠ "Hương", "Hoà" ≠ "Hoa", "Phụ" ≠ "Phú"), kể cả khi so phần đầu tên.
     // Diễn giải gõ không dấu ("tan gia sy") thì so bỏ dấu.
     if(exact){
       if(exact.startsWith(`${accented} `)||accented.startsWith(`${exact} `))best=Math.max(best,2);

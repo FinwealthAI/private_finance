@@ -34,7 +34,7 @@ const match=description=>gifts.matchCandidates([txn(description)],PEOPLE)[0];
 test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi gõ, phân biệt dấu, chi phí đi, không khớp',()=>{
   assert.deepEqual([match('Đám cưới Tiến').class,match('Đám cưới Tiến').parts[0].people],['ambiguous',[2,3]]);
   assert.deepEqual([match('Đám cưới Tiên').class,match('Đám cưới Tiên').personIds],['sure',[1]],'Tiên không lẫn với Tiến');
-  assert.deepEqual(gifts.matchCandidates([txn('Tân gia c Phương')],[{id:1,name:'Chị Phương',aliases:['Phương']},{id:2,name:'Phượng',aliases:[]}])[0].personIds,[1],'khác dấu không ghép');
+  assert.deepEqual(gifts.matchCandidates([txn('Tân gia c Hương')],[{id:1,name:'Chị Hương',aliases:['Hương']},{id:2,name:'Hường',aliases:[]}])[0].personIds,[1],'khác dấu không ghép');
   assert.deepEqual(gifts.matchCandidates([txn('Tan gia sy')],[{id:3,name:'Sỹ',aliases:[]}])[0].personIds,[3],'gõ không dấu vẫn ghép');
   const more=[{id:11,name:'Dì Thảo',aliases:[]},{id:12,name:'Phú (NTMK)',aliases:['Phú']},{id:13,name:'GĐ Chị Hoa',aliases:['Chị Hoa','Hoa']},{id:14,name:'Long',aliases:[]}];
   assert.deepEqual(gifts.matchCandidates([txn('Đi đám cưới')],more)[0].personIds,[],'không lấy chữ đứng trước từ khóa làm tên');
