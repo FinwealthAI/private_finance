@@ -89,7 +89,7 @@ Ví dụ dùng địa chỉ Tailscale của máy chủ (`IP-MAY-CHU`), nơi ch�
   "mcpServers": {
     "finwealth": {
       "command": "node",
-      "args": ["/duong-dan/toi/private_finance/WalletUIClone/mcp-stdio.js"],
+      "args": ["/duong-dan/toi/home-wallet/WalletUIClone/mcp-stdio.js"],
       "env": {"FINWEALTH_MCP_URL": "http://IP-MAY-CHU:8082/mcp", "FINWEALTH_MCP_TOKEN": "fwmcp_..."}
     }
   }

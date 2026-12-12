@@ -1,4 +1,6 @@
-# private_finance
+# home-wallet
+
+(Trước đây tên `private_finance`.)
 
 Quản lý tài chính gia đình trên Firefly III, có giao diện riêng Finwealth.
 
@@ -28,4 +30,4 @@ Sau đó `cd firefly-iii && docker compose up -d --build`. Không có tệp over
 
 Bản chính chạy trên máy chủ của bạn (Tailscale `IP-MAY-CHU`: wallet-ui `:8081`, MCP `:8082`, Firefly `:8083`). Từ máy khác, script Python đọc `FIREFLY_BASE_URL=http://IP-MAY-CHU:8083`, còn script của skill gọi `docker exec wallet_ui` thì đặt `FINWEALTH_DOCKER_HOST=ssh://<user>@IP-MAY-CHU`.
 
-**Tự deploy:** push lên `main` là server tự cập nhật trong khoảng 1 phút ([deploy/auto-deploy.sh](deploy/auto-deploy.sh), chạy bằng crontab của user chạy app): đổi `WalletUIClone/` thì build lại wallet-ui + wallet-mcp, chạy unit test trong image mới, backup, thay container và tự quay về bản cũ nếu không lên. Xem tình trạng: `ssh <user>@IP-MAY-CHU private_finance/deploy/auto-deploy.sh status`; nhật ký ở `~/logs/private_finance-deploy.log` (theo dòng crontab đầu script).
+**Tự deploy:** push lên `main` là server tự cập nhật trong khoảng 1 phút ([deploy/auto-deploy.sh](deploy/auto-deploy.sh), chạy bằng crontab của user chạy app): đổi `WalletUIClone/` thì build lại wallet-ui + wallet-mcp, chạy unit test trong image mới, backup, thay container và tự quay về bản cũ nếu không lên. Xem tình trạng: `ssh <user>@IP-MAY-CHU home-wallet/deploy/auto-deploy.sh status`; nhật ký ở `~/logs/home-wallet-deploy.log` (theo dòng crontab đầu script; máy cài trước khi đổi tên repo vẫn ở `private_finance/` và `private_finance-deploy.log` cho tới khi đổi thư mục).

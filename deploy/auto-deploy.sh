@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tự deploy khi có commit mới trên origin/main — chạy trên máy chủ chạy stack bằng crontab của user chạy app, mỗi phút:
-#   * * * * * $HOME/private_finance/deploy/auto-deploy.sh >> $HOME/logs/private_finance-deploy.log 2>&1
+#   * * * * * $HOME/home-wallet/deploy/auto-deploy.sh >> $HOME/logs/home-wallet-deploy.log 2>&1
+# (repo trước tên private_finance: máy đang chạy cứ giữ dòng crontab cũ tới khi đổi tên thư mục.)
 # Thư mục repo mặc định là thư mục chứa script này (đè bằng PF_REPO); trạng thái ở ~/.local/state (đè bằng PF_DEPLOY_STATE).
 #
 # Vì server chỉ mở qua Tailscale nên GitHub không gọi webhook vào được: server tự hỏi GitHub (git fetch qua deploy key).
@@ -32,7 +33,10 @@ main() {
 
   local REPO=${PF_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
   local APP=$REPO/firefly-iii
-  local STATE=${PF_DEPLOY_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/private_finance-deploy}
+  # trạng thái: home-wallet-deploy; máy cũ đã có private_finance-deploy (trước khi đổi tên repo) thì dùng tiếp thư mục đó
+  local state_base=${XDG_STATE_HOME:-$HOME/.local/state}
+  local STATE=${PF_DEPLOY_STATE:-$state_base/home-wallet-deploy}
+  [[ -z ${PF_DEPLOY_STATE-} && ! -d $STATE && -d $state_base/private_finance-deploy ]] && STATE=$state_base/private_finance-deploy
   local BRANCH=main
   local -a COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.server.yml)
   local -a WALLET_SERVICES=(wallet-ui wallet-mcp)
@@ -87,7 +91,7 @@ main() {
     log "THẤT BẠI $SUBJECT — $1"
     echo "$NEW $(date '+%F %T') $1" > "$STATE/failed"
     # Báo ra ngoài (ALERT_CMD trong ops.env), tối đa 1 lần/giờ. Chỉ gửi mã commit + lý do, không gửi log.
-    ops_alert "⚠️ private_finance: tự deploy THẤT BẠI $(git -C "$REPO" rev-parse --short "$NEW") — ${1:0:300}. Bản đang chạy giữ nguyên; xem auto-deploy.sh status." "$STATE/alert-sent"
+    ops_alert "⚠️ home-wallet (Ví): tự deploy THẤT BẠI $(git -C "$REPO" rev-parse --short "$NEW") — ${1:0:300}. Bản đang chạy giữ nguyên; xem auto-deploy.sh status." "$STATE/alert-sent"
   }
 
   if ! git merge-base --is-ancestor "$OLD" "$NEW"; then

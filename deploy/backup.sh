@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sao lưu MÃ HOÁ private_finance vào BACKUP_DIR: một file private_finance-<thời điểm>.tar.age (hoặc .tar.gpg) gồm
+# Sao lưu MÃ HOÁ home-wallet (Ví) vào BACKUP_DIR: một file home-wallet-<thời điểm>.tar.age (hoặc .tar.gpg) gồm
 #   wallet-ui.db        bản chụp nhất quán (VACUUM INTO trong container wallet_ui, ra /dev/shm của container)
 #   firefly.sql         mariadb-dump của Firefly III (chạy trong container firefly_iii_db)
 #   import/             profiles.json, token.txt, các *.env và config/ — KHÔNG gồm import/db, import/backups
@@ -8,14 +8,17 @@
 # Không ghi bản trần ra đĩa máy chủ: phần chưa mã hoá chỉ nằm trong RAM (/dev/shm) rồi bị xoá.
 # Cấu hình: firefly-iii/import/ops.env (BACKUP_DIR, BACKUP_AGE_RECIPIENT hoặc BACKUP_GPG_PASSFILE, BACKUP_KEEP_DAYS, ALERT_CMD).
 # Chạy tay, bằng cron hằng đêm, hoặc để auto-deploy.sh gọi trước mỗi lần thay container (khi máy chủ không có backup_server.sh).
-#   0 3 * * * $HOME/private_finance/deploy/backup.sh >> $HOME/logs/private_finance-backup.log 2>&1
+#   0 3 * * * $HOME/home-wallet/deploy/backup.sh >> $HOME/logs/home-wallet-backup.log 2>&1
+# Bản cũ tên private_finance-*.tar.* (trước khi đổi tên repo) vẫn được tính khi giữ/dọn.
 # Cần: docker (user thuộc nhóm docker), age hoặc gpg; stack đang chạy.
 set -euo pipefail
 umask 077
 OPS_ROOT=${PF_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 . "$OPS_ROOT/deploy/_ops_env.sh"
 APP=$OPS_ROOT/firefly-iii
-STATE=${PF_DEPLOY_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/private_finance-deploy}
+state_base=${XDG_STATE_HOME:-$HOME/.local/state}
+STATE=${PF_DEPLOY_STATE:-$state_base/home-wallet-deploy}
+[[ -z ${PF_DEPLOY_STATE-} && ! -d $STATE && -d $state_base/private_finance-deploy ]] && STATE=$state_base/private_finance-deploy
 UI=${PF_UI_CONTAINER:-wallet_ui}
 DB=${PF_DB_CONTAINER:-firefly_iii_db}
 mkdir -p "$STATE"
@@ -27,7 +30,7 @@ finish() {
   [[ -n $stage ]] && rm -rf -- "$stage"
   [[ -n $out ]] && rm -f -- "$out.part"
   docker exec "$UI" rm -f "$shmfile" >/dev/null 2>&1 || true
-  ((rc == 0)) || ops_alert "⚠️ private_finance: sao lưu LỖI (mã $rc) lúc $(date '+%F %T'). Xem log sao lưu trên máy chủ." "$STATE/backup-alerted"
+  ((rc == 0)) || ops_alert "⚠️ home-wallet (Ví): sao lưu LỖI (mã $rc) lúc $(date '+%F %T'). Xem log sao lưu trên máy chủ." "$STATE/backup-alerted"
   exit "$rc"
 }
 trap finish EXIT
@@ -91,7 +94,7 @@ done
 echo "[4/5] Mã hoá ($ext)…"
 mkdir -p "$backup_dir"
 chmod 700 "$backup_dir" 2>/dev/null || true
-out=$backup_dir/private_finance-$ts.tar.$ext
+out=$backup_dir/home-wallet-$ts.tar.$ext
 tar -cf - -C "$stage" . | encrypt >"$out.part"
 if [[ $ext == age ]]; then
   [[ $(head -c 21 "$out.part") == "age-encryption.org/v1" ]] || die "file age không hợp lệ"
@@ -105,7 +108,10 @@ date +%s >"$STATE/last-backup"
 rm -f "$STATE/backup-alerted"
 
 echo "[5/5] Dọn bản cũ (giữ $keep_days ngày, tối thiểu 3 bản)…"
-mapfile -t all < <(find "$backup_dir" -maxdepth 1 -type f \( -name 'private_finance-*.tar.age' -o -name 'private_finance-*.tar.gpg' \) | sort -r)
+# xếp theo thời điểm trong tên (bỏ tiền tố), để bản home-wallet-* và bản cũ private_finance-* xen đúng thứ tự
+mapfile -t all < <(find "$backup_dir" -maxdepth 1 -type f \( -name 'home-wallet-*.tar.age' -o -name 'home-wallet-*.tar.gpg' \
+  -o -name 'private_finance-*.tar.age' -o -name 'private_finance-*.tar.gpg' \) |
+  awk '{n=$0; sub(/.*\/(home-wallet|private_finance)-/, "", n); print n "\t" $0}' | sort -r | cut -f2-)
 for f in "${all[@]:3}"; do
   [[ -n $(find "$f" -maxdepth 0 -mtime +"$keep_days") ]] && rm -f -- "$f" && echo "  xoá ${f##*/}"
 done
