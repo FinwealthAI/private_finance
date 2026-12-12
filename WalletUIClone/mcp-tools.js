@@ -98,6 +98,8 @@ function describe(name){
 const CATALOG=new Map([...READ_TOOLS,...WRITE_TOOLS].map(name=>[name,{...describe(name),write:WRITE_TOOLS.includes(name)}]));
 const isToolAllowed=(grant,tool,privacy)=>{
   if(!tool)return false;
+  // Token dịch vụ (mcp-admin.js service): chỉ đúng các công cụ đọc đã liệt kê khi tạo, không gì khác.
+  if(Array.isArray(grant?.tools))return !tool.write&&grant.tools.includes(tool.name);
   if(privacy?.strict){
     if(tool.write)return false;
     if(STRICT_BLOCKED_READ_TOOLS.has(tool.name))return false;
@@ -139,6 +141,7 @@ WRITE_PROMPTS.push({name:'nhap_sao_ke',title:'Nhập sao kê vào sổ',descript
 WRITE_PROMPTS.push({name:'boc_tach_muc_tieu',title:'Lập bảng bóc tách mục tiêu',description:'Dự trù chi phí một mục tiêu theo giai đoạn (vd học phí cho con), tạo mục tiêu hoặc gắn bảng vào mục tiêu có sẵn; chỉ ghi sau khi bạn đồng ý.',arguments:[{name:'muc_tieu',description:'Mục tiêu và các giả định (vd học phí cho con từ mầm non tới đại học, trường quốc tế).',required:true},SCOPE_ARG],
   text:args=>`Lập bảng bóc tách chi phí cho mục tiêu: ${args.muc_tieu||'(chưa nêu)'}${args.scope?` (hồ sơ/nhóm "${args.scope}")`:''}.\nQuy trình: gọi get_goal_breakdown_template (định dạng, mức tăng giá dùng được, mục tiêu có sẵn) và get_goals; nếu đã có mục tiêu cùng ý nghĩa thì gắn bảng vào mục tiêu đó (goal), không tạo trùng. Hỏi tôi các giả định còn thiếu (năm bắt đầu, mức chi mỗi năm theo giá hôm nay) thay vì tự đoán. Lập đề xuất bằng propose_goal_breakdown, trình bày số tiền mục tiêu, hạn, mức cần góp và từng giai đoạn; gửi kèm nội dung tệp CSV để tôi lưu. Chỉ gọi confirm_proposal khi tôi đồng ý.`});
 const promptsFor=(grant,privacy)=>{
+  if(Array.isArray(grant?.tools))return [];
   if(privacy?.strict){
     return PROMPTS.map(prompt=>({...prompt,arguments:(prompt.arguments||[]).map(arg=>arg===SCOPE_ARG?SCOPE_ARG_STRICT:arg)}));
   }

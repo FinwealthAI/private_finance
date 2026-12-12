@@ -332,6 +332,71 @@ test('phiên riêng: cấp trong auth_sessions với đúng quyền chụp lúc 
   }finally{await env.close()}
 });
 
+test('token dịch vụ: chỉ đúng công cụ đã mở, không prompt, chỉ đọc kể cả khi máy chủ strict',async()=>{
+  const env=await boot({env:{MCP_PRIVACY_MODE:'strict'}});
+  try{
+    const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes','get_health_insurance_data'],days:30});
+    assert.equal(grant.via,'service');assert.equal(grant.canWrite,false);assert.equal(grant.privacyMode,'off');
+    assert.deepEqual(grant.tools,['list_scopes','get_health_insurance_data']);assert.match(token,/^fwsv_/);
+    const listed=(await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name).sort();
+    assert.deepEqual(listed,['get_health_insurance_data','list_scopes'],'strict của máy chủ không chặn công cụ đã mở cho token dịch vụ');
+    assert.deepEqual((await rpc(env.base,token,'prompts/list')).json.result.prompts,[]);
+    assert.equal((await tool(env.base,token,'list_scopes')).isError,false);
+    const other=await tool(env.base,token,'get_accounts');
+    assert.ok(other.rpcError||other.isError,'công cụ ngoài danh sách bị từ chối');
+    assert.throws(()=>env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'x',tools:[],days:30}),/ít nhất một công cụ/);
+  }finally{await env.close()}
+});
+
+test('token dịch vụ: phiên ví bị xóa (đăng xuất mọi thiết bị) thì cấp phiên mới và chạy tiếp, không thu hồi; ví từ chối cả phiên mới thì báo rõ, token vẫn còn',async()=>{
+  // Phiên giả: lần đầu trả phiên đã bị xóa (API ví giả trả 401), sau forget() trả phiên hợp lệ — đúng điều xảy ra sau "Đăng xuất mọi thiết bị".
+  const env=await boot();
+  try{
+    let killed=true,forgets=0;
+    const sessions={cookieFor:()=>cookie(killed?'c'.repeat(64):TOKEN_OWNER),wasKilled:()=>true,forget(){forgets++;killed=false}};
+    const app=createMcpApp({config:env.config,store:env.store,sessions}),server=http.createServer(app.handler);
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const base=`http://127.0.0.1:${server.address().port}`;
+    try{
+      const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes'],days:30});
+      const reply=await tool(base,token,'list_scopes');
+      assert.equal(reply.isError,false,reply.text);assert.equal(forgets,1);
+      assert.equal(env.store.grant(grant.id).revokedAt,null,'token dịch vụ không bị thu hồi');
+      // Đối chứng: token thường trong cùng tình huống vẫn bị thu hồi như trước.
+      killed=true;
+      const normal=env.grant();
+      assert.match((await tool(base,normal.token,'list_scopes')).text,/thu hồi/);
+      assert.equal(env.store.grant(normal.grant.id).revokedReason,'session_killed');
+    }finally{await new Promise(resolve=>server.close(resolve))}
+  }finally{await env.close()}
+  const real=await boot({realSessions:true});
+  try{
+    const {token,grant}=real.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes'],days:30});
+    const reply=await tool(real.base,token,'list_scopes');
+    assert.equal(reply.isError,true);assert.match(reply.text,/token vẫn còn hiệu lực/);
+    assert.equal(real.store.grant(grant.id).revokedAt,null);
+    assert.equal((await rpc(real.base,token,'tools/list')).status,200,'vẫn xác thực được, lần sau thử lại');
+  }finally{await real.close()}
+});
+
+test('mcp-admin service: chỉ email chủ, chỉ công cụ đọc, in token một lần; list ghi rõ công cụ',async()=>{
+  const env=await boot();
+  try{
+    const run=(...args)=>execFileSync(process.execPath,[path.join(ROOT,'mcp-admin.js'),...args],{env:{...process.env,WALLET_DB_FILE:env.file},encoding:'utf8',stdio:['ignore','pipe','pipe']});
+    const fails=(...args)=>{try{run(...args)}catch(error){return error.stderr}assert.fail(`lẽ ra phải lỗi: ${args.join(' ')}`)};
+    assert.match(fails('service','--email',MADAM_EMAIL,'--tools','get_health_insurance_data'),/quản trị/);
+    assert.match(fails('service','--email',OWNER_EMAIL,'--tools','propose_transactions'),/Không phải công cụ đọc/);
+    assert.match(fails('service','--email',OWNER_EMAIL,'--tools','khong_co'),/Không phải công cụ đọc/);
+    assert.match(fails('service','--email',OWNER_EMAIL),/Thiếu --tools/);
+    const created=run('service','--email',OWNER_EMAIL,'--label','Health Finwealth','--tools','get_health_insurance_data');
+    const token=created.match(/fwsv_[A-Za-z0-9_-]+/)[0];
+    assert.match(created,/Đăng xuất mọi thiết bị/);
+    assert.deepEqual((await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name),['get_health_insurance_data']);
+    const listing=run('list');
+    assert.match(listing,/\[service\].*get_health_insurance_data/);assert.ok(!listing.includes(token));
+  }finally{await env.close()}
+});
+
 // ---------- OAuth ----------
 const verifierPair=()=>{const verifier=crypto.randomBytes(32).toString('base64url');return {verifier,challenge:crypto.createHash('sha256').update(verifier).digest('base64url')}};
 const REDIRECT='https://claude.ai/api/mcp/auth_callback';

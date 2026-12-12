@@ -48,8 +48,10 @@ function openMcpStore(file){
     if(!cols.some(column=>column.name==='default_scope'))db.exec(`ALTER TABLE ${table} ADD COLUMN default_scope TEXT`);
     if(!cols.some(column=>column.name==='privacy_mode'))db.exec(`ALTER TABLE ${table} ADD COLUMN privacy_mode TEXT`);
   }
+  // Token dịch vụ (vd. Health Finwealth): danh sách công cụ được mở; NULL = kết nối thường.
+  if(!db.prepare('PRAGMA table_info(mcp_grants)').all().some(column=>column.name==='tools'))db.exec('ALTER TABLE mcp_grants ADD COLUMN tools TEXT');
 
-  const grantOf=row=>row?{id:row.id,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,defaultScope:row.default_scope||null,privacyMode:row.privacy_mode||null,via:row.via,clientId:row.client_id||null,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at||null,revokedReason:row.revoked_reason||null,lastUsedAt:row.last_used_at||null}:null;
+  const grantOf=row=>row?{id:row.id,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,defaultScope:row.default_scope||null,privacyMode:row.privacy_mode||null,tools:row.tools?JSON.parse(row.tools):null,via:row.via,clientId:row.client_id||null,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at||null,revokedReason:row.revoked_reason||null,lastUsedAt:row.last_used_at||null}:null;
   const active=(grant,at=Date.now())=>Boolean(grant)&&!grant.revokedAt&&Date.parse(grant.expiresAt)>at;
   const selectGrant=db.prepare('SELECT * FROM mcp_grants WHERE id=?');
 
@@ -57,10 +59,10 @@ function openMcpStore(file){
     db.exec('BEGIN IMMEDIATE');
     try{const out=work();db.exec('COMMIT');return out}catch(error){try{db.exec('ROLLBACK')}catch{}throw error}
   }
-  function insertGrant({email,owner,profileIds,label,canWrite,allowedScopes,defaultScope,privacyMode,via,clientId,days}){
+  function insertGrant({email,owner,profileIds,label,canWrite,allowedScopes,defaultScope,privacyMode,via,clientId,days,tools}){
     const id=`g_${crypto.randomBytes(6).toString('hex')}`,created=Date.now();
-    db.prepare('INSERT INTO mcp_grants(id,email,owner,profile_ids,label,can_write,allowed_scopes,default_scope,privacy_mode,via,client_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id,email,owner?1:0,JSON.stringify(profileIds||[]),String(label||'Kết nối MCP').slice(0,80),canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,defaultScope?String(defaultScope).slice(0,80):null,privacyMode==='strict'||privacyMode==='off'?privacyMode:null,via,clientId||null,iso(created),iso(created+days*DAY));
+    db.prepare('INSERT INTO mcp_grants(id,email,owner,profile_ids,label,can_write,allowed_scopes,default_scope,privacy_mode,via,client_id,created_at,expires_at,tools) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id,email,owner?1:0,JSON.stringify(profileIds||[]),String(label||'Kết nối MCP').slice(0,80),canWrite?1:0,allowedScopes&&allowedScopes.length?JSON.stringify(allowedScopes):null,defaultScope?String(defaultScope).slice(0,80):null,privacyMode==='strict'||privacyMode==='off'?privacyMode:null,via,clientId||null,iso(created),iso(created+days*DAY),tools&&tools.length?JSON.stringify(tools):null);
     return grantOf(selectGrant.get(id));
   }
   function insertToken(grantId,kind,prefix,ttlMs){
@@ -81,6 +83,16 @@ function openMcpStore(file){
       return transaction(()=>{
         const grant=insertGrant({...options,via:'token'});
         return {grant,token:insertToken(grant.id,'access','fwmcp_',options.days*DAY)};
+      });
+    },
+    // Token dịch vụ cho một thành phần khác trên máy chủ (vd. Health Finwealth nhập bảo hiểm): chỉ đọc, chỉ các công cụ trong `tools`,
+    // riêng tư off (dữ liệu của chính gia đình chủ, đi trong máy chủ). Không bị thu hồi khi chủ "Đăng xuất mọi thiết bị" hay khi khởi động lại;
+    // chỉ ngừng khi hết hạn hoặc bị thu hồi bằng mcp-admin.js revoke.
+    createServiceToken({email,owner,profileIds,label,tools,days}){
+      if(!Array.isArray(tools)||!tools.length)throw new Error('Token dịch vụ cần ít nhất một công cụ.');
+      return transaction(()=>{
+        const grant=insertGrant({email,owner,profileIds,label,canWrite:false,allowedScopes:null,defaultScope:null,privacyMode:'off',via:'service',days,tools});
+        return {grant,token:insertToken(grant.id,'access','fwsv_',days*DAY)};
       });
     },
     createPairing({email,owner,profileIds,label,canWrite,allowedScopes,defaultScope,privacyMode,days,ttlMs=10*60_000}){

@@ -17,7 +17,7 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 - **Giới hạn hồ sơ theo kết nối** (`--profiles "Boss"`): nền tảng chỉ thấy các hồ sơ/nhóm liệt kê; Quỹ đen và nhóm gộp không tồn tại với nó. Lưu ý nhóm (vd. "Cả nhà") gộp số của cả thành viên: chỉ cho phép nhóm khi chấp nhận lộ số gộp đó.
 - **Phạm vi mặc định** (`--default "Cả nhà"`): công cụ ĐỌC không truyền `scope` dùng phạm vi này. Không đặt thì tự chọn nhóm gia đình: nhóm chứa hồ sơ riêng của email, KHÔNG chứa hồ sơ quỹ riêng, đông thành viên nhất (Boss → Cả nhà, Madam → Cả nhà); không có nhóm nào thì hồ sơ riêng. Công cụ GHI và đối chiếu sao kê không truyền `scope` luôn dùng hồ sơ riêng của email. `list_scopes` trả `default` (phạm vi đọc) và `current` (hồ sơ ghi).
 - **Quyền chụp lúc cấp**, từ lần đăng nhập web gần nhất của email. wallet-ui đối chiếu lại quyền đó với chủ token hiện tại của từng hồ sơ ở mỗi lần gọi (làm mới tối đa 10 phút/lần), nên **rút quyền** (đổi token hồ sơ, bỏ quyền chủ Firefly) có hiệu lực cho cả MCP mà không phải thu hồi kết nối; mất hết quyền thì kết nối tự bị thu hồi ở lần gọi kế tiếp. **Thêm** quyền thì không tự mở rộng: cấp lại kết nối.
-- **Thu hồi ngay**: `mcp-admin.js revoke`. "Đăng xuất mọi thiết bị" trong app cũng chặn MCP: phiên riêng bị xóa nên lần gọi kế tiếp tự thu hồi kết nối.
+- **Thu hồi ngay**: `mcp-admin.js revoke`. "Đăng xuất mọi thiết bị" trong app cũng chặn MCP: phiên riêng bị xóa nên lần gọi kế tiếp tự thu hồi kết nối. Riêng token dịch vụ (`mcp-admin.js service`) không bị thu hồi theo cách này; muốn chặn thì `revoke`.
 - **Nhật ký** `mcp_audit`: kết nối nào, công cụ nào, hồ sơ nào, thành công không. Không lưu tham số hay số liệu. Giới hạn 60 lượt gọi công cụ mỗi phút mỗi kết nối.
 - **Chỉ băm được lưu**: token, mã ghép nối, refresh token.
 - Kiểm tra `Host` và `Origin` (chống DNS rebinding), cổng chỉ công bố ở `127.0.0.1` và IP Tailscale như wallet-ui. Kết quả công cụ bọc trong `<ket_qua_cong_cu>` và thoát ký tự `<`, nên diễn giải giao dịch chứa chữ giống chỉ thị không thoát ra ngoài khối dữ liệu.
@@ -50,6 +50,12 @@ docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --lab
 
 ```bash
 docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Boss"] [--default "Cả nhà"]
+```
+
+**Token dịch vụ**: cho một thành phần khác trên cùng máy chủ gọi Ví qua MCP (hiện có Health Finwealth nhập bảo hiểm và BHXH). Chỉ tạo bằng email chủ, chỉ mở đúng các công cụ đọc liệt kê ở `--tools`, không có công cụ ghi và prompt, luôn đọc đủ dữ liệu (riêng tư `off`) kể cả khi máy chủ đặt `strict`. Khác token thường: "Đăng xuất mọi thiết bị", đặt lại mật khẩu hay khởi động lại `wallet_mcp` không thu hồi token này (MCP tự cấp phiên mới); chỉ ngừng khi hết hạn (mặc định 365 ngày, tối đa 1825) hoặc bị `revoke`.
+
+```bash
+docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data
 ```
 
 Quản lý:
@@ -115,7 +121,7 @@ Mỗi công cụ đọc có tham số `scope` (tên hồ sơ/nhóm); gọi `list
 
 Thêm từ 19/11/2026: `get_financial_freedom` (chi phí sinh hoạt = chi thường xuyên + chi lớn bình quân 12 tháng, 5 mức tự do tài chính, số tháng sống được, kịch bản về hưu đã lưu và kết quả), `get_group_breakdown` (tài sản từng thành viên của nhóm), `get_capital_report` (báo cáo góp vốn), lời nhắc mẫu `tu_do_tai_chinh`. `tra_so_hieu_hi`: tra sổ hiếu hỉ theo tên, mọi dịp (cưới, tang, thôi nôi...): họ đã đi nhà mình bao nhiêu, mình đã đi lại bao nhiêu, gợi ý lần tới. `get_categories` chỉ liệt kê hạng mục cha hợp lệ, kèm nhóm (sinh hoạt hay không), ví dụ và luật chọn hạng mục theo diễn giải (`category-rules.json`); `propose_transactions` tự đổi tên hạng mục con thành hạng mục cha + hạng mục con.
 
-Thêm từ 12/12/2026: `get_health_insurance_data` (chỉ đọc, chỉ tài khoản chủ, không có ở chế độ `strict`): dữ liệu thô bảo hiểm con người (bỏ xe), hồ sơ bồi thường, quyền lợi, giá trị tài khoản và BHXH của cả hộ, cho Health Finwealth tự nhập thay vì mở thẳng `wallet-ui.db`. Mọi ghi bảo hiểm (hợp đồng, sao kê, bồi thường) chỉ làm ở Wallet; Health không ghi bảo hiểm. Health dùng một token chỉ đọc `--privacy off` của email chủ (`docker exec -it wallet_mcp node mcp-admin.js token --email <email-chủ> --label "Health Finwealth" --privacy off --days 365`), rồi đặt `WALLET_MCP_URL` và `WALLET_MCP_TOKEN` trong `.env` của Health.
+Thêm từ 12/12/2026: `get_health_insurance_data` (chỉ đọc, chỉ tài khoản chủ, không có ở chế độ `strict`): dữ liệu thô bảo hiểm con người (bỏ xe), hồ sơ bồi thường, quyền lợi, giá trị tài khoản và BHXH của cả hộ, cho Health Finwealth tự nhập thay vì mở thẳng `wallet-ui.db`. Mọi ghi bảo hiểm (hợp đồng, sao kê, bồi thường) chỉ làm ở Wallet; Health không ghi bảo hiểm. Health gọi bằng token dịch vụ chỉ mở công cụ này (xem "Token dịch vụ" ở phần Tạo kết nối), đặt `FINWEALTH_MCP_URL` và `FINWEALTH_MCP_TOKEN` trong `.env` của Health. Health không có đường đọc file dự phòng: Ví tắt thì Health dùng số đọc được gần nhất trong 6 giờ rồi báo lỗi.
 
 ## Giao thức
 

@@ -118,10 +118,22 @@ function createMcpApp({config=loadConfig(),store,sessions,proposalStore=actions.
     let result;
     try{
       // Kết nối MCP không có "hồ sơ đang xem": công cụ đọc không truyền scope dùng phạm vi mặc định của kết nối (đặt bằng mcp-admin --default), mặc định là nhóm gia đình.
-      const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
-      const dbSecrets=privacy?.strict?loadDbSecrets(config.dbFile):null;
-      result=await tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id},privacy,dbSecrets,grantEmail:grant.email});
-      if(result.code==='unauthenticated'&&sessions.wasKilled(grant)){
+      const run=()=>{
+        const reader=createReader({host:config.walletHost,port:config.walletPort,hostHeader:config.walletHostHeader,cookieHeader:sessions.cookieFor(grant),scopeFilter:scopeFilterFor(grant),defaultScope:grant.defaultScope||'auto'});
+        const dbSecrets=privacy?.strict?loadDbSecrets(config.dbFile):null;
+        return tools.runTool(name,args,{reader,today:todayLocal(),proposals:{store:proposalStore,email:grant.id},privacy,dbSecrets,grantEmail:grant.email});
+      };
+      result=await run();
+      const service=grant.via==='service';
+      // Token dịch vụ: phiên bị xóa (đăng xuất mọi thiết bị, đặt lại mật khẩu) thì cấp phiên mới và thử lại một lần, KHÔNG thu hồi token.
+      if(service&&result.code==='unauthenticated'){
+        sessions.forget(grant.id);
+        result=await run();
+        if(result.code==='unauthenticated'){
+          sessions.forget(grant.id);
+          result={isError:true,content:'Ví từ chối phiên của token dịch vụ này (phiên mới cũng bị từ chối). Kiểm tra email tạo token còn là tài khoản Personal Finwealth hợp lệ, rồi thử lại; token vẫn còn hiệu lực.',detail:'service_session_rejected'};
+        }
+      }else if(result.code==='unauthenticated'&&sessions.wasKilled(grant)){
         store.revoke({id:grant.id},'session_killed');sessions.forget(grant.id);
         result={isError:true,content:'Quyền truy cập của kết nối này đã bị thu hồi vì phiên Personal Finwealth của tài khoản đã bị đăng xuất. Hãy tạo kết nối mới (mcp-admin.js).'};
       }
