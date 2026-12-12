@@ -15,6 +15,7 @@
 #   4. Backup (backup_server.sh của máy, hoặc deploy/backup.sh khi ops.env có BACKUP_DIR) rồi thay container, chờ wallet-ui trả 200 và wallet-mcp healthz 200.
 #      Không lên trong 120 giây → tự quay lại image + commit cũ.
 #   Commit hỏng được ghi lại để không thử lại mỗi phút; push commit sửa lỗi là tự deploy lại.
+#   Có ALERT_CMD trong firefly-iii/import/ops.env thì mỗi lần thất bại báo ra ngoài (vd. Telegram), tối đa 1 lần/giờ.
 #
 # Lệnh tay:  auto-deploy.sh status   — bản đang chạy, lần deploy gần nhất, commit bị từ chối
 #            auto-deploy.sh dry-run  — chỉ báo sẽ làm gì với commit mới, không đổi gì
@@ -85,6 +86,8 @@ main() {
   fail() {  # $1 = lý do; ghi commit bị từ chối để không thử lại mỗi phút
     log "THẤT BẠI $SUBJECT — $1"
     echo "$NEW $(date '+%F %T') $1" > "$STATE/failed"
+    # Báo ra ngoài (ALERT_CMD trong ops.env), tối đa 1 lần/giờ. Chỉ gửi mã commit + lý do, không gửi log.
+    ops_alert "⚠️ private_finance: tự deploy THẤT BẠI $(git -C "$REPO" rev-parse --short "$NEW") — ${1:0:300}. Bản đang chạy giữ nguyên; xem auto-deploy.sh status." "$STATE/alert-sent"
   }
 
   if ! git merge-base --is-ancestor "$OLD" "$NEW"; then
