@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_note": "Luật chọn hạng mục theo diễn giải, DÙNG CHUNG cho app (gợi ý khi nhập tay, rà soát hằng tháng, cố vấn/MCP) và skill sync-family-expenses. Diễn giải được chuẩn hóa trước khi so: chữ thường, bỏ dấu, đ→d, dấu câu thành khoảng trắng (vd. 'Đám cưới Huy' → 'dam cuoi huy'). Luật xét THEO THỨ TỰ, luật đầu tiên khớp thắng. pattern là regex dùng được cả trong JavaScript lẫn Python (chỉ dùng \\b, nhóm, lookahead/lookbehind độ dài cố định). notExpense: khoản này không phải chi tiêu (ghi bằng chuyển khoản hoặc hạng mục nợ). weak: luật chung chung (vd. chữ \"ăn\", \"chợ\" trùng nghĩa \"cho\"), chỉ dùng để gợi ý khi nhập, không dùng để báo \"Cần xem lại\". hint: câu nhắc ngắn khi người dùng chọn hạng mục khác gợi ý.",
+  "_note": "Luật chọn hạng mục theo diễn giải, DÙNG CHUNG cho app (gợi ý khi nhập tay, rà soát hằng tháng, cố vấn/MCP). Diễn giải được chuẩn hóa trước khi so: chữ thường, bỏ dấu, đ→d, dấu câu thành khoảng trắng (vd. 'Đám cưới Huy' → 'dam cuoi huy'). Luật xét THEO THỨ TỰ, luật đầu tiên khớp thắng. pattern là regex dùng được cả trong JavaScript lẫn Python (chỉ dùng \\b, nhóm, lookahead/lookbehind độ dài cố định). notExpense: khoản này không phải chi tiêu (ghi bằng chuyển khoản hoặc hạng mục nợ). weak: luật chung chung (vd. chữ \"ăn\", \"chợ\" trùng nghĩa \"cho\"), chỉ dùng để gợi ý khi nhập, không dùng để báo \"Cần xem lại\". hint: câu nhắc ngắn khi người dùng chọn hạng mục khác gợi ý.",
   "rules": [
     {"id": "tra-the", "category": "Trả nợ", "pattern": "\\b(thanh toan (the )?tin dung|(?<!kiem )tra (no )?the( tin dung)?)\\b", "notExpense": true, "example": "Thanh toán thẻ tín dụng VIB", "hint": "Trả thẻ tín dụng không phải chi tiêu: ghi là Chuyển khoản từ ngân hàng sang thẻ; không có tài khoản thẻ thì ghi Trả nợ."},
     {"id": "ky-niem-cuoi", "category": "Tình yêu", "pattern": "\\b(k[iy] niem (ngay )?cuoi)\\b", "example": "Kỉ niệm ngày cưới", "hint": "Kỉ niệm ngày cưới của hai vợ chồng thường để ở Tình yêu."},
@@ -109,7 +109,6 @@
     "Tình yêu": "Hẹn hò, quà, kỉ niệm và đám cưới của hai vợ chồng",
     "Từ thiện": "Từ thiện, cúng dường, vé số, việc tốt",
     "Phát triển nhóm": "Chi cho nhóm, đội làm việc",
-    "Phát triển aladin": "Chi cho dự án Aladin",
     "Mất tiền": "Mất, rơi, bị lừa",
     "Khác": "Khoản không thuộc hạng mục nào ở trên",
     "Trả nợ": "Trả khoản vay; trả thẻ tín dụng khi không có tài khoản thẻ",

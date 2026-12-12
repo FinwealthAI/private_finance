@@ -8,7 +8,6 @@ Quản lý tài chính gia đình trên Firefly III, có giao diện riêng Finw
 |---|---|
 | `WalletUIClone/` | Finwealth: giao diện và máy chủ Node (đăng nhập bằng tài khoản Firefly, nhiều hồ sơ, nhóm, quỹ riêng, báo cáo sức khỏe tài chính) |
 | `firefly-iii/` | Cấu hình docker (Firefly III, cơ sở dữ liệu, wallet-ui) và script nhập dữ liệu |
-| `skills/` | Kỹ năng Claude Code: đối chiếu sao kê thẻ, bảo hiểm, nhập chi tiêu gia đình |
 
 ## Chạy lại ở máy mới (hoặc cho người khác dùng)
 

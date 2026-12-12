@@ -1,4 +1,0 @@
-interface:
-  display_name: "Ghi hồ sơ bồi thường bảo hiểm"
-  short_description: "Ghi kết quả duyệt bồi thường, tính hạn mức còn lại và đối chiếu điều khoản"
-  default_prompt: "Dùng $insurance-claim-tracker để ghi thông báo duyệt bồi thường bảo hiểm sức khỏe tôi vừa gửi, tính hạn mức còn lại và báo các điểm bất thường so với điều khoản."

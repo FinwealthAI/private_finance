@@ -11,7 +11,7 @@
 #   2. Xem commit đổi những gì:
 #        WalletUIClone/ (trừ test/ và *.md)  → build lại wallet-ui + wallet-mcp
 #        firefly-iii/docker-compose.yml      → build + `up -d` toàn bộ stack (compose chỉ tạo lại dịch vụ có cấu hình đổi)
-#        phần khác (skills/, ios-app/, README, test…) → chỉ cập nhật mã, không khởi động lại gì
+#        phần khác (ios-app/, README, test…) → chỉ cập nhật mã, không khởi động lại gì
 #   3. Build image mới, chạy toàn bộ unit test (WalletUIClone/test) NGAY TRONG image mới. Build/test hỏng → giữ nguyên bản đang chạy.
 #   4. Backup (backup_server.sh của máy, hoặc deploy/backup.sh khi ops.env có BACKUP_DIR) rồi thay container, chờ wallet-ui trả 200 và wallet-mcp healthz 200.
 #      Không lên trong 120 giây → tự quay lại image + commit cũ.

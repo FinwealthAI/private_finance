@@ -44,7 +44,7 @@ const {createReader:createAdvisorReader}=require('./advisor-reader');
 const healthConfig=require('./local-config').loadConfig('health-config.json');
 const categoriesLib=require('./categories');
 const giftsLib=require('./gifts');
-// Luật chọn hạng mục dùng chung (category-rules.json, skill sync-family-expenses cũng đọc file này) và bộ kiểm hạng mục hợp lệ khi ghi.
+// Luật chọn hạng mục dùng chung (category-rules.json) và bộ kiểm hạng mục hợp lệ khi ghi.
 // Dựng lại mỗi lần dùng vì phụ thuộc phân nhóm hạng mục người dùng đổi ở Cài đặt (rẻ: vài chục regex).
 const categoryRulesData=categoriesLib.loadRules();
 const categoryRules=()=>categoriesLib.createCategoryRules({taxonomy:categoryTaxonomy,rules:categoryRulesData,config:healthConfig,savedGroups:store.globalCategoryGroups()});
@@ -2729,7 +2729,7 @@ async function handleApi(req, res, url) {
     const audit=insuranceLib.audit(contract,others.filter(item=>item.asOf!==row.asOf).concat([{id:-1,contractId:id,...row}])).find(item=>item.asOf===row.asOf)||{asOf:row.asOf,periodStart:row.periodStart,checks:[]};
     return json(res,200,{data:{row,audit,replaces:others.some(item=>item.asOf===row.asOf)}});
   }
-  // Hồ sơ bồi thường bảo hiểm sức khỏe: /preview chỉ kiểm tra và tính hạn mức còn lại, POST thật sự lưu (cùng logic skill insurance-claim-tracker).
+  // Hồ sơ bồi thường bảo hiểm sức khỏe: /preview chỉ kiểm tra và tính hạn mức còn lại, POST thật sự lưu.
   if(req.method==='POST'&&(url.pathname==='/api/insurance/claims'||url.pathname==='/api/insurance/claims/preview')){
     const dryRun=url.pathname.endsWith('/preview');
     return json(res,dryRun?200:201,{data:recordInsuranceClaim(await readBodyLimited(req,100_000),{dryRun,profileId:session.owner?null:profileKey()})});
@@ -2748,7 +2748,7 @@ async function handleApi(req, res, url) {
     if(req.method==='DELETE'){store.deleteInsuranceBenefit(id);return json(res,200,{data:{deleted:true}})}
     store.saveInsuranceBenefit(id,{...insuranceLib.benefitInput({...existing,...await readJsonBody(req)}),contractId:existing.contractId});return json(res,200,{data:{id}});
   }
-  // Hồ sơ bồi thường được ghi bằng skill insurance-claim-tracker (chạy mã app trong container); trên giao diện chỉ xem và xóa.
+  // Hồ sơ bồi thường được ghi qua cố vấn (propose_insurance_claim, chủ tài khoản xác nhận); trên giao diện chỉ xem và xóa.
   const insuranceClaimDelete=url.pathname.match(/^\/api\/insurance\/claims\/(\d+)$/);
   if(insuranceClaimDelete&&req.method==='DELETE'){store.deleteInsuranceClaim(Number(insuranceClaimDelete[1]));return json(res,200,{data:{deleted:true}})}
   const insuranceValueDelete=url.pathname.match(/^\/api\/insurance\/values\/(\d+)$/);

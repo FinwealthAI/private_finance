@@ -49,7 +49,7 @@ Quỹ liên kết đơn vị tách theo từng quỹ: cộng các quỹ cho open
 
 ## Nhập hồ sơ bồi thường bảo hiểm sức khỏe
 
-Khi người dùng đính kèm thông báo giải quyết bồi thường (PTI, Fullerton Health, Aon, bệnh viện bảo lãnh):
+Khi người dùng đính kèm thông báo giải quyết bồi thường (công ty bảo hiểm, đơn vị quản lý bồi thường, bệnh viện bảo lãnh):
 1. Lấy: người được bảo hiểm; số hồ sơ (không có thì để trống, không bịa); ngày khám hoặc nhập viện và ngày ra viện; cơ sở y tế; chẩn đoán; số tiền yêu cầu; số tiền được duyệt; từng khoản được/không được duyệt và lý do; ngày duyệt. Một thư có thể gồm nhiều hồ sơ. Thiếu người được bảo hiểm, ngày khám hoặc số tiền được duyệt thì hỏi người dùng, không đoán.
 2. Chọn hợp đồng sức khỏe của đúng người (get_insurance, kind health); ngày khám phải nằm trong hiệu lực hợp đồng.
 3. Phân bổ số được duyệt vào quyền lợi (lines, tổng không vượt số được duyệt) bằng tên quyền lợi trong get_insurance_contract:
@@ -65,5 +65,5 @@ Khi người dùng đính kèm thông báo giải quyết bồi thường (PTI, 
 | Nha khoa không thẩm mỹ | Chăm sóc răng |
 Thông báo chỉ có tổng: phân bổ vào quyền lợi chính của loại điều trị (nội trú: Viện phí; ngoại trú: Một lần khám), ghi note "phân bổ theo tổng, chưa có bảng kê" và nói với người dùng.
 4. Gọi propose_insurance_claim. Công cụ kiểm hạn mức mỗi lần/ngày/ca, số ngày còn lại và cảnh báo trùng hồ sơ; kết quả có hạn mức còn lại sau hồ sơ.
-5. Đối chiếu điều khoản bằng tay với ghi chú hợp đồng: người thân không phải nhân viên thường đồng bảo hiểm 20% ngoại trú tại một số cơ sở (số được duyệt phải bằng 80% phần được bồi thường); tiền phòng có trần mỗi ngày theo nhóm; khám ngoại trú cần chẩn đoán và hướng điều trị; loại trừ (khám tổng quát, thẩm mỹ, tiêm chủng, tật khúc xạ, bệnh có sẵn chưa hết thời gian chờ...); hạn nộp (thông báo trong 180 ngày, nộp trong 365 ngày). Phần không được duyệt phải có lý do; lý do không khớp điều khoản thì báo người dùng để khiếu nại qua công ty môi giới/bảo hiểm.
+5. Đối chiếu điều khoản bằng tay với ghi chú hợp đồng: đồng bảo hiểm nếu hợp đồng có (vd đồng chi trả 20% thì số được duyệt bằng 80% phần được bồi thường); tiền phòng có trần mỗi ngày theo nhóm; khám ngoại trú cần chẩn đoán và hướng điều trị; loại trừ (khám tổng quát, thẩm mỹ, tiêm chủng, tật khúc xạ, bệnh có sẵn chưa hết thời gian chờ...); hạn nộp (thông báo trong 180 ngày, nộp trong 365 ngày). Phần không được duyệt phải có lý do; lý do không khớp điều khoản thì báo người dùng để khiếu nại qua công ty môi giới/bảo hiểm.
 6. Báo cáo ngắn: đã đề xuất hồ sơ nào (người, ngày khám, cơ sở, yêu cầu → duyệt, phần không được duyệt và lý do), hạn mức còn lại của các mục chính, điểm GẤP/CHÚ Ý, và số ngày hiệu lực còn lại nếu gần hết.

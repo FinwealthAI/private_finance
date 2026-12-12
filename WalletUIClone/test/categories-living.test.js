@@ -5,7 +5,6 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('fs');
 const path=require('path');
-const {spawnSync}=require('child_process');
 const categories=require('../categories');
 const health=require('../health');
 const budget=require('../budget');
@@ -77,17 +76,6 @@ test('luật dùng chung: mỗi mô tả mẫu ra đúng hạng mục cha › co
   assert.notEqual(rules.suggest('Ăn uống cuối tuần')?.subcategory,'Weddings');
 });
 
-test('skill Python đọc cùng category-rules.json và cho cùng hạng mục cha với app',{skip:spawnSync('python3',['--version']).status!==0},()=>{
-  const script=path.join(__dirname,'..','..','skills','sync-family-expenses','scripts');
-  const code=`import json,sys\nsys.path.insert(0,${JSON.stringify(script)})\nimport family_expense_sync as m\nprint(json.dumps([[d,(m.matching_rule(d) or {}).get('category',''),(m.matching_rule(d) or {}).get('subcategory','')] for d in json.load(sys.stdin)]))`;
-  const result=spawnSync('python3',['-c',code],{input:JSON.stringify(SAMPLES.map(([description])=>description)),encoding:'utf8'});
-  assert.equal(result.status,0,result.stderr);
-  for(const [description,category] of JSON.parse(result.stdout)){
-    const expected=SAMPLES.find(([text])=>text===description)[1][0];
-    assert.equal(category,expected,`Python: ${description}`);
-  }
-});
-
 test('hạng mục hợp lệ khi ghi: tên hạng mục con → cha + con, tên cũ → tên đúng, hạng mục đặc biệt giữ nguyên, tên lạ không hợp lệ',()=>{
   assert.deepEqual(rules.resolve('Thờ cúng'),{category:'Nhà cửa',subcategory:'Thờ cúng',changed:'child',valid:true},'thờ cúng là việc nhà mình');
   assert.equal(rules.resolve('Lễ nghĩa','Thờ cúng').valid,false,'Thờ cúng không còn thuộc Lễ nghĩa');
@@ -97,7 +85,7 @@ test('hạng mục hợp lệ khi ghi: tên hạng mục con → cha + con, tên
   assert.deepEqual(rules.resolve('Bảo hiểm xe'),{category:'Bảo hiểm',subcategory:'Bảo hiểm xe',changed:'child',valid:true},'Bảo hiểm xe là hạng mục con của Bảo hiểm, không thuộc Đi lại');
   assert.equal(rules.resolve('Mua nhà').valid,true,'hạng mục đã xếp nhóm đặc biệt ở Cài đặt');
   assert.equal(rules.resolve('Cafe').changed,'child','xếp nhóm sinh hoạt không biến tên con thành hạng mục cha');
-  for(const name of ['Lãi tiết kiệm','Blaim bảo hiểm','Góp vốn','Tình yêu','Phát triển nhóm','Mất tiền','Phát triển aladin','Đồ công nghệ'])assert.equal(rules.resolve(name).valid,true,name);
+  for(const name of ['Lãi tiết kiệm','Blaim bảo hiểm','Góp vốn','Tình yêu','Phát triển nhóm','Mất tiền','Đồ công nghệ'])assert.equal(rules.resolve(name).valid,true,name);
   assert.equal(rules.resolve('Hạng mục bịa').valid,false);
   assert.equal(rules.resolve('Lễ nghĩa','Cafe').valid,false);
   assert.equal(rules.isValid('Thờ cúng'),false);

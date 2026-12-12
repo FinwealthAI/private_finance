@@ -10,7 +10,7 @@
 const fs=require('fs');
 const path=require('path');
 
-// Cùng cách chuẩn hóa với skill sync-family-expenses (normalize): chữ thường, đ→d, bỏ dấu, ký tự khác chữ/số thành một khoảng trắng.
+// Chuẩn hóa diễn giải (normalize): chữ thường, đ→d, bỏ dấu, ký tự khác chữ/số thành một khoảng trắng.
 const plain=value=>String(value??'').trim().toLowerCase().replace(/đ/g,'d').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const key=value=>String(value??'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
 
