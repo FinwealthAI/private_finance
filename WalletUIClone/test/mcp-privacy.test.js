@@ -448,7 +448,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     const offToken=outAdmin.match(/fwmcp_[A-Za-z0-9_-]+/)[0];
     assert.match(outAdmin,/riêng tư: off/);
     const offTools=(await rpc(base,offToken,'tools/list')).json.result.tools.map(t=>t.name);
-    assert.equal(offTools.length,37,'grant --privacy off giữ đầy đủ công cụ ghi & đọc');
+    assert.equal(offTools.length,38,'grant --privacy off giữ đầy đủ công cụ ghi & đọc');
     const offScopes=extractPayload(await rpc(base,offToken,'tools/call',{name:'list_scopes',arguments:{}}));
     assert.equal(offScopes.data.current.name,'Hoàng Minh Đức','grant --privacy off trả nguyên tên thật');
   }finally{

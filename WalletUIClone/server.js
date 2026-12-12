@@ -2271,6 +2271,11 @@ async function handleApi(req, res, url) {
   // Mục dùng chung cả hộ (sửa phân nhóm hạng mục, nhóm/vai trò hồ sơ, quản lý kết nối Firefly) chỉ dành cho chủ; phân nhóm hạng mục thì ai cũng XEM được (chỉ đọc).
   // Bảo hiểm: thành viên xem (danh sách và dự báo) hợp đồng của hồ sơ/nhóm đang xem, và GHI được hợp đồng ở hồ sơ của CHÍNH mình (giống BHXH, memberInsuranceWrite);
   // hồ sơ nhóm, hồ sơ thành viên khác và ?all=1 chỉ dành cho chủ.
+  // Health Finwealth nhập dữ liệu bảo hiểm và BHXH từ đây (MCP get_health_insurance_data): dữ liệu thô của CẢ HỘ, nên chỉ chủ.
+  if(req.method==='GET'&&url.pathname==='/api/insurance/health-export'){
+    if(!session.owner)throw Object.assign(new Error(OWNER_ONLY),{status:403});
+    return json(res,200,{data:{...store.healthExport(),social_config:healthConfig.socialInsurance||null}});
+  }
   const insuranceRead=req.method==='GET'&&((url.pathname==='/api/insurance'&&url.searchParams.get('all')!=='1')||/^\/api\/insurance\/contracts\/\d+\/projection$/.test(url.pathname));
   if(!session.owner&&!insuranceRead&&/^\/api\/insurance(\/|$)/.test(url.pathname))memberInsuranceWrite(session,req,url);
   // BHXH: ai cũng ghi được BHXH của hồ sơ của CHÍNH mình (để tạm tính lương hưu cho mục tiêu chung); không ghi được ở hồ sơ người khác hay hồ sơ nhóm.

@@ -7,7 +7,7 @@ const http=require('http');
 
 const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
 // Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
-const READ_PATHS=new Set(['/api/profiles','/api/health','/api/health/runway-scenario','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/category-rules','/api/budgets','/api/group-budget','/api/group/breakdown','/api/capital-report','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/reservations','/api/goals/plan','/api/gifts/lookup']);
+const READ_PATHS=new Set(['/api/profiles','/api/health','/api/health/runway-scenario','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/category-rules','/api/budgets','/api/group-budget','/api/group/breakdown','/api/capital-report','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/insurance/health-export','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/reservations','/api/goals/plan','/api/gifts/lookup']);
 // Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu / giao dịch).
 const READ_PATTERNS=[/^\/api\/goals\/\d+$/,/^\/api\/transactions\/\d+$/];
 // POST chỉ-đọc: gửi nội dung dài (sao kê, hồ sơ) để app đối chiếu/kiểm tra mà KHÔNG ghi gì (dùng được trong công cụ của agent).

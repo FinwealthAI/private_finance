@@ -370,6 +370,22 @@ function openDatabase(file){
     socialPerson(profileId){const row=db.prepare('SELECT birth,sex FROM social_people WHERE profile_id=?').get(profileId);return row?{birth:row.birth,sex:row.sex}:null},
     saveSocialPerson(profileId,{birth,sex}){upsertSocialPerson.run(profileId,birth,sex,new Date().toISOString())},
     socialSalaries(profileId){return db.prepare('SELECT id,from_month,salary,note FROM social_salaries WHERE profile_id=? ORDER BY from_month').all(profileId).map(row=>({id:row.id,fromMonth:row.from_month,salary:Number(row.salary),note:row.note||''}))},
+    // Dữ liệu thô cho Health Finwealth nhập tự động qua MCP (get_health_insurance_data): bảo hiểm con người (bỏ xe), hồ sơ
+    // bồi thường, quyền lợi, số duyệt phân bổ vào quyền lợi, giá trị tài khoản mới nhất và BHXH. Cùng câu SQL Health từng
+    // đọc thẳng file này (mcp/health_finwealth/finwealth.py), để hai bên tính ra cùng một kết quả. Chỉ đọc, cả hộ.
+    healthExport(){
+      const all=sql=>db.prepare(sql).all().map(row=>({...row}));
+      return {
+        contracts:all("SELECT * FROM insurance_contracts WHERE kind <> 'vehicle' ORDER BY id"),
+        claims:all("SELECT contract_id, claim_no, treatment_date, end_date, approved_date, facility, diagnosis, claimed, approved, status, note FROM insurance_claims WHERE contract_id IN (SELECT id FROM insurance_contracts WHERE kind <> 'vehicle') ORDER BY contract_id, treatment_date DESC, id DESC"),
+        claim_nos:db.prepare("SELECT claim_no FROM insurance_claims WHERE claim_no <> ''").all().map(row=>row.claim_no),
+        benefits:all('SELECT * FROM insurance_benefits ORDER BY contract_id, sort, id'),
+        claim_lines:all("SELECT l.benefit_id, l.amount, l.days, c.contract_id, c.treatment_date FROM insurance_claim_lines l JOIN insurance_claims c ON c.id = l.claim_id WHERE c.status IN ('approved', 'partial')"),
+        values:all('SELECT contract_id, as_of, value FROM insurance_values v WHERE as_of = (SELECT MAX(as_of) FROM insurance_values w WHERE w.contract_id = v.contract_id)'),
+        social_people:all('SELECT profile_id, birth, sex FROM social_people'),
+        social_salaries:all('SELECT profile_id, from_month, salary FROM social_salaries')
+      };
+    },
     saveSocialSalary(profileId,{fromMonth,salary,note}){upsertSocialSalary.run(profileId,fromMonth,salary,note||'',new Date().toISOString())},
     deleteSocialSalary(profileId,id){return Number(db.prepare('DELETE FROM social_salaries WHERE profile_id=? AND id=?').run(profileId,id).changes)},
     // ---- Cài đặt chung ----
