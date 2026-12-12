@@ -12,7 +12,7 @@ const configPath = join(root, 'capacitor.config.json');
 // Đã có tệp và không đặt biến thì dùng tệp đang có.
 const serverUrl = (process.env.FINWEALTH_SERVER_URL || '').trim();
 if (serverUrl) {
-  if (!/^https?:\/\/[^\s'"<>\/]+(:\d+)?\/?$/.test(serverUrl)) throw new Error('FINWEALTH_SERVER_URL không hợp lệ (vd. http://100.64.0.10:8081).');
+  if (!/^https?:\/\/[^\s'"<>\/]+(:\d+)?\/?$/.test(serverUrl)) throw new Error('FINWEALTH_SERVER_URL không hợp lệ (vd. http://100.64.0.1:8081).');
   const generated = JSON.parse(readFileSync(join(root, 'capacitor.config.example.json'), 'utf8'));
   generated.server.url = serverUrl.replace(/\/$/, '');
   generated.server.allowNavigation = [new URL(serverUrl).hostname];
