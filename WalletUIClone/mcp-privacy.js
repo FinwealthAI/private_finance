@@ -1,4 +1,4 @@
-// Lớp bảo mật PII (4 lớp) cho máy chủ MCP của Personal Finwealth (MCP_PRIVACY_MODE=strict).
+// Lớp bảo mật PII (4 lớp) cho máy chủ MCP của Home Wallet (MCP_PRIVACY_MODE=strict).
 // Không phụ thuộc thư viện ngoài (thuần Node.js 22+). Chỉ áp dụng cho luồng MCP, không ảnh hưởng giao diện web hay Cố vấn nội bộ.
 //
 // Nguyên tắc:
@@ -484,7 +484,7 @@ class PrivacyGuard{
       if(raw===item.id||needle===fold(displayName)||needle===fold(item.name))return item.id;
     }
 
-    // 3. Khớp một phần duy nhất trên alias của hồ sơ thành viên (giống health_finwealth).
+    // 3. Khớp một phần duy nhất trên alias của hồ sơ thành viên (giống home-health).
     const aliasHits=visibleMembers.filter(e=>needle&&fold(e.alias).includes(needle));
     if(aliasHits.length===1)return aliasHits[0].realId;
 

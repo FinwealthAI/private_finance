@@ -1,8 +1,8 @@
 // Hóa đơn định kỳ tự ghi chép: cấu hình (tài khoản, loại thu/chi, hạng mục, số tiền) nằm trong ghi chú của hóa đơn,
 // mỗi lần đã ghi được đánh dấu trong ghi chú của giao dịch để không ghi trùng.
-const RULE_TAG='FINWEALTH_BILL',RUN_TAG='FINWEALTH_BILL_RUN';
+const RULE_TAG='WALLET_BILL',RUN_TAG='WALLET_BILL_RUN';
 const MONTH_STEPS={monthly:1,quarterly:3,'half-year':6,yearly:12};
-const MAX_RUNS_PER_BILL=24,SUBCATEGORY_TAG_PREFIX='finwealth-subcategory:';
+const MAX_RUNS_PER_BILL=24,SUBCATEGORY_TAG_PREFIX='homewallet-subcategory:';
 const pad=value=>String(value).padStart(2,'0');
 const pattern=tag=>new RegExp(`\\[${tag}\\](\\{[^\\n]*\\})`);
 function readMarker(notes,tag){const match=String(notes||'').match(pattern(tag));if(!match)return null;try{return JSON.parse(match[1])}catch{return null}}

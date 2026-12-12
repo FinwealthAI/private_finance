@@ -38,7 +38,7 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(()=>{server.kill()});
 
-  const cookieHeader=`finwealth_session=${session}; finwealth_profile=${P.bich}`;
+  const cookieHeader=`homewallet_session=${session}; homewallet_profile=${P.bich}`;
   const call=(method,url,body)=>new Promise((resolve,reject)=>{
     const payload=body===undefined?null:JSON.stringify(body);
     const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:cookieHeader,...(method!=='GET'?{'Content-Type':'application/json'}:{}),...(payload?{'Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
@@ -107,7 +107,7 @@ test('MCP và server.js: chặn chi tiêu hạng mục Cho vay, tạo đối tư
       const txn=req.body.transactions[0];
       assert.equal(txn.type,'withdrawal');
       assert.ok(txn.tags.includes('wallet-ui:lend'),'bút toán phải gắn tag wallet-ui:lend');
-      assert.ok(txn.tags.includes('finwealth-source:ai'));
+      assert.ok(txn.tags.includes('homewallet-source:ai'));
       assert.equal(txn.category_name,undefined,'bút toán lend không ghi category_name');
     }
     assert.equal(createdTxns[0].body.transactions[0].destination_id,createdTxns[1].body.transactions[0].destination_id);

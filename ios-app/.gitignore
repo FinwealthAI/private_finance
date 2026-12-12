@@ -1,3 +1,3 @@
 www
-# địa chỉ máy chủ riêng: tạo bằng FINWEALTH_SERVER_URL=... npm run sync (từ capacitor.config.example.json)
+# địa chỉ máy chủ riêng: tạo bằng WALLET_SERVER_URL=... npm run sync (từ capacitor.config.example.json)
 capacitor.config.json

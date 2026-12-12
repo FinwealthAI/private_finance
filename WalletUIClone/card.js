@@ -1,7 +1,7 @@
-// Thẻ tín dụng: cấu hình nằm trong ghi chú tài khoản Firefly (dấu [FINWEALTH_CARD]); kỳ sao kê, hạn thanh toán, phí thường niên, hoàn tiền và điểm
+// Thẻ tín dụng: cấu hình nằm trong ghi chú tài khoản Firefly (dấu [WALLET_CARD]); kỳ sao kê, hạn thanh toán, phí thường niên, hoàn tiền và điểm
 // được tính lại từ giao dịch mỗi lần xem, nên không có số liệu nào bị lưu lệch với sổ.
 const {norm,num,day,sum,dayDiff,addDays}=require('./invest');
-const CARD_TAG='FINWEALTH_CARD',ENTRY_TAG='FINWEALTH_CARD_ENTRY';
+const CARD_TAG='WALLET_CARD',ENTRY_TAG='WALLET_CARD_ENTRY';
 // Loại khoản phát sinh trên thẻ: ghi bằng nút trong tab Thẻ tín dụng (có dấu trong ghi chú giao dịch), giao dịch cũ được nhận theo diễn giải.
 const ENTRY_KINDS=['annualFee','penalty','otherFee','reward','feeRefund'],FEE_KINDS=['annualFee','penalty','otherFee'];
 const POINT_HISTORY=24,STATEMENT_HISTORY=24,REWARD_CYCLES=12,TOLERANCE=1000;

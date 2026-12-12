@@ -136,7 +136,7 @@ test('lời nhắc độc hại trong dữ liệu bị vô hiệu: thẻ đóng 
     const content=toolResultsIn(env.mock.requests[2])[0].content;
     assert.equal((content.match(/<\/ket_qua_cong_cu>/g)||[]).length,1,'chỉ còn đúng một thẻ đóng thật');
     assert.ok(content.includes('\\u003c/ket_qua_cong_cu>'));
-    assert.ok(!content.includes('finwealth-source'),'tag nội bộ không lộ ra');
+    assert.ok(!content.includes('homewallet-source'),'tag nội bộ không lộ ra');
     assert.match(content,/du-lich/);
     assert.match(content,/"kind":"movement"/,'khoản cho vay được gắn nhãn movement, không tính thu chi');
   }finally{await env.close()}
@@ -179,7 +179,7 @@ test('reader: chỉ GET, chỉ đường dẫn cho phép, từ chối phiên gi�
     await assert.rejects(()=>reader.get('/api/transactions/1/delete'),error=>error.code==='path_not_allowed');
     await assert.rejects(()=>reader.get('/api/profiles/select'),error=>error.code==='path_not_allowed');
     await assert.rejects(()=>reader.get('/api/accounts',{},'Hồ sơ lạ'),error=>error.code==='scope_not_allowed');
-    assert.throws(()=>createReader({port:wallet.port,cookieHeader:'finwealth_session=abc'}),error=>error.code==='unauthenticated');
+    assert.throws(()=>createReader({port:wallet.port,cookieHeader:'homewallet_session=abc'}),error=>error.code==='unauthenticated');
     assert.equal((await reader.scopeName('bich')),'Bích','tên không phân biệt hoa thường/dấu');
     assert.equal((await reader.scopeName('quy du tru')),'Quỹ dự trữ');
     const before=wallet.log.length;

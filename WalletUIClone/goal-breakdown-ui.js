@@ -5,7 +5,7 @@
 //     số tổng, biểu đồ, mức cần góp tính lại theo từng phím gõ; có thanh Lưu / Hoàn tác khi có thay đổi.
 //   - hộp soạn cả bảng (thêm/bớt giai đoạn, đổi tên; lập mới; xem trước bản nháp đọc từ tệp) và hộp nhập tệp Excel/CSV (máy chủ đọc theo mẫu, không theo mẫu thì nhờ AI).
 // Mức tăng giá là cấu hình CHUNG (Cài đặt › Lạm phát: mốc lạm phát chung + các mức tăng giá riêng có tên); mục tiêu chỉ CHỌN mức cho từng khoản.
-// Công thức nằm ở goals.js (FinwealthGoals.breakdownPlan...), dùng chung với máy chủ. script.js gọi create(ctx) với các hàm dùng chung.
+// Công thức nằm ở goals.js (HomeWalletGoals.breakdownPlan...), dùng chung với máy chủ. script.js gọi create(ctx) với các hàm dùng chung.
 (function(){
   // Thứ tự màu cố định theo giai đoạn (đã kiểm phân biệt được cho người mù màu), không xoay vòng theo hạng.
   const STAGE_COLORS=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#6250d6','#e34948'];
@@ -482,5 +482,5 @@
 
     return {formLocked:()=>Boolean(formGoal?.breakdown),formHint,metrics,extraMetrics,whatIf,sectionHtml,afterRender,cardFact,formSync,openImport,newGoal};
   }
-  window.FinwealthGoalBreakdown={create};
+  window.HomeWalletGoalBreakdown={create};
 })();

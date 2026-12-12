@@ -37,7 +37,7 @@ function verify(secret,code,{time=Date.now(),window=1,lastStep=null}={}){
   return null;
 }
 // Link cài đặt: điện thoại mở link này thì ứng dụng Authenticator tự thêm tài khoản; trên máy tính thì nhập khóa bằng tay.
-const otpauthUri=({secret,account,issuer='Personal Finwealth'})=>`otpauth://totp/${encodeURIComponent(`${issuer}:${account}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
+const otpauthUri=({secret,account,issuer='Home Wallet'})=>`otpauth://totp/${encodeURIComponent(`${issuer}:${account}`)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
 const formatSecret=secret=>secret.replace(/(.{4})/g,'$1 ').trim();
 
 // Địa chỉ của máy này, mạng nội bộ hoặc Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48).

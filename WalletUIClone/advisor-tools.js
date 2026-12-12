@@ -10,7 +10,7 @@ const num=value=>Number.isFinite(Number(value))?Math.round(Number(value)):0;
 const money2=value=>Number.isFinite(Number(value))?Math.round(Number(value)*100)/100:null;
 const pct=fraction=>Number.isFinite(Number(fraction))&&fraction!==null?Math.round(Number(fraction)*1000)/10:null;
 const day=value=>String(value||'').slice(0,10);
-const text=(value,max=160)=>{const clean=maskIdentifiers(String(value??'').replace(/\[FINWEALTH_[A-Z_]+\]\{.*?\}(?=\s|$)/gs,'').replace(/\s+/g,' ').trim());return clean.length>max?`${clean.slice(0,max)}…`:clean};
+const text=(value,max=160)=>{const clean=maskIdentifiers(String(value??'').replace(/\[WALLET_[A-Z_]+\]\{.*?\}(?=\s|$)/gs,'').replace(/\s+/g,' ').trim());return clean.length>max?`${clean.slice(0,max)}…`:clean};
 const NOISE_KEYS=new Set(['createdAt','updatedAt','notes','anchorDate','ids','items','monthItems']);
 // Chỉ lấy các trường đơn giản (chuỗi, số, boolean) — chịu được việc API thêm trường, và loại các mảng/đối tượng lồng nhau nặng.
 const scalars=(object,omit=[])=>Object.fromEntries(Object.entries(object||{}).filter(([key,value])=>!NOISE_KEYS.has(key)&&!omit.includes(key)&&(typeof value==='number'||typeof value==='boolean'||(typeof value==='string'&&value!==''))).map(([key,value])=>[key,typeof value==='string'?text(value):value]));
@@ -101,8 +101,8 @@ function accountsDigest(list,kind){
 }
 
 // ---- Giao dịch ----
-const INTERNAL_TAG=/^(finwealth-|wallet-ui:)/;
-const MOVEMENT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','finwealth-provision']);
+const INTERNAL_TAG=/^(homewallet-|wallet-ui:)/;
+const MOVEMENT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','homewallet-provision']);
 function classify(item,groupOf){
   if(item.capital||(item.tags||[]).some(tag=>MOVEMENT_TAGS.has(String(tag)))||groupOf(item.category)==='debt')return {kind:'movement',movement:item.capital?'internal':'debt'};
   if(item.type==='deposit')return {kind:'income'};
@@ -466,10 +466,10 @@ const TOOLS=[
     async run({reader,input,today}){return insuranceDigest(await reader.get('/api/insurance',{},input.scope),today)}},
   {name:'get_insurance_contract',description:'Chi tiết một hợp đồng bảo hiểm: quyền lợi và hạn mức, điều kiện/thời gian chờ, hồ sơ bồi thường, sao kê, đối chiếu.',input_schema:schema({scope:scopeProp,contract_id:{type:'integer',minimum:1,description:'id hợp đồng lấy từ get_insurance.'}},['contract_id']),
     async run({reader,input,today}){const data=await reader.get('/api/insurance',{},input.scope),contract=(data.contracts||[]).find(item=>Number(item.id)===input.contract_id);if(!contract)throw new ReaderError(`Không thấy hợp đồng ${input.contract_id} trong phạm vi được xem.`,404,'not_found');return insuranceContractDigest(contract,today)}},
-  // Chỉ cho MCP (không có trong danh sách công cụ của cố vấn): Health Finwealth gọi bằng token chỉ đọc của chủ để tự nhập dữ liệu
+  // Chỉ cho MCP (không có trong danh sách công cụ của cố vấn): Health Home Wallet gọi bằng token chỉ đọc của chủ để tự nhập dữ liệu
   // bảo hiểm và BHXH, thay cho việc mở thẳng file wallet-ui.db. Trả dữ liệu thô của cả hộ; máy chủ chặn tài khoản không phải chủ,
   // và chế độ riêng tư strict không có công cụ này (mcp-tools.js STRICT_BLOCKED_READ_TOOLS).
-  {name:'get_health_insurance_data',description:'Dữ liệu thô bảo hiểm con người (bỏ bảo hiểm xe) và BHXH của cả hộ để app Health Finwealth tự nhập: hợp đồng, hồ sơ bồi thường, quyền lợi, số duyệt phân bổ vào quyền lợi, giá trị tài khoản mới nhất, mốc lương đóng BHXH và tham số luật BHXH. Chỉ tài khoản chủ; không dùng để trả lời người dùng (đã có get_insurance, get_social_insurance).',input_schema:schema({}),
+  {name:'get_health_insurance_data',description:'Dữ liệu thô bảo hiểm con người (bỏ bảo hiểm xe) và BHXH của cả hộ để app Health Home Wallet tự nhập: hợp đồng, hồ sơ bồi thường, quyền lợi, số duyệt phân bổ vào quyền lợi, giá trị tài khoản mới nhất, mốc lương đóng BHXH và tham số luật BHXH. Chỉ tài khoản chủ; không dùng để trả lời người dùng (đã có get_insurance, get_social_insurance).',input_schema:schema({}),
     local:true,maxChars:2_000_000,async run({reader}){return reader.get('/api/insurance/health-export')}},
   {name:'get_social_insurance',description:'Ước tính lương hưu BHXH: số tháng đã đóng, điều kiện hưởng, mức lương hưu ước tính, mức đóng hiện tại.',input_schema:schema({scope:scopeProp}),
     async run({reader,input,today}){return socialDigest(await reader.get('/api/social-insurance',{},input.scope),today)}},

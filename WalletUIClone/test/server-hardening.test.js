@@ -47,7 +47,7 @@ test('máy chủ: không sập với cookie/URL lỗi, có security headers và 
   for(let i=0;i<100;i++){try{if((await request('GET','/manifest.webmanifest')).status===200)break}catch{}await new Promise(resolve=>setTimeout(resolve,100))}
 
   // 1. Cookie malformed không làm sập máy chủ
-  const badCookie=await request('GET','/',{headers:{Cookie:'finwealth_profile=%E0%A4%A; finwealth_session=%ZZ'}});
+  const badCookie=await request('GET','/',{headers:{Cookie:'homewallet_profile=%E0%A4%A; homewallet_session=%ZZ'}});
   assert.equal(badCookie.status,200,logs);
 
   // 2. Đường dẫn "//" (làm new URL('//','http://localhost') ném TypeError) trả 400, không làm sập máy chủ
@@ -55,7 +55,7 @@ test('máy chủ: không sập với cookie/URL lỗi, có security headers và 
   assert.equal(doubleSlash.status,400,logs);
 
   // 3. Đường dẫn chứa % lỗi khi đã đăng nhập trả 400 ở serve(), không trả 500
-  const badPath=await request('GET','/%E0%A4%A',{headers:{Cookie:`finwealth_session=${session}`}});
+  const badPath=await request('GET','/%E0%A4%A',{headers:{Cookie:`homewallet_session=${session}`}});
   assert.equal(badPath.status,400,logs);
 
   // 4. Máy chủ vẫn sống và gắn security headers trên HTML, static và API JSON
@@ -69,13 +69,13 @@ test('máy chủ: không sập với cookie/URL lỗi, có security headers và 
   assert.equal(sw.headers['x-content-type-options'],'nosniff');
   assert.equal(sw.headers['x-frame-options'],'DENY');
 
-  const me=await request('GET','/api/auth/me',{headers:{Cookie:`finwealth_session=${session}`}});
+  const me=await request('GET','/api/auth/me',{headers:{Cookie:`homewallet_session=${session}`}});
   assert.equal(me.status,200);
   assert.equal(me.headers['x-content-type-options'],'nosniff');
   assert.equal(me.headers['x-frame-options'],'DENY');
 
   // 5. Giới hạn dung lượng body trên endpoint từng đọc không giới hạn
   const huge=JSON.stringify({level:1,pad:'x'.repeat(25_000)});
-  const tooLarge=await request('PUT','/api/debt-levels/1',{headers:{Cookie:`finwealth_session=${session}`,'Content-Type':'application/json'},body:huge});
+  const tooLarge=await request('PUT','/api/debt-levels/1',{headers:{Cookie:`homewallet_session=${session}`,'Content-Type':'application/json'},body:huge});
   assert.equal(tooLarge.status,413,logs);
 });

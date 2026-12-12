@@ -53,24 +53,24 @@ test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale S
   await t.test('thiết bị mới: mã đúng vẫn bị từ chối, bảo dùng mật khẩu (không tốn lượt sai)',async()=>{
     const res=await loginCode(phone,{code:totp.codeAt(secret,totp.stepAt(Date.now())),headers:SERVE});
     assert.equal(res.status,403,res.raw);assert.equal(res.body.code,'device_untrusted');assert.match(res.body.message,/Lần đầu trên thiết bị này/);
-    assert.ok(!phone.jar.has('finwealth_session'));
+    assert.ok(!phone.jar.has('homewallet_session'));
   });
   await t.test('mật khẩu sai không gắn thiết bị; mật khẩu đúng (qua Tailscale Serve) gắn cookie thiết bị tin cậy',async()=>{
     const wrong=await loginPassword(phone,{password:'sai-mat-khau-roi-nhe',headers:SERVE});
-    assert.equal(wrong.status,401,wrong.raw);assert.ok(!phone.jar.has('finwealth_device'));
+    assert.equal(wrong.status,401,wrong.raw);assert.ok(!phone.jar.has('homewallet_device'));
     const ok=await loginPassword(phone,{headers:SERVE});
     assert.equal(ok.status,200,ok.raw+logs);
-    assert.ok(phone.jar.has('finwealth_session')&&phone.jar.has('finwealth_device'));
-    assert.match(ok.cookies.find(line=>line.startsWith('finwealth_device=')),/HttpOnly; SameSite=Strict; Max-Age=34560000/);
+    assert.ok(phone.jar.has('homewallet_session')&&phone.jar.has('homewallet_device'));
+    assert.match(ok.cookies.find(line=>line.startsWith('homewallet_device=')),/HttpOnly; SameSite=Strict; Max-Age=34560000/);
     assert.match(logs,/Đăng nhập \(mật khẩu\): owner@example\.test .* từ 100\.64\.0\.11/,'nhật ký ghi IP Tailscale của điện thoại, không phải tailscaled');
     const info=await call(phone,'GET','/api/auth/totp',{headers:SERVE});
     assert.equal(info.status,200,info.raw);assert.equal(info.body.data.localNetwork,true);assert.equal(info.body.data.trustedDevice,true);
   });
   await t.test('thiết bị đã tin cậy: đăng nhập bằng mã qua Tailscale Serve và trực tiếp; mã dùng rồi bị từ chối',async()=>{
-    await call(phone,'POST','/api/auth/logout',{headers:SERVE});assert.ok(!phone.jar.has('finwealth_session'));assert.ok(phone.jar.has('finwealth_device'),'đăng xuất thường vẫn nhớ thiết bị');
+    await call(phone,'POST','/api/auth/logout',{headers:SERVE});assert.ok(!phone.jar.has('homewallet_session'));assert.ok(phone.jar.has('homewallet_device'),'đăng xuất thường vẫn nhớ thiết bị');
     const code=await nextCode(),viaServe=await loginCode(phone,{code,headers:SERVE});
-    assert.equal(viaServe.status,200,viaServe.raw);assert.ok(phone.jar.has('finwealth_session'));
-    assert.ok(!viaServe.cookies.some(line=>line.startsWith('finwealth_device=')),'đăng nhập bằng mã không tự gia hạn tin cậy bằng cookie mới');
+    assert.equal(viaServe.status,200,viaServe.raw);assert.ok(phone.jar.has('homewallet_session'));
+    assert.ok(!viaServe.cookies.some(line=>line.startsWith('homewallet_device=')),'đăng nhập bằng mã không tự gia hạn tin cậy bằng cookie mới');
     assert.equal((await loginCode(phone,{code,headers:SERVE})).status,401,'mỗi mã một lần');
     assert.equal((await loginCode(phone)).status,200,'trực tiếp (http://IP:8081) vẫn được');
   });
@@ -80,13 +80,13 @@ test('đăng nhập bằng mã: lần đầu dùng mật khẩu, qua Tailscale S
     }
     const other=await loginCode(phone,{email:GIANG_EMAIL,code:totp.codeAt(giangSecret,totp.stepAt(Date.now()))});
     assert.equal(other.status,403);assert.equal(other.body.code,'device_untrusted','thiết bị tin cậy của chủ không dùng được cho Giang');
-    const forged=device();forged.jar.set('finwealth_device','a'.repeat(64));
+    const forged=device();forged.jar.set('homewallet_device','a'.repeat(64));
     assert.equal((await loginCode(forged,{code:'000000'})).body.code,'device_untrusted','cookie tự bịa');
   });
   await t.test('"Mọi thiết bị": xóa tin cậy, lần sau lại phải dùng mật khẩu',async()=>{
     const laptop=device();assert.equal((await loginPassword(laptop)).status,200);
     const out=await call(phone,'POST','/api/auth/logout-all',{headers:SERVE});assert.equal(out.status,200,out.raw);
-    assert.ok(!phone.jar.has('finwealth_device'));
+    assert.ok(!phone.jar.has('homewallet_device'));
     assert.equal((await loginCode(laptop,{code:'000000'})).body?.code,'device_untrusted','cả các thiết bị khác của email này');
     assert.equal((await loginPassword(laptop)).status,200);
     assert.equal((await loginCode(laptop)).status,200,'đăng nhập lại bằng mật khẩu thì dùng mã được tiếp');

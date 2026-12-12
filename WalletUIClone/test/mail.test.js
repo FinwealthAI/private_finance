@@ -3,10 +3,10 @@ const mailer=require('../mailer'),mailSink=require('../mailsink'),auth=require('
 
 test('mailer: cấu hình từ biến môi trường, thiếu là null',()=>{
   assert.equal(mailer.smtpConfig({}),null);
-  assert.deepEqual(mailer.smtpConfig({SMTP_HOST:'smtp.x.com',SMTP_USER:'u',SMTP_PASS:'p',SMTP_FROM:'Finwealth <noreply@x.com>'}),{host:'smtp.x.com',port:587,user:'u',pass:'p',from:'Finwealth <noreply@x.com>'});
+  assert.deepEqual(mailer.smtpConfig({SMTP_HOST:'smtp.x.com',SMTP_USER:'u',SMTP_PASS:'p',SMTP_FROM:'Home Wallet <noreply@x.com>'}),{host:'smtp.x.com',port:587,user:'u',pass:'p',from:'Home Wallet <noreply@x.com>'});
 });
 test('mailer: thư có tiêu đề tiếng Việt mã hóa RFC 2047, thân base64 giải ra đúng',()=>{
-  const raw=mailer.buildMessage({from:'Finwealth Ví <noreply@x.com>',to:'a@b.com',subject:'Đặt lại mật khẩu',text:'Xin chào\nlink',html:'<b>Xin chào</b>'});
+  const raw=mailer.buildMessage({from:'Home Wallet Ví <noreply@x.com>',to:'a@b.com',subject:'Đặt lại mật khẩu',text:'Xin chào\nlink',html:'<b>Xin chào</b>'});
   assert.match(raw,/^From: =\?UTF-8\?B\?[^?]+\?= <noreply@x\.com>\r\n/m);
   assert.equal(mailSink.headerOf(raw,'Subject'),'Đặt lại mật khẩu');
   assert.match(raw,/multipart\/alternative/);
@@ -17,7 +17,7 @@ test('gửi thư qua SMTP tới hộp thư nội bộ (không TLS chỉ trong te
   const server=mailSink.startMailSink({port:0,host:'127.0.0.1',onMessage:message=>received.push(message),log:{error(){}}});
   await new Promise(resolve=>server.once('listening',resolve));
   try{
-    const config={host:'127.0.0.1',port:server.address().port,user:'user',pass:'pass',from:'Finwealth <noreply@x.com>'};
+    const config={host:'127.0.0.1',port:server.address().port,user:'user',pass:'pass',from:'Home Wallet <noreply@x.com>'};
     await mailer.sendMail(config,{to:'Bích <bich@x.com>',subject:'Thử',text:'Dòng 1\n.dòng bắt đầu bằng chấm'},{insecure:true});
     await new Promise(resolve=>setTimeout(resolve,50));
     assert.equal(received.length,1);assert.deepEqual(received[0].to,['bich@x.com']);

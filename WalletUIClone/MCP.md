@@ -1,6 +1,6 @@
-# Finwealth MCP: nối sổ tài chính vào nền tảng chat
+# Home Wallet MCP: nối sổ tài chính vào nền tảng chat
 
-Máy chủ MCP cho phép Claude, ChatGPT, Cursor, VS Code... đọc (và, nếu bạn cho phép, ghi) sổ Finwealth bằng chính bộ công cụ của trang **Cố vấn tài chính**: tổng quan, tài sản ròng, giao dịch, ngân sách, nợ, thẻ tín dụng, đầu tư, bảo hiểm, BHXH, khoản sắp đến hạn, máy tính tài chính, đối chiếu sao kê thẻ.
+Máy chủ MCP cho phép Claude, ChatGPT, Cursor, VS Code... đọc (và, nếu bạn cho phép, ghi) sổ Home Wallet bằng chính bộ công cụ của trang **Cố vấn tài chính**: tổng quan, tài sản ròng, giao dịch, ngân sách, nợ, thẻ tín dụng, đầu tư, bảo hiểm, BHXH, khoản sắp đến hạn, máy tính tài chính, đối chiếu sao kê thẻ.
 
 ```
 Nền tảng chat ──(MCP, Bearer token / OAuth)──▶ wallet_mcp ──(API của app, phiên riêng)──▶ wallet_ui ──▶ Firefly
@@ -13,7 +13,7 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 ## Mô hình an toàn
 
 - **Token MCP không phải phiên đăng nhập web.** Máy chủ MCP không có token Firefly và không tự đọc dữ liệu; nó gọi API của wallet-ui bằng một phiên riêng (6 giờ, tự cấp lại) mang đúng quyền xem của email đã gắn với kết nối. Chủ/không chủ, hồ sơ, nhóm, Quỹ dự trữ... vẫn do `server.js` quyết ở một chỗ, giống Cố vấn. Lộ token MCP chỉ cho làm được những gì công cụ MCP cho phép, không mở được giao diện web.
-- **Mặc định CHỈ ĐỌC.** Công cụ ghi sổ chỉ xuất hiện khi tạo kết nối với `--write`; kể cả khi đó vẫn hai bước (`propose_*` lập đề xuất, người dùng đồng ý trong cuộc trò chuyện, `confirm_proposal` mới ghi). Đề xuất của kết nối này không xác nhận được từ kết nối khác. Giao dịch ghi kèm tag `finwealth-source:ai`.
+- **Mặc định CHỈ ĐỌC.** Công cụ ghi sổ chỉ xuất hiện khi tạo kết nối với `--write`; kể cả khi đó vẫn hai bước (`propose_*` lập đề xuất, người dùng đồng ý trong cuộc trò chuyện, `confirm_proposal` mới ghi). Đề xuất của kết nối này không xác nhận được từ kết nối khác. Giao dịch ghi kèm tag `homewallet-source:ai`.
 - **Giới hạn hồ sơ theo kết nối** (`--profiles "Bích"`): nền tảng chỉ thấy các hồ sơ/nhóm liệt kê; Quỹ dự trữ và nhóm gộp không tồn tại với nó. Lưu ý nhóm (vd. "Cả nhà") gộp số của cả thành viên: chỉ cho phép nhóm khi chấp nhận lộ số gộp đó.
 - **Phạm vi mặc định** (`--default "Cả nhà"`): công cụ ĐỌC không truyền `scope` dùng phạm vi này. Không đặt thì tự chọn nhóm gia đình: nhóm chứa hồ sơ riêng của email, KHÔNG chứa hồ sơ quỹ riêng, đông thành viên nhất (Bích → Cả nhà, Giang → Cả nhà); không có nhóm nào thì hồ sơ riêng. Công cụ GHI và đối chiếu sao kê không truyền `scope` luôn dùng hồ sơ riêng của email. `list_scopes` trả `default` (phạm vi đọc) và `current` (hồ sơ ghi).
 - **Quyền chụp lúc cấp**, từ lần đăng nhập web gần nhất của email. wallet-ui đối chiếu lại quyền đó với chủ token hiện tại của từng hồ sơ ở mỗi lần gọi (làm mới tối đa 10 phút/lần), nên **rút quyền** (đổi token hồ sơ, bỏ quyền chủ Firefly) có hiệu lực cho cả MCP mà không phải thu hồi kết nối; mất hết quyền thì kết nối tự bị thu hồi ở lần gọi kế tiếp. **Thêm** quyền thì không tự mở rộng: cấp lại kết nối.
@@ -33,10 +33,10 @@ Mã nguồn: `mcp-server.js` (HTTP, xác thực, chạy công cụ), `mcp-protoc
 ```bash
 cd firefly-iii
 docker compose up -d --build wallet-mcp
-docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
+docker logs wallet_mcp --tail 3     # "Home Wallet MCP listening on 0.0.0.0:8090"
 ```
 
-`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (vd. `IP-MAY-CHU:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Finwealth ít nhất một lần (để chụp quyền).
+`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (vd. `IP-MAY-CHU:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Home Wallet ít nhất một lần (để chụp quyền).
 
 ## Tạo kết nối
 
@@ -46,16 +46,16 @@ docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
 docker exec -it wallet_mcp node mcp-admin.js token --email ban@example.com --label "Claude Code" [--write] [--profiles "Bích"] [--default "Cả nhà"] [--days 90]
 ```
 
-**Mã ghép nối** (10 phút, dùng một lần): cho nền tảng dùng OAuth (claude.ai, ChatGPT). Bạn nhập mã vào trang "Kết nối với Finwealth" hiện ra khi thêm kết nối; không có mật khẩu nào đi qua mạng.
+**Mã ghép nối** (10 phút, dùng một lần): cho nền tảng dùng OAuth (claude.ai, ChatGPT). Bạn nhập mã vào trang "Kết nối với Home Wallet" hiện ra khi thêm kết nối; không có mật khẩu nào đi qua mạng.
 
 ```bash
 docker exec -it wallet_mcp node mcp-admin.js pair --email ban@example.com --label "Claude web" [--write] [--profiles "Bích"] [--default "Cả nhà"]
 ```
 
-**Token dịch vụ**: cho một thành phần khác trên cùng máy chủ gọi Ví qua MCP (hiện có Health Finwealth nhập bảo hiểm và BHXH). Chỉ tạo bằng email chủ, chỉ mở đúng các công cụ đọc liệt kê ở `--tools`, không có công cụ ghi và prompt, luôn đọc đủ dữ liệu (riêng tư `off`) kể cả khi máy chủ đặt `strict`. Khác token thường: "Đăng xuất mọi thiết bị", đặt lại mật khẩu hay khởi động lại `wallet_mcp` không thu hồi token này (MCP tự cấp phiên mới); chỉ ngừng khi hết hạn (mặc định 365 ngày, tối đa 1825) hoặc bị `revoke`.
+**Token dịch vụ**: cho một thành phần khác trên cùng máy chủ gọi Ví qua MCP (hiện có Health Home Wallet nhập bảo hiểm và BHXH). Chỉ tạo bằng email chủ, chỉ mở đúng các công cụ đọc liệt kê ở `--tools`, không có công cụ ghi và prompt, luôn đọc đủ dữ liệu (riêng tư `off`) kể cả khi máy chủ đặt `strict`. Khác token thường: "Đăng xuất mọi thiết bị", đặt lại mật khẩu hay khởi động lại `wallet_mcp` không thu hồi token này (MCP tự cấp phiên mới); chỉ ngừng khi hết hạn (mặc định 365 ngày, tối đa 1825) hoặc bị `revoke`.
 
 ```bash
-docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data
+docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Home Health" --tools get_health_insurance_data
 ```
 
 Quản lý:
@@ -70,10 +70,10 @@ docker exec -it wallet_mcp node mcp-admin.js audit --limit 50
 
 | Nền tảng | Cách nối | Cần URL công khai? |
 |---|---|---|
-| Claude Code | `claude mcp add --transport http finwealth http://IP-MAY-CHU:8082/mcp --header "Authorization: Bearer fwmcp_..."` | Không |
+| Claude Code | `claude mcp add --transport http homewallet http://IP-MAY-CHU:8082/mcp --header "Authorization: Bearer fwmcp_..."` | Không |
 | Claude Desktop | stdio: xem bên dưới | Không |
 | Cursor, Windsurf, Zed, Cline | stdio (như Claude Desktop) hoặc URL + header Authorization | Không |
-| VS Code (Copilot) | `.vscode/mcp.json`: `{"servers":{"finwealth":{"type":"http","url":"http://IP-MAY-CHU:8082/mcp","headers":{"Authorization":"Bearer fwmcp_..."}}}}` | Không |
+| VS Code (Copilot) | `.vscode/mcp.json`: `{"servers":{"homewallet":{"type":"http","url":"http://IP-MAY-CHU:8082/mcp","headers":{"Authorization":"Bearer fwmcp_..."}}}}` | Không |
 | claude.ai (web, mobile) | Cài đặt › Connectors › thêm connector tùy chỉnh, URL `https://.../mcp`, nhập mã ghép nối | **Có** |
 | ChatGPT | Cài đặt › Apps & Connectors › Advanced › Developer mode, tạo ứng dụng MCP với URL, xác thực OAuth | **Có** |
 | API (Claude/OpenAI MCP connector), bot Telegram/Zalo/Slack dùng LLM | URL + token cố định ở tham số authorization của connector | **Có** |
@@ -87,10 +87,10 @@ Ví dụ dùng địa chỉ Tailscale của máy chủ (`IP-MAY-CHU`), nơi ch�
 ```json
 {
   "mcpServers": {
-    "finwealth": {
+    "homewallet": {
       "command": "node",
       "args": ["/duong-dan/toi/home-wallet/WalletUIClone/mcp-stdio.js"],
-      "env": {"FINWEALTH_MCP_URL": "http://IP-MAY-CHU:8082/mcp", "FINWEALTH_MCP_TOKEN": "fwmcp_..."}
+      "env": {"WALLET_MCP_URL": "http://IP-MAY-CHU:8082/mcp", "WALLET_MCP_TOKEN": "fwmcp_..."}
     }
   }
 }
@@ -121,7 +121,7 @@ Mỗi công cụ đọc có tham số `scope` (tên hồ sơ/nhóm); gọi `list
 
 Thêm từ 19/11/2026: `get_financial_freedom` (chi phí sinh hoạt = chi thường xuyên + chi lớn bình quân 12 tháng, 5 mức tự do tài chính, số tháng sống được, kịch bản về hưu đã lưu và kết quả), `get_group_breakdown` (tài sản từng thành viên của nhóm), `get_capital_report` (báo cáo góp vốn), lời nhắc mẫu `tu_do_tai_chinh`. `tra_so_hieu_hi`: tra sổ hiếu hỉ theo tên, mọi dịp (cưới, tang, thôi nôi...): họ đã đi nhà mình bao nhiêu, mình đã đi lại bao nhiêu, gợi ý lần tới. `get_categories` chỉ liệt kê hạng mục cha hợp lệ, kèm nhóm (sinh hoạt hay không), ví dụ và luật chọn hạng mục theo diễn giải (`category-rules.json`); `propose_transactions` tự đổi tên hạng mục con thành hạng mục cha + hạng mục con.
 
-Thêm từ 12/12/2026: `get_health_insurance_data` (chỉ đọc, chỉ tài khoản chủ, không có ở chế độ `strict`): dữ liệu thô bảo hiểm con người (bỏ xe), hồ sơ bồi thường, quyền lợi, giá trị tài khoản và BHXH của cả hộ, cho Health Finwealth tự nhập thay vì mở thẳng `wallet-ui.db`. Mọi ghi bảo hiểm (hợp đồng, sao kê, bồi thường) chỉ làm ở Wallet; Health không ghi bảo hiểm. Health gọi bằng token dịch vụ chỉ mở công cụ này (xem "Token dịch vụ" ở phần Tạo kết nối), đặt `FINWEALTH_MCP_URL` và `FINWEALTH_MCP_TOKEN` trong `.env` của Health. Health không có đường đọc file dự phòng: Ví tắt thì Health dùng số đọc được gần nhất trong 6 giờ rồi báo lỗi.
+Thêm từ 12/12/2026: `get_health_insurance_data` (chỉ đọc, chỉ tài khoản chủ, không có ở chế độ `strict`): dữ liệu thô bảo hiểm con người (bỏ xe), hồ sơ bồi thường, quyền lợi, giá trị tài khoản và BHXH của cả hộ, cho Health Home Wallet tự nhập thay vì mở thẳng `wallet-ui.db`. Mọi ghi bảo hiểm (hợp đồng, sao kê, bồi thường) chỉ làm ở Wallet; Health không ghi bảo hiểm. Health gọi bằng token dịch vụ chỉ mở công cụ này (xem "Token dịch vụ" ở phần Tạo kết nối), đặt `WALLET_MCP_URL` và `WALLET_MCP_TOKEN` trong `.env` của Health. Health không có đường đọc file dự phòng: Ví tắt thì Health dùng số đọc được gần nhất trong 6 giờ rồi báo lỗi.
 
 ## Giao thức
 
@@ -166,5 +166,5 @@ cd WalletUIClone && node --test test/mcp.test.js
 - `401` và client báo token sai: token đã thu hồi/hết hạn, hoặc sai máy chủ. `mcp-admin.js list --all` cho biết lý do thu hồi (`session_killed` = có người bấm "Đăng xuất mọi thiết bị").
 - Trang cấp quyền báo "Nhập sai quá nhiều lần": 5 lần sai từ một địa chỉ khóa địa chỉ đó 15 phút, và 30 lần sai từ mọi nơi khóa chung 15 phút (chống đoán mã). Sau cổng Docker/tunnel mọi người gọi thường mang chung một địa chỉ, nên người lạ thử sai 5 lần là bạn cũng bị khóa; nếu proxy phía trước ghi `X-Forwarded-For` thì đặt `MCP_TRUST_PROXY=1` để tính theo IP thật. Chờ hết thời gian rồi dùng mã mới.
 - `403 Host không được phép`: thêm tên/IP đang dùng vào `ALLOWED_HOSTS`.
-- `Chưa thấy phiên đăng nhập web`: đăng nhập Finwealth bằng email đó một lần rồi tạo lại.
+- `Chưa thấy phiên đăng nhập web`: đăng nhập Home Wallet bằng email đó một lần rồi tạo lại.
 - Công cụ trả "Không có quyền xem mục này": đúng thiết kế, kết nối đó không có quyền (hoặc `--profiles` loại hồ sơ đó).

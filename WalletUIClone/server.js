@@ -61,8 +61,8 @@ function checkedCategory(category,subcategory,{existing,description,forbidDebt=f
   const near=rules.nearestParent(name,description);
   throw badRequest(`Hạng mục “${name}” không nằm trong danh sách hạng mục cha.${near?` Gợi ý: “${near}”.`:''} Hãy chọn hạng mục cha trong danh sách (hạng mục cũ chỉ giữ được khi sửa giao dịch đã có).`);
 }
-const SUBCATEGORY_TAG_PREFIX='finwealth-subcategory:';
-const PROPERTY_TAG_PREFIX='finwealth-property:';
+const SUBCATEGORY_TAG_PREFIX='homewallet-subcategory:';
+const PROPERTY_TAG_PREFIX='homewallet-property:';
 const DEBT_UI_TYPES=['lend','borrow','collect','repay'];
 const DEBT_UI_TAGS=new Set(DEBT_UI_TYPES.map(item=>`wallet-ui:${item}`));
 // Bút toán dự phòng nợ phải thu là điều chỉnh định giá không bằng tiền, loại khỏi thu/chi như các giao dịch vay/nợ.
@@ -170,7 +170,7 @@ async function cached(key,ttl,loader,staleWindow=STALE_WINDOW){
   if(current&&effectiveStale>0&&now-current.expires<effectiveStale){refresh().catch(error=>console.error(`Làm mới ngầm thất bại (${scopedKey}): ${error.message}`));return current.data}
   return refresh();
 }
-const account = item => {const attributes=item.attributes,match=String(attributes.notes||'').match(/\[FINWEALTH_SAVING\](\{.*\})/s);let savingMeta=null;try{if(match)savingMeta=JSON.parse(match[1])}catch{}return {id:item.id,name:attributes.name,balance:Number(attributes.current_balance||0),active:attributes.active!==false,includeNetWorth:attributes.include_net_worth!==false,type:attributes.type,typeLabel:attributes.account_role||attributes.type,liabilityDirection:attributes.liability_direction,interest:attributes.interest,interestPeriod:attributes.interest_period,savingMeta,openingDate:String(attributes.opening_balance_date||'').slice(0,10)||null,notes:attributes.notes||'',sponsor:attributes.type==='asset'?topup.sponsorOf(attributes.name,healthConfig):null,invest:invest.parseInvestMeta(attributes.notes),card:attributes.account_role==='ccAsset'?cardLib.parseCardMeta(attributes.notes):null,subOf:subaccount.parse(attributes.notes)?.parent||null,fund:subaccount.isFund(attributes.notes),counterpartyProfileId:attributes.type==='asset'?null:(internalLoanLib.parseAccountMarker(attributes.notes)?.profileId||null),group:attributes.type==='asset'?invest.accountGroup(attributes.name,attributes.account_role,attributes.notes,healthConfig):'liability'}};
+const account = item => {const attributes=item.attributes,match=String(attributes.notes||'').match(/\[WALLET_SAVING\](\{.*\})/s);let savingMeta=null;try{if(match)savingMeta=JSON.parse(match[1])}catch{}return {id:item.id,name:attributes.name,balance:Number(attributes.current_balance||0),active:attributes.active!==false,includeNetWorth:attributes.include_net_worth!==false,type:attributes.type,typeLabel:attributes.account_role||attributes.type,liabilityDirection:attributes.liability_direction,interest:attributes.interest,interestPeriod:attributes.interest_period,savingMeta,openingDate:String(attributes.opening_balance_date||'').slice(0,10)||null,notes:attributes.notes||'',sponsor:attributes.type==='asset'?topup.sponsorOf(attributes.name,healthConfig):null,invest:invest.parseInvestMeta(attributes.notes),card:attributes.account_role==='ccAsset'?cardLib.parseCardMeta(attributes.notes):null,subOf:subaccount.parse(attributes.notes)?.parent||null,fund:subaccount.isFund(attributes.notes),counterpartyProfileId:attributes.type==='asset'?null:(internalLoanLib.parseAccountMarker(attributes.notes)?.profileId||null),group:attributes.type==='asset'?invest.accountGroup(attributes.name,attributes.account_role,attributes.notes,healthConfig):'liability'}};
 function cookieValue(req,name){const match=String(req.headers.cookie||'').split(';').map(item=>item.trim()).find(item=>item.startsWith(`${name}=`));if(!match)return null;try{return decodeURIComponent(match.slice(name.length+1))}catch{return null}}
 // Phiên đăng nhập không phải chủ (owner) Firefly chỉ thấy các hồ sơ của chính user Firefly đó; chủ thấy tất cả.
 function visibleProfiles(session){return session&&session.profileIds?profiles.filter(item=>session.profileIds.has(item.id)):profiles}
@@ -196,7 +196,7 @@ function visibleGroups(session){
   const ids=new Set(visibleProfiles(session).map(item=>item.id));
   return groups.filter(group=>groupAllowed(group,session,ids)).map(group=>({id:group.id,name:group.name,group:true,members:group.members.map(id=>profiles.find(item=>item.id===id))}));
 }
-function selectedProfile(req,session){const list=[...visibleProfiles(session),...sharedProfiles(session),...visibleGroups(session)],id=cookieValue(req,'finwealth_profile');return list.find(item=>item.id===id)||list[0]||null}
+function selectedProfile(req,session){const list=[...visibleProfiles(session),...sharedProfiles(session),...visibleGroups(session)],id=cookieValue(req,'homewallet_profile');return list.find(item=>item.id===id)||list[0]||null}
 // Quyền của phiên được chụp lúc đăng nhập (chủ hay không, hồ sơ nào). Phiên sống lâu (web 30 ngày; phiên của kết nối MCP được cấp lại liên tục theo quyền chụp lúc tạo kết nối)
 // nên mỗi lần dùng, quyền được đối chiếu lại với chủ token hiện tại của từng hồ sơ (làm mới tối đa 10 phút một lần): rút quyền trong profiles.json/Firefly có hiệu lực ngay.
 // Chỉ THU HẸP, không mở rộng: hồ sơ chưa xác định được chủ (Firefly lỗi, hồ sơ mới thêm) giữ nguyên quyền đã chụp; được giao thêm hồ sơ thì phải đăng nhập lại.
@@ -224,7 +224,7 @@ function currentSession(req){
   const rights=sessionRights(row);if(!rights)return null;
   return {hash:row.tokenHash,email:row.email,...rights};
 }
-function selectProfileCookie(res,id){res.setHeader('Set-Cookie',`finwealth_profile=${encodeURIComponent(id)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)}
+function selectProfileCookie(res,id){res.setHeader('Set-Cookie',`homewallet_profile=${encodeURIComponent(id)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)}
 async function readJsonBody(req,limit=20000){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>limit)throw Object.assign(new Error('Dữ liệu quá lớn.'),{status:413})}return JSON.parse(raw||'{}')}
 function transactionSubcategory(transaction){
   const tag=(transaction.tags||[]).map(String).find(item=>item.startsWith(SUBCATEGORY_TAG_PREFIX));
@@ -502,7 +502,7 @@ async function billRuleInput(input,existingNotes=''){
   if(subcategory&&(!category||!taxonomyByParent.get(category)?.has(subcategory)))throw Object.assign(new Error('Hạng mục con không thuộc hạng mục cha đã chọn.'),{status:400});
   return {auto,direction,accountId,...(direction==='invest'?{targetId}:{}),category,subcategory,amount,since:auto?(previous?.auto&&previous.since)||todayLocal():previous?.since||null};
 }
-// Giá thị trường (vàng từ API dự án finwealth, tỷ giá từ Vietcombank rồi tới open.er-api.com) mỗi nguồn gọi tối đa 1 lần/ngày,
+// Giá thị trường (vàng từ API dự án homewallet, tỷ giá từ Vietcombank rồi tới open.er-api.com) mỗi nguồn gọi tối đa 1 lần/ngày,
 // lưu ra file để không gọi lại sau khi khởi động lại; lỗi thì dùng dữ liệu đã lưu và thử lại sau 1 giờ.
 function dailyFetcher(file,load,onSave){
   let saved=(()=>{try{return JSON.parse(fs.readFileSync(file,'utf8'))}catch{return null}})(),request=null,retryAt=0;
@@ -1203,7 +1203,7 @@ async function sharedGoalWrite(req,res,session,goal,partText){
 // Chạy trong ngữ cảnh phạm vi chứa mục tiêu. way 'link': gắn tài khoản (không tạo giao dịch); 'move': chuyển khoản thật từ ví vào tài khoản đã gắn
 // (khác hồ sơ thì đi đúng cơ chế hai chân đang có: Chuyển nội bộ quỹ dự trữ ↔ chủ quỹ, Góp vốn cá nhân → gia đình); target 'new-fund': tách quỹ riêng từ ví.
 // Ghi tay vẫn là POST /goals/:id/entries.
-const GOAL_FUND_TAG='finwealth-goal';
+const GOAL_FUND_TAG='homewallet-goal';
 // Đường chuyển tiền giữa hai hồ sơ cho nút Góp tiền: cùng hồ sơ, quỹ dự trữ ↔ chủ quỹ, hoặc góp vốn vào hồ sơ chung. null = chưa có cơ chế (không chuyển chéo user Firefly).
 function goalMoveRoute(session,fromId,toId){
   if(fromId===toId)return {route:'same'};
@@ -1465,7 +1465,7 @@ async function getUpcoming(days){
   });
 }
 // Nguồn ghi của giao dịch: thao tác của người dùng trên giao diện (có phiên) gắn "nhập tay"; tác vụ nền (hóa đơn tự ghi…) không gắn vì đã có dấu riêng trong ghi chú.
-const SOURCE_TAG_PREFIX='finwealth-source:',SOURCE_ORIGINS=['manual','ai','bill'];
+const SOURCE_TAG_PREFIX='homewallet-source:',SOURCE_ORIGINS=['manual','ai','bill'];
 const withInteractiveSource=txn=>requestContext.getStore()?.session?{...txn,tags:[...new Set([...(txn.tags||[]),`${SOURCE_TAG_PREFIX}manual`])]}:txn;
 async function postTransactions(list){
   const created=[];
@@ -1561,7 +1561,7 @@ function transactionInput(input,{existingCategory}={}){
   if(['expense','income'].includes(input.uiType))({category,subcategory}=checkedCategory(category,subcategory,{existing:existingCategory,description:input.description,forbidDebt:true}));
   if(subcategory&&(!category||!taxonomyByParent.get(category)?.has(subcategory)))throw Object.assign(new Error('Hạng mục con không thuộc hạng mục cha đã chọn.'),{status:400});
   if(input.journalId)txn.transaction_journal_id=String(input.journalId);if(input.sourceId)txn.source_id=String(input.sourceId);else if(input.sourceName)txn.source_name=String(input.sourceName);if(input.destinationId)txn.destination_id=String(input.destinationId);else if(input.destinationName)txn.destination_name=String(input.destinationName);if(category)txn.category_name=category;if(input.budgetId)txn.budget_id=String(input.budgetId);else if(input.budgetId==='')txn.budget_id=null;if(input.billId)txn.bill_id=String(input.billId);else if(input.billId==='')txn.bill_id=null;if(typeof input.notes==='string')txn.notes=input.notes.slice(0,1000);
-  const tags=(Array.isArray(input.tags)?input.tags:[]).map(String).map(item=>item.trim()).filter(Boolean).filter(item=>!item.startsWith(SUBCATEGORY_TAG_PREFIX)&&!item.startsWith('wallet-ui:')&&!item.startsWith('finwealth-scope:')&&!item.startsWith(SOURCE_TAG_PREFIX)&&!item.startsWith(PROPERTY_TAG_PREFIX));
+  const tags=(Array.isArray(input.tags)?input.tags:[]).map(String).map(item=>item.trim()).filter(Boolean).filter(item=>!item.startsWith(SUBCATEGORY_TAG_PREFIX)&&!item.startsWith('wallet-ui:')&&!item.startsWith('homewallet-scope:')&&!item.startsWith(SOURCE_TAG_PREFIX)&&!item.startsWith(PROPERTY_TAG_PREFIX));
   // Nguồn ghi do giao diện gửi lên: tạo mới là nhập tay, sửa thì giữ nguồn cũ (giao dịch cũ chưa có nguồn thì vẫn để trống).
   if(SOURCE_ORIGINS.includes(input.origin))tags.push(`${SOURCE_TAG_PREFIX}${input.origin}`);
   // Gắn khoản thu/chi với một bất động sản (id tài khoản bất động sản, duy nhất trên mọi hồ sơ) để trang chi tiết bất động sản gom lại.
@@ -1648,7 +1648,7 @@ async function handleAuth(req,res,url,session){
     const failed=()=>{loginLimiters.address.fail(address);loginLimiters.everyone.fail('*');loginLimiters.email.fail(email)};
     let verdict;
     try{verdict=await auth.verifyFireflyLogin(fireflyUrl,email,password)}catch(error){failed();throw error}
-    if(verdict.mfa)throw Object.assign(new Error('Tài khoản Firefly này bật xác thực 2 lớp, Personal Finwealth chưa hỗ trợ đăng nhập kiểu đó.'),{status:501});
+    if(verdict.mfa)throw Object.assign(new Error('Tài khoản Firefly này bật xác thực 2 lớp, Home Wallet chưa hỗ trợ đăng nhập kiểu đó.'),{status:501});
     if(verdict.locked){failed();console.error(`Firefly đang khóa đăng nhập: ${email} từ ${address}`);throw Object.assign(new Error('Firefly đang tạm khóa đăng nhập cho email này. Thử lại sau khoảng 1 phút.'),{status:429})}
     if(!verdict.ok){failed();console.error(`Đăng nhập sai: ${email} từ ${address}`);throw Object.assign(new Error('Email hoặc mật khẩu Firefly không đúng.'),{status:401})}
     // Mật khẩu đúng; chỉ cho vào nếu user Firefly này sở hữu token của ít nhất một hồ sơ (cũng là cách biết có phải chủ không).
@@ -1739,11 +1739,11 @@ async function handleAuth(req,res,url,session){
   throw Object.assign(new Error('Không tìm thấy.'),{status:404});
 }
 // Tạo phiên cho email đã xác thực (mật khẩu Firefly đúng, hoặc vừa đặt lại mật khẩu). Chỉ user Firefly giữ token của ít nhất một hồ sơ mới được vào.
-// trustDevice (yêu cầu đăng nhập bằng mật khẩu): ghi nhớ thiết bị này cho email (cookie finwealth_device) để lần sau đăng nhập được bằng mã.
+// trustDevice (yêu cầu đăng nhập bằng mật khẩu): ghi nhớ thiết bị này cho email (cookie homewallet_device) để lần sau đăng nhập được bằng mã.
 async function startLoginSession(res,email,address,how,{trustDevice=null}={}){
   const owners=await profileOwners();rememberOwners(owners);
   const mine=owners.filter(item=>item.email===email);
-  if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Personal Finwealth.'),{status:403});
+  if(!mine.length)throw Object.assign(new Error('Tài khoản Firefly này chưa được gắn với hồ sơ nào trong Home Wallet.'),{status:403});
   const owner=mine.some(item=>item.owner),token=auth.newSessionToken();
   store.createAuthSession({tokenHash:auth.hash(token),email,owner,profileIds:owner?[]:mine.map(item=>item.id),expiresAt:new Date(Date.now()+auth.SESSION_MS).toISOString()});
   console.log(`Đăng nhập (${how}): ${email} (${owner?'chủ':'chỉ hồ sơ riêng'}) từ ${address}`);
@@ -1829,7 +1829,7 @@ async function postCapital(session,input){
   if(from.type!=='asset'||!capitalLib.canGiveFrom(from))throw badRequest('Không góp được từ tài khoản này (vàng, ngoại tệ, thẻ tín dụng hoặc tài khoản đã tắt).');
   if(to.type!=='asset'||!capitalLib.canReceiveTo(to))throw badRequest('Không góp được vào tài khoản này (vàng, ngoại tệ, ví tiền mặt, thẻ hoặc tài khoản đã tắt).');
   const pair=crypto.randomUUID(),category=capitalCategory(),contributor=contributorOf(current),description=String(input.description||'').trim().slice(0,200)||`Góp vốn vào ${to.name}`;
-  const body=(leg,fields)=>JSON.stringify({apply_rules:false,fire_webhooks:false,error_if_duplicate_hash:false,transactions:[{date:input.date,amount:String(amount),description,category_name:category,tags:['finwealth-capital'],external_id:capitalLib.externalId(pair,leg),notes:capitalLib.marker({pair,leg,from:current.id,to:target.id,contributor}),...fields}]});
+  const body=(leg,fields)=>JSON.stringify({apply_rules:false,fire_webhooks:false,error_if_duplicate_hash:false,transactions:[{date:input.date,amount:String(amount),description,category_name:category,tags:['homewallet-capital'],external_id:capitalLib.externalId(pair,leg),notes:capitalLib.marker({pair,leg,from:current.id,to:target.id,contributor}),...fields}]});
   const out=await firefly('/transactions',{method:'POST',body:body('out',{type:'withdrawal',source_id:from.id,destination_name:'Chi tiêu khác'})});
   let received;
   try{received=await inProfile(target.id,()=>firefly('/transactions',{method:'POST',body:body('in',{type:'deposit',source_name:contributor,destination_id:to.id})}))}
@@ -1932,7 +1932,7 @@ async function postFundTransfer(session,input){
   if(to.type!=='asset'||!capitalLib.canMoveFund(to))throw badRequest('Không chuyển vào tài khoản này được (vàng, ngoại tệ, thẻ tín dụng hoặc tài khoản đã tắt).');
   const pair=crypto.randomUUID(),note=String(input.description||'').trim().slice(0,200);
   const legText=profile=>profile.fund?(note||`Chuyển nội bộ ${current.fund?'sang':'từ'} ${contributorOf(current.fund?target:current)}`):FUND_NEUTRAL;
-  const body=(leg,profile,fields)=>JSON.stringify({apply_rules:false,fire_webhooks:false,error_if_duplicate_hash:false,transactions:[{date:input.date,amount:String(amount),description:legText(profile),category_name:FUND_CATEGORY,tags:['finwealth-fund'],external_id:capitalLib.externalId(pair,leg,'fund'),notes:capitalLib.marker({pair,leg,kind:'fund',from:current.id,to:target.id}),...fields}]});
+  const body=(leg,profile,fields)=>JSON.stringify({apply_rules:false,fire_webhooks:false,error_if_duplicate_hash:false,transactions:[{date:input.date,amount:String(amount),description:legText(profile),category_name:FUND_CATEGORY,tags:['homewallet-fund'],external_id:capitalLib.externalId(pair,leg,'fund'),notes:capitalLib.marker({pair,leg,kind:'fund',from:current.id,to:target.id}),...fields}]});
   const out=await firefly('/transactions',{method:'POST',body:body('out',current,{type:'withdrawal',source_id:from.id,destination_name:FUND_NEUTRAL})});
   let received;
   try{received=await inProfile(target.id,()=>firefly('/transactions',{method:'POST',body:body('in',target,{type:'deposit',source_name:FUND_NEUTRAL,destination_id:to.id})}))}
@@ -2271,7 +2271,7 @@ async function handleApi(req, res, url) {
   // Mục dùng chung cả hộ (sửa phân nhóm hạng mục, nhóm/vai trò hồ sơ, quản lý kết nối Firefly) chỉ dành cho chủ; phân nhóm hạng mục thì ai cũng XEM được (chỉ đọc).
   // Bảo hiểm: thành viên xem (danh sách và dự báo) hợp đồng của hồ sơ/nhóm đang xem, và GHI được hợp đồng ở hồ sơ của CHÍNH mình (giống BHXH, memberInsuranceWrite);
   // hồ sơ nhóm, hồ sơ thành viên khác và ?all=1 chỉ dành cho chủ.
-  // Health Finwealth nhập dữ liệu bảo hiểm và BHXH từ đây (MCP get_health_insurance_data): dữ liệu thô của CẢ HỘ, nên chỉ chủ.
+  // Health Home Wallet nhập dữ liệu bảo hiểm và BHXH từ đây (MCP get_health_insurance_data): dữ liệu thô của CẢ HỘ, nên chỉ chủ.
   if(req.method==='GET'&&url.pathname==='/api/insurance/health-export'){
     if(!session.owner)throw Object.assign(new Error(OWNER_ONLY),{status:403});
     return json(res,200,{data:{...store.healthExport(),social_config:healthConfig.socialInsurance||null}});
@@ -2660,7 +2660,7 @@ async function handleApi(req, res, url) {
     if(attributes.account_role==='ccAsset'){payload.credit_card_type=attributes.credit_card_type||'monthlyFull';payload.monthly_payment_date=String(attributes.monthly_payment_date||'').slice(0,10)||new Date().toISOString().slice(0,10)}
     if(attributes.currency_code)payload.currency_code=attributes.currency_code;
     if(typeof input.includeNetWorth==='boolean')payload.include_net_worth=input.includeNetWorth;else if(typeof attributes.include_net_worth==='boolean')payload.include_net_worth=attributes.include_net_worth;
-    if(input.saving===true){const interest=Number(input.interest),termMonths=Number(input.termMonths);if(!Number.isFinite(interest)||interest<0||![1,3,6,9,12,24].includes(termMonths)||!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(input.maturityDate||'')||!String(input.bank||'').trim())throw Object.assign(new Error('Thông tin sổ tiết kiệm không hợp lệ.'),{status:400});payload.interest=String(interest);payload.interest_period='yearly';payload.notes=`[FINWEALTH_SAVING]${JSON.stringify({bank:String(input.bank),termMonths,startDate:input.startDate,maturityDate:input.maturityDate})}`;}
+    if(input.saving===true){const interest=Number(input.interest),termMonths=Number(input.termMonths);if(!Number.isFinite(interest)||interest<0||![1,3,6,9,12,24].includes(termMonths)||!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate||'')||!/^\d{4}-\d{2}-\d{2}$/.test(input.maturityDate||'')||!String(input.bank||'').trim())throw Object.assign(new Error('Thông tin sổ tiết kiệm không hợp lệ.'),{status:400});payload.interest=String(interest);payload.interest_period='yearly';payload.notes=`[WALLET_SAVING]${JSON.stringify({bank:String(input.bank),termMonths,startDate:input.startDate,maturityDate:input.maturityDate})}`;}
     // Quỹ tách cho mục tiêu giữ nguyên dấu quỹ (ô tiểu khoản chỉ dành cho quỹ dự trữ ↔ chủ quỹ).
     if('parentId' in input&&!subaccount.isFund(attributes.notes)){
       const parentId=input.parentId?String(input.parentId):'',child=account(current.data);
@@ -2684,11 +2684,11 @@ async function handleApi(req, res, url) {
     if(attributes.account_role!=='savingAsset'||attributes.active===false)throw Object.assign(new Error('Sổ tiết kiệm không tồn tại hoặc đã tất toán.'),{status:400});
     if(target.type!=='asset'||target.active===false)throw Object.assign(new Error('Tài khoản nhận tiền không hợp lệ.'),{status:400});
     const principal=Math.max(0,Number(attributes.current_balance||0)),created=[],post=txn=>firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[txn]})}).then(result=>created.push(result.data?.id));
-    const meta={...(account(current.data).savingMeta||{}),settledDate:input.date,settledMode:mode,settledPrincipal:principal,settledInterest:interest,settledTo:target.name},plainNotes=String(attributes.notes||'').replace(/\[FINWEALTH_SAVING\]\{.*\}/s,'').trim();
+    const meta={...(account(current.data).savingMeta||{}),settledDate:input.date,settledMode:mode,settledPrincipal:principal,settledInterest:interest,settledTo:target.name},plainNotes=String(attributes.notes||'').replace(/\[WALLET_SAVING\]\{.*\}/s,'').trim();
     try{
       if(principal>0)await post({type:'transfer',date:input.date,amount:String(principal),description:`Tất toán sổ tiết kiệm ${attributes.name}`,source_id:id,destination_id:destinationId});
       if(interest>0)await post({type:'deposit',date:input.date,amount:String(interest),description:`Tất toán tiền lãi từ ${attributes.name}`,source_name:'Thu nhập khác',destination_id:destinationId,category_name:'Lãi tiết kiệm',notes:note});
-      const payload={name:attributes.name,type:attributes.type,account_role:attributes.account_role,active:false,notes:[plainNotes,`[FINWEALTH_SAVING]${JSON.stringify(meta)}`].filter(Boolean).join('\n')};if(attributes.currency_code)payload.currency_code=attributes.currency_code;
+      const payload={name:attributes.name,type:attributes.type,account_role:attributes.account_role,active:false,notes:[plainNotes,`[WALLET_SAVING]${JSON.stringify(meta)}`].filter(Boolean).join('\n')};if(attributes.currency_code)payload.currency_code=attributes.currency_code;
       await firefly(`/accounts/${id}`,{method:'PUT',body:JSON.stringify(payload)});
     }catch(error){await Promise.allSettled(created.filter(Boolean).map(groupId=>firefly(`/transactions/${groupId}`,{method:'DELETE'})));clearProfileCaches();throw error}
     clearProfileCaches();return json(res,200,{data:{principal,interest,total:principal+interest,destination:target.name}});
@@ -2990,7 +2990,7 @@ async function handleApi(req, res, url) {
     if(sourceId){const source=/^\d+$/.test(sourceId)?(await firefly(`/accounts/${sourceId}`)).data?.attributes||{}:{};if(source.type!=='asset'||source.active===false||source.account_role==='savingAsset')throw Object.assign(new Error('Tài khoản nguồn không hợp lệ.'),{status:400})}
     const meta={bank:String(input.bank||''),termMonths,maturityDate:input.maturityDate,startDate:input.startDate};
     // Có ví nguồn thì tiền gốc vào sổ bằng chuyển khoản (trừ ví), không thì ghi làm số dư đầu kỳ như sổ mở từ trước.
-    const payload={name:String(input.name).trim(),type:'asset',account_role:'savingAsset',currency_code:'VND',active:true,include_net_worth:true,...(sourceId?{}:{opening_balance:String(amount),opening_balance_date:input.startDate}),interest:String(interest),interest_period:'yearly',notes:`[FINWEALTH_SAVING]${JSON.stringify(meta)}`};
+    const payload={name:String(input.name).trim(),type:'asset',account_role:'savingAsset',currency_code:'VND',active:true,include_net_worth:true,...(sourceId?{}:{opening_balance:String(amount),opening_balance_date:input.startDate}),interest:String(interest),interest_period:'yearly',notes:`[WALLET_SAVING]${JSON.stringify(meta)}`};
     const result=await firefly('/accounts',{method:'POST',body:JSON.stringify(payload)});
     if(sourceId&&amount>0){try{await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[{type:'transfer',date:input.startDate,amount:String(amount),description:`Gửi tiết kiệm ${payload.name}`,source_id:sourceId,destination_id:String(result.data.id)}]})})}catch(error){await firefly(`/accounts/${result.data.id}`,{method:'DELETE'}).catch(()=>{});clearProfileCaches();throw error}}
     clearProfileCaches();return json(res,201,{data:account(result.data)});
@@ -3453,10 +3453,10 @@ const forgetResetLink=token=>{const all=resetLinks();delete all[auth.hash(token)
 // {email: {secret, enabledAt, lastStep}} (lastStep chặn dùng lại một mã), 'totp_pending' = {email: {secret, at}} (khóa chờ xác nhận, 15 phút).
 const totpLogins=()=>store.setting('totp_logins')||{};
 // Thiết bị tin cậy cho đăng nhập bằng mã: lần đầu trên một thiết bị (mỗi trình duyệt; app cài trên màn hình chính có cookie riêng) phải đăng nhập
-// bằng MẬT KHẨU; khi đó app gắn cookie finwealth_device (HttpOnly, SameSite=Strict, 400 ngày tính từ lần dùng cuối) với email đó. Đăng nhập bằng mã
+// bằng MẬT KHẨU; khi đó app gắn cookie homewallet_device (HttpOnly, SameSite=Strict, 400 ngày tính từ lần dùng cuối) với email đó. Đăng nhập bằng mã
 // chỉ nhận khi thiết bị có cookie này của đúng email. "Đăng xuất mọi nơi" và đặt lại mật khẩu xóa các thiết bị của email.
 // app_settings 'totp_devices' = {băm cookie: {email, at, lastUsedAt}} (chỉ lưu băm; quá 400 ngày không dùng thì bỏ; giữ tối đa 300 thiết bị gần nhất).
-const DEVICE_COOKIE='finwealth_device',DEVICE_MS=400*24*3600_000;
+const DEVICE_COOKIE='homewallet_device',DEVICE_MS=400*24*3600_000;
 const deviceCookie=(token,maxAgeSeconds)=>`${DEVICE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}`;
 const trustedDevices=()=>{const now=Date.now();return Object.fromEntries(Object.entries(store.setting('totp_devices')||{}).filter(([,item])=>now-Date.parse(item.lastUsedAt||item.at)<=DEVICE_MS))};
 const saveDevices=all=>store.saveSetting('totp_devices',Object.fromEntries(Object.entries(all).sort(([,a],[,b])=>Date.parse(b.lastUsedAt)-Date.parse(a.lastUsedAt)).slice(0,300)));
@@ -3479,10 +3479,10 @@ async function handleFireflyMail(message){
   if(!token){console.log(`[mail-sink] Bỏ thư Firefly "${subject}" gửi ${message.to.join(', ')}`);return}
   for(const email of message.to){
     const link=`${walletPublicUrl}/#reset=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
-    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Personal Finwealth (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 15 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nFinwealth`;
-    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Personal Finwealth (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>15 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Personal Finwealth</p></div>`;
+    const text=`Xin chào,\n\nAi đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Home Wallet (Firefly) dùng email ${email}.\nNếu đó là bạn, mở link dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được 15 phút và chỉ một lần:\n\n${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.\n\nHome Wallet`;
+    const html=`<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:520px"><p>Xin chào,</p><p>Ai đó vừa yêu cầu đặt lại mật khẩu cho tài khoản ví Home Wallet (Firefly) dùng email <b>${escapeHtml(email)}</b>.</p><p>Nếu đó là bạn, bấm nút dưới đây (cần đang bật Tailscale) để đặt mật khẩu mới. Link dùng được <b>15 phút</b> và chỉ một lần.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:11px 18px;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Đặt mật khẩu mới</a></p><p style="color:#6b7280;font-size:12px">Hoặc mở link: ${escapeHtml(link)}</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.</p><p>Home Wallet</p></div>`;
     rememberResetLink(token);
-    await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Personal Finwealth',text,html});
+    await mailer.sendMail(smtp,{to:email,subject:'Đặt lại mật khẩu ví Home Wallet',text,html});
     console.log(`[mail] Đã gửi link đặt lại mật khẩu tới ${email}`);
   }
 }

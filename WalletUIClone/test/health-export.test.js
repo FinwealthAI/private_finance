@@ -1,5 +1,5 @@
 'use strict';
-// Health Finwealth nhập bảo hiểm và BHXH qua MCP get_health_insurance_data (/api/insurance/health-export), không mở thẳng wallet-ui.db.
+// Health Home Wallet nhập bảo hiểm và BHXH qua MCP get_health_insurance_data (/api/insurance/health-export), không mở thẳng wallet-ui.db.
 // Dùng dữ liệu mẫu giả (scripts/sample-data.js): chủ đọc được đủ bảng, thành viên bị chặn, chế độ strict không có công cụ.
 const test=require('node:test');
 const assert=require('node:assert/strict');
@@ -22,7 +22,7 @@ test('get_health_insurance_data: chủ đọc dữ liệu thô, thành viên và
   const server=spawn(process.execPath,[path.join(__dirname,'..','server.js')],{env:{...process.env,...env,PORT:String(port)},stdio:['ignore','pipe','pipe']});
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
-  const cookieOf=session=>`finwealth_session=${session}`;
+  const cookieOf=session=>`homewallet_session=${session}`;
   const call=(url,session)=>new Promise((resolve,reject)=>{
     const req=http.request({host:'127.0.0.1',port,path:url,method:'GET',headers:{Host:'localhost',Cookie:cookieOf(session)}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>{let parsed=null;try{parsed=JSON.parse(raw)}catch{}resolve({status:res.statusCode,body:parsed,raw})});

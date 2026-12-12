@@ -7,7 +7,7 @@ const invest=require('../invest');
 const config=require('../health-config.json');
 
 const account=(id,name,balance,notes='')=>({id:String(id),name,balance,notes,typeLabel:'defaultAsset',type:'asset',active:true,includeNetWorth:true});
-const home=residence=>`[FINWEALTH_INVEST]${JSON.stringify(residence?{kind:'realEstate',residence:true}:{kind:'realEstate'})}`;
+const home=residence=>`[WALLET_INVEST]${JSON.stringify(residence?{kind:'realEstate',residence:true}:{kind:'realEstate'})}`;
 function build(residence){
   const assets=[account(1,'VCB',100_000_000),account(2,'Nhà B12',4_000_000_000,home(residence)),account(3,'Đất Long An',1_000_000_000,home(false))];
   const transactions=[{id:'1',type:'withdrawal',date:'2026-10-05T00:00:00+07:00',amount:50_000_000,sourceId:'1',destinationId:'99',category:'Ăn uống',description:'x',tags:[]}];

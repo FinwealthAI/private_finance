@@ -426,5 +426,5 @@
 
     return {load:async()=>{bind();await load()},render,txnHint,selectedGiftPerson,resetHint};
   }
-  window.FinwealthGiftBook={create};
+  window.HomeWalletGiftBook={create};
 })();

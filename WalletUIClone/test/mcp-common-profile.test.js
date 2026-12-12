@@ -7,7 +7,7 @@ const actions=require('../advisor-actions');
 const mcpTools=require('../mcp-tools');
 
 const TOKEN='b'.repeat(64);
-const cookie=`finwealth_session=${TOKEN}; finwealth_profile=giang`;
+const cookie=`homewallet_session=${TOKEN}; homewallet_profile=giang`;
 
 function startMultiProfileWallet(){
   const writes=[];
@@ -22,7 +22,7 @@ function startMultiProfileWallet(){
     let raw='';req.on('data',c=>raw+=c);
     req.on('end',()=>{
       const url=new URL(req.url,'http://localhost');
-      const profile=cookieValue(req.headers.cookie,'finwealth_profile')||'giang';
+      const profile=cookieValue(req.headers.cookie,'homewallet_profile')||'giang';
       const body=raw?JSON.parse(raw):null;
       if(req.method!=='GET')writes.push({method:req.method,path:url.pathname,profile,body});
       if(url.pathname==='/api/profiles')return send(res,200,{data:{

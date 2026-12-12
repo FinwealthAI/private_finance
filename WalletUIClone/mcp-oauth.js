@@ -51,7 +51,7 @@ function createOAuth({store,redirectUris=[],clientIdHosts=DEFAULT_CLIENT_ID_HOST
 
   // ---- Metadata ----
   const resourceUrl=base=>`${base}${resourcePath}`;
-  const protectedResourceMetadata=base=>({resource:resourceUrl(base),authorization_servers:[base],bearer_methods_supported:['header'],resource_name:'Personal Finwealth'});
+  const protectedResourceMetadata=base=>({resource:resourceUrl(base),authorization_servers:[base],bearer_methods_supported:['header'],resource_name:'Home Wallet'});
   const authorizationServerMetadata=base=>({
     issuer:base,authorization_endpoint:`${base}/oauth/authorize`,token_endpoint:`${base}/oauth/token`,registration_endpoint:`${base}/oauth/register`,revocation_endpoint:`${base}/oauth/revoke`,
     response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],response_modes_supported:['query'],code_challenge_methods_supported:['S256'],
@@ -72,7 +72,7 @@ button{margin-top:16px;width:100%;padding:12px;font:inherit;font-weight:600;bord
   const errorPage=message=>page('Không cấp quyền được',`<h1>Không cấp quyền được</h1><p class="err">${escapeHtml(message)}</p><p>Hãy đóng trang này và thử kết nối lại từ nền tảng chat.</p>`,400);
   function formPage(params,client,message){
     const hidden=['response_type','client_id','redirect_uri','state','code_challenge','code_challenge_method','resource','scope'].filter(key=>params[key]!==undefined).map(key=>`<input type="hidden" name="${key}" value="${escapeHtml(params[key])}">`).join('');
-    return page('Kết nối Personal Finwealth',`<h1>Kết nối với Personal Finwealth</h1><p><strong>${escapeHtml(client.name||client.id)}</strong> muốn đọc dữ liệu tài chính của bạn.</p>
+    return page('Kết nối Home Wallet',`<h1>Kết nối với Home Wallet</h1><p><strong>${escapeHtml(client.name||client.id)}</strong> muốn đọc dữ liệu tài chính của bạn.</p>
 <p>Nhập <strong>mã ghép nối</strong> tạo trên máy chủ bằng lệnh <code>mcp-admin.js pair</code>. Mã dùng một lần và hết hạn sau 10 phút; quyền (chỉ đọc hay có ghi sổ, hồ sơ nào xem được) đã được chọn lúc tạo mã.</p>
 ${message?`<p class="err">${escapeHtml(message)}</p>`:''}<form method="post" action="/oauth/authorize" autocomplete="off">${hidden}<label for="code">Mã ghép nối</label><input id="code" name="pairing_code" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="14" placeholder="XXXXX-XXXXX" autofocus required><button type="submit">Cho phép</button></form>`,message?403:200);
   }

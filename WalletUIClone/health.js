@@ -3,7 +3,7 @@ const invest=require('./invest');
 const budgetLib=require('./budget');
 const internalLoanLib=require('./internal-loan');
 const {norm,num,day,sum,dayDiff,addDays,effects}=invest;
-const DEBT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','finwealth-provision',internalLoanLib.INTERNAL_LOAN_FLAG]);
+const DEBT_TAGS=new Set(['wallet-ui:lend','wallet-ui:borrow','wallet-ui:collect','wallet-ui:repay','homewallet-provision',internalLoanLib.INTERNAL_LOAN_FLAG]);
 const ratio=(part,whole)=>whole>0?part/whole:null;
 function shiftMonth(month,offset){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+offset);return date.toISOString().slice(0,7)}
 function monthEnd(month){const date=new Date(`${month}-01T00:00:00Z`);date.setUTCMonth(date.getUTCMonth()+1);date.setUTCDate(0);return date.toISOString().slice(0,10)}

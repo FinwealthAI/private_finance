@@ -314,7 +314,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
       MCP_MEMBER_ALIASES:'Hoàng Minh Đức=Chồng,Nguyễn Thị Lan=Vợ,Hoàng Gia Huy=Bin'
     });
     assert.equal(config.privacy.mode,'strict');
-    const sessions={cookieFor:()=>`finwealth_session=${'a'.repeat(64)}`,wasKilled:()=>false,forget(){}};
+    const sessions={cookieFor:()=>`homewallet_session=${'a'.repeat(64)}`,wasKilled:()=>false,forget(){}};
     const app=createMcpApp({config,store,sessions});
     server=http.createServer(app.handler);
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

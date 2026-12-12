@@ -16,7 +16,7 @@ test('TOTP: nhận lệch ±1 bước, từ chối mã cũ hơn, không cho dùn
   assert.equal(totp.verify(secret,totp.codeAt(secret,step-3),{time:now}),null);
   assert.equal(totp.verify(secret,totp.codeAt(secret,step),{time:now,lastStep:step}),null);
   assert.equal(totp.verify(secret,'12ab56',{time:now}),null);
-  assert.match(totp.otpauthUri({secret,account:'a@b.com'}),/^otpauth:\/\/totp\/Personal%20Finwealth%3Aa%40b\.com\?secret=[A-Z2-7]+&issuer=/);
+  assert.match(totp.otpauthUri({secret,account:'a@b.com'}),/^otpauth:\/\/totp\/Home%20Wallet%3Aa%40b\.com\?secret=[A-Z2-7]+&issuer=/);
 });
 test('chỉ cho đăng nhập bằng mã từ máy này / mạng nội bộ / Tailscale, không qua proxy',()=>{
   for(const ok of ['127.0.0.1','::1','::ffff:100.64.0.53','100.64.0.127','10.0.0.5','172.18.0.1','192.168.1.20','fd7a:115c:a1e0::6a01:e8d9'])assert.equal(totp.isLocalNetwork(ok),true,ok);

@@ -77,7 +77,7 @@ test('máy chủ: sw.js + icon tải được khi chưa đăng nhập, trang nà
   let logs='';server.stdout.on('data',chunk=>logs+=chunk);server.stderr.on('data',chunk=>logs+=chunk);
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
   const get=(url,cookie)=>new Promise((resolve,reject)=>{
-    http.get({host:'127.0.0.1',port,path:url,headers:{Host:'localhost',...(cookie?{Cookie:`finwealth_session=${cookie}`}:{})}},res=>{
+    http.get({host:'127.0.0.1',port,path:url,headers:{Host:'localhost',...(cookie?{Cookie:`homewallet_session=${cookie}`}:{})}},res=>{
       const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks)}));
     }).on('error',reject);
   });

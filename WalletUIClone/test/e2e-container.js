@@ -27,7 +27,7 @@ const check=(ok,label,extra='')=>{console.log(`${ok?'PASS':'FAIL'}  ${label}${ok
 function call(method,path,{token,profile,body}={}){
   return new Promise((resolve,reject)=>{
     const payload=body?JSON.stringify(body):null;
-    const req=http.request({host:'127.0.0.1',port:Number(process.env.PORT||8080),path,method,headers:{Host:'localhost',Cookie:`finwealth_session=${token}${profile?`; finwealth_profile=${profile}`:''}`,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+    const req=http.request({host:'127.0.0.1',port:Number(process.env.PORT||8080),path,method,headers:{Host:'localhost',Cookie:`homewallet_session=${token}${profile?`; homewallet_profile=${profile}`:''}`,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>resolve({status:res.statusCode,raw,events:res.headers['content-type']?.includes('ndjson')?raw.split('\n').filter(Boolean).map(line=>JSON.parse(line)):null,json:res.headers['content-type']?.includes('application/json')?JSON.parse(raw||'{}'):null}));
     });
     req.on('error',reject);if(payload)req.write(payload);req.end();

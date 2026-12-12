@@ -19,7 +19,7 @@
 //     --serve         chạy luôn Firefly giả ở cổng đó (Ctrl+C để dừng)
 //   rồi ở cửa sổ khác:  set -a; . <thư mục>/sample.env; set +a; node server.js
 //   đăng nhập: a@example.com / mat-khau-mau-a-123 (chủ), b@ d@ e@ tương tự (mat-khau-mau-b-123...), hoặc dùng sẵn cookie
-//   finwealth_session=<SESSION_TOKENS.a> ghi trong sample.env.
+//   homewallet_session=<SESSION_TOKENS.a> ghi trong sample.env.
 // Dùng trong code/test: const s=require('./scripts/sample-data'); s.writeSample(dir); const ff=await s.startSampleFirefly();
 const fs=require('fs');
 const os=require('os');
@@ -56,7 +56,7 @@ const PROFILES={
     {id:G.nha2,name:'Cả nhà D-E',members:[P.d,P.nha2,P.e],anyMember:true}
   ]
 };
-// Phiên đăng nhập web có sẵn (cookie finwealth_session) và token MCP cố định: chỉ là chuỗi giả, DB lưu băm SHA-256.
+// Phiên đăng nhập web có sẵn (cookie homewallet_session) và token MCP cố định: chỉ là chuỗi giả, DB lưu băm SHA-256.
 const SESSION_TOKENS={a:hex('session-a'),b:hex('session-b'),d:hex('session-d'),e:hex('session-e')};
 const MCP_TOKENS={strict:`fwmcp_mau_strict_${hex('mcp-strict').slice(0,32)}`,off:`fwmcp_mau_off_${hex('mcp-off').slice(0,32)}`,member:`fwmcp_mau_member_${hex('mcp-member').slice(0,32)}`};
 
@@ -75,7 +75,7 @@ function buildFireflyData(){
   acc('a',101,'Ví tiền mặt A',3e6,{role:'cashWalletAsset'});
   acc('a',102,'Ngân hàng X - A',25e6);
   acc('a',103,'Sổ tiết kiệm X 6 tháng',100e6,{role:'savingAsset'});
-  acc('a',104,'Thẻ tín dụng Y',-4.5e6,{role:'ccAsset',notes:`[FINWEALTH_CARD]${JSON.stringify(card)}`});
+  acc('a',104,'Thẻ tín dụng Y',-4.5e6,{role:'ccAsset',notes:`[WALLET_CARD]${JSON.stringify(card)}`});
   acc('a',105,'099C000001',20e6);
   acc('a',106,'Vay mua xe Ngân hàng X',-150e6,{type:'liabilities',liabilityType:'loan',liabilityDirection:'debit',interest:'9',interestPeriod:'yearly'});
   acc('a',107,'Cho vay bạn F',8e6,{type:'liabilities',liabilityDirection:'credit'});
@@ -107,7 +107,7 @@ function buildFireflyData(){
     const id=String(nextJournal++);
     const row={token:TOKENS[key],id,journalId:id,type,date:`${date}T00:00:00+07:00`,amount,description,source_id:String(source),source_name:nameOf(source),destination_id:String(destination),destination_name:nameOf(destination),
       category_id:c?.id||null,category_name:c?.name||null,budget_id:b?.id||null,budget_name:b?.name||null,bill_id:bl?.id||null,bill_name:bl?.name||null,
-      tags:[...tags,...(sub?[`finwealth-subcategory:${sub}`]:[])],notes,external_id:external||null};
+      tags:[...tags,...(sub?[`homewallet-subcategory:${sub}`]:[])],notes,external_id:external||null};
     transactions.push(row);return row;
   };
   for(let m=1;m<=12;m++){

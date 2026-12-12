@@ -64,7 +64,7 @@ test('hiện đại: server/discover và tools/list mang resultType, serverInfo,
     assert.equal(discover.status,200);
     assert.equal(discover.json.result.resultType,'complete');
     assert.ok(discover.json.result.supportedVersions.includes(MODERN)&&discover.json.result.supportedVersions.includes('2025-11-25'));
-    assert.equal(discover.json.result._meta[`${META}serverInfo`].name,'personal-finwealth');
+    assert.equal(discover.json.result._meta[`${META}serverInfo`].name,'personal-homewallet');
     assert.match(discover.json.result.instructions,/list_scopes/);
     const read=(await rpc(env.base,token,'tools/list')).json.result;
     assert.equal(read.resultType,'complete');assert.equal(read.cacheScope,'private');assert.ok(read.ttlMs>0);
@@ -117,7 +117,7 @@ test('cũ (2025): initialize thỏa thuận phiên bản, không cấp Mcp-Sessi
     const {token}=env.grant();
     const init=await rpc(env.base,token,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'old',version:'1'}},{legacy:true});
     assert.equal(init.status,200);assert.equal(init.json.result.protocolVersion,'2025-06-18');
-    assert.equal(init.json.result.serverInfo.name,'personal-finwealth');assert.ok(init.json.result.capabilities.tools);
+    assert.equal(init.json.result.serverInfo.name,'personal-homewallet');assert.ok(init.json.result.capabilities.tools);
     assert.equal(init.headers.get('mcp-session-id'),null);
     assert.equal(init.json.result.resultType,undefined,'bản cũ không có resultType');
     assert.equal((await rpc(env.base,token,'initialize',{protocolVersion:'2024-11-05'},{legacy:true})).json.result.protocolVersion,'2025-11-25','phiên bản lạ: trả bản mới nhất máy chủ biết');
@@ -311,7 +311,7 @@ test('ghi sổ: bỏ đề xuất, hồ sơ chỉ xem bị từ chối, hạng m
   }finally{await env.close()}
 });
 
-// ---------- Phiên Personal Finwealth riêng của từng kết nối ----------
+// ---------- Phiên Home Wallet riêng của từng kết nối ----------
 test('phiên riêng: cấp trong auth_sessions với đúng quyền chụp lúc cấp, tái dùng, và thu hồi kết nối khi phiên bị xóa (đăng xuất mọi thiết bị)',async()=>{
   const env=await boot({realSessions:true});
   try{
@@ -335,7 +335,7 @@ test('phiên riêng: cấp trong auth_sessions với đúng quyền chụp lúc 
 test('token dịch vụ: chỉ đúng công cụ đã mở, không prompt, chỉ đọc kể cả khi máy chủ strict',async()=>{
   const env=await boot({env:{MCP_PRIVACY_MODE:'strict'}});
   try{
-    const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes','get_health_insurance_data'],days:30});
+    const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Home Wallet',tools:['list_scopes','get_health_insurance_data'],days:30});
     assert.equal(grant.via,'service');assert.equal(grant.canWrite,false);assert.equal(grant.privacyMode,'off');
     assert.deepEqual(grant.tools,['list_scopes','get_health_insurance_data']);assert.match(token,/^fwsv_/);
     const listed=(await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name).sort();
@@ -358,7 +358,7 @@ test('token dịch vụ: phiên ví bị xóa (đăng xuất mọi thiết bị)
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const base=`http://127.0.0.1:${server.address().port}`;
     try{
-      const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes'],days:30});
+      const {token,grant}=env.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Home Wallet',tools:['list_scopes'],days:30});
       const reply=await tool(base,token,'list_scopes');
       assert.equal(reply.isError,false,reply.text);assert.equal(forgets,1);
       assert.equal(env.store.grant(grant.id).revokedAt,null,'token dịch vụ không bị thu hồi');
@@ -371,7 +371,7 @@ test('token dịch vụ: phiên ví bị xóa (đăng xuất mọi thiết bị)
   }finally{await env.close()}
   const real=await boot({realSessions:true});
   try{
-    const {token,grant}=real.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Finwealth',tools:['list_scopes'],days:30});
+    const {token,grant}=real.store.createServiceToken({email:OWNER_EMAIL,owner:true,profileIds:[],label:'Health Home Wallet',tools:['list_scopes'],days:30});
     const reply=await tool(real.base,token,'list_scopes');
     assert.equal(reply.isError,true);assert.match(reply.text,/token vẫn còn hiệu lực/);
     assert.equal(real.store.grant(grant.id).revokedAt,null);
@@ -388,7 +388,7 @@ test('mcp-admin service: chỉ email chủ, chỉ công cụ đọc, in token m�
     assert.match(fails('service','--email',OWNER_EMAIL,'--tools','propose_transactions'),/Không phải công cụ đọc/);
     assert.match(fails('service','--email',OWNER_EMAIL,'--tools','khong_co'),/Không phải công cụ đọc/);
     assert.match(fails('service','--email',OWNER_EMAIL),/Thiếu --tools/);
-    const created=run('service','--email',OWNER_EMAIL,'--label','Health Finwealth','--tools','get_health_insurance_data');
+    const created=run('service','--email',OWNER_EMAIL,'--label','Health Home Wallet','--tools','get_health_insurance_data');
     const token=created.match(/fwsv_[A-Za-z0-9_-]+/)[0];
     assert.match(created,/Đăng xuất mọi thiết bị/);
     assert.deepEqual((await rpc(env.base,token,'tools/list')).json.result.tools.map(item=>item.name),['get_health_insurance_data']);
@@ -550,7 +550,7 @@ test('mcp-admin: tạo token (chỉ hiện một lần, không lưu thô), liệ
 // ---------- Cầu nối stdio ----------
 function stdioSession(env,token,messages){
   return new Promise((resolve,reject)=>{
-    const child=spawn(process.execPath,[path.join(ROOT,'mcp-stdio.js')],{env:{...process.env,FINWEALTH_MCP_URL:`${env.base}/mcp`,FINWEALTH_MCP_TOKEN:token},stdio:['pipe','pipe','pipe']});
+    const child=spawn(process.execPath,[path.join(ROOT,'mcp-stdio.js')],{env:{...process.env,WALLET_MCP_URL:`${env.base}/mcp`,WALLET_MCP_TOKEN:token},stdio:['pipe','pipe','pipe']});
     let out='',err='';
     child.stdout.on('data',chunk=>out+=chunk);child.stderr.on('data',chunk=>err+=chunk);
     child.on('error',reject);

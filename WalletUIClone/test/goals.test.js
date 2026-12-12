@@ -567,12 +567,12 @@ test('rebasedStart: số tháng sống được đổi nhóm tài sản dời m�
   assert.equal(goals.rebasedStart({existing,data:{kind:'runway',tier:'tier2',startValue:2},startKept:true,runwayNow:{tier1Months:null,tier2Months:5}}),2);
 });
 
-test('goals.js chạy được trong trình duyệt (không có module): lộ ra window.FinwealthGoals',()=>{
+test('goals.js chạy được trong trình duyệt (không có module): lộ ra window.HomeWalletGoals',()=>{
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
   const context={};vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','goals.js'),'utf8'),context);
-  assert.equal(typeof context.FinwealthGoals.inflatedTarget,'function');
-  assert.equal(context.FinwealthGoals.contributionNext(5,'2026-12-20'),'2027-01-05');
+  assert.equal(typeof context.HomeWalletGoals.inflatedTarget,'function');
+  assert.equal(context.HomeWalletGoals.contributionNext(5,'2026-12-20'),'2027-01-05');
 });
 
 

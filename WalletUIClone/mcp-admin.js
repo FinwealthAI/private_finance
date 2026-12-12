@@ -1,14 +1,14 @@
 // Quản trị kết nối MCP. Chạy trong container: docker exec -it wallet_mcp node mcp-admin.js <lệnh>
 //   token  --email E [--label L] [--write] [--profiles "Bích,Cả nhà"] [--default "Cả nhà"] [--privacy strict|off] [--days 90]  Tạo token cố định. In token MỘT lần.
 //   pair   --email E [--label L] [--write] [--profiles ...] [--default ...] [--privacy strict|off] [--days 90]                 Tạo mã ghép nối 10 phút cho OAuth.
-//   service --email E --tools t1,t2 [--label L] [--days 365]                          Token dịch vụ cho thành phần khác (vd. Health Finwealth): chỉ đọc đúng các công cụ đã liệt kê, không bị "Đăng xuất mọi thiết bị" thu hồi.
+//   service --email E --tools t1,t2 [--label L] [--days 365]                          Token dịch vụ cho thành phần khác (vd. Health Home Wallet): chỉ đọc đúng các công cụ đã liệt kê, không bị "Đăng xuất mọi thiết bị" thu hồi.
 //   list   [--all]                                                                    Các kết nối đang hiệu lực (--all: cả đã thu hồi/hết hạn).
 //   revoke <id> | --email E | --all                                                   Thu hồi: token ngừng dùng được ngay.
 //   audit  [--limit 50]                                                               Nhật ký công cụ đã chạy (không có tham số/số liệu).
 // Mặc định CHỈ ĐỌC. --write mới có thêm công cụ ghi sổ (chỉ hiệu lực khi chế độ riêng tư là off). --profiles giới hạn hồ sơ/nhóm (tên hoặc id) nền tảng được thấy.
 // --default: hồ sơ/nhóm công cụ dùng khi model không truyền scope; bỏ trống = tự chọn nhóm gia đình chứa hồ sơ riêng của email (không có quỹ riêng), không có nhóm thì hồ sơ riêng.
 // --privacy: strict (ẩn PII, chỉ đọc) hoặc off (đủ dữ liệu); bỏ trống = theo MCP_PRIVACY_MODE của máy chủ (mặc định strict).
-// Quyền xem của email được chụp từ lần đăng nhập web gần nhất của họ (cùng quy tắc chủ/không chủ), nên email phải đã đăng nhập Personal Finwealth ít nhất một lần.
+// Quyền xem của email được chụp từ lần đăng nhập web gần nhất của họ (cùng quy tắc chủ/không chủ), nên email phải đã đăng nhập Home Wallet ít nhất một lần.
 const {parseArgs}=require('node:util');
 const {openMcpStore}=require('./mcp-store');
 
@@ -25,7 +25,7 @@ function main(argv=process.argv.slice(2),env=process.env){
       const email=String(values.email||'').trim().toLowerCase();
       if(!email)fail('Thiếu --email.');
       const snapshot=store.sessionSnapshot(email);
-      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email} (phiên 30 ngày có thể đã hết hạn). Hãy đăng nhập Personal Finwealth bằng email này một lần rồi chạy lại.`);
+      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email} (phiên 30 ngày có thể đã hết hạn). Hãy đăng nhập Home Wallet bằng email này một lần rồi chạy lại.`);
       const days=Number(values.days||90);
       if(!Number.isInteger(days)||days<1||days>365)fail('--days phải là số nguyên từ 1 đến 365.');
       const allowedScopes=values.profiles?values.profiles.split(',').map(item=>item.trim()).filter(Boolean):null;
@@ -41,13 +41,13 @@ function main(argv=process.argv.slice(2),env=process.env){
         console.log(`Đã tạo kết nối ${grant.id}\n  ${summary}\n\nTOKEN (chỉ hiện một lần, hãy cất vào nơi an toàn):\n  ${token}\n\nDùng: header "Authorization: Bearer <token>" tới ${env.MCP_PUBLIC_URL||'http://127.0.0.1:8082'}/mcp\nThu hồi: node mcp-admin.js revoke ${grant.id}`);
       }else{
         const {code,expiresAt}=store.createPairing(options);
-        console.log(`MÃ GHÉP NỐI (một lần, hết hạn lúc ${dateTime(expiresAt)} UTC):\n\n  ${code.slice(0,5)}-${code.slice(5)}\n\n  ${summary}\n\nNhập mã này vào trang "Kết nối với Personal Finwealth" hiện ra khi thêm kết nối ở nền tảng chat.`);
+        console.log(`MÃ GHÉP NỐI (một lần, hết hạn lúc ${dateTime(expiresAt)} UTC):\n\n  ${code.slice(0,5)}-${code.slice(5)}\n\n  ${summary}\n\nNhập mã này vào trang "Kết nối với Home Wallet" hiện ra khi thêm kết nối ở nền tảng chat.`);
       }
     }else if(command==='service'){
       const email=String(values.email||'').trim().toLowerCase();
       if(!email)fail('Thiếu --email.');
       const snapshot=store.sessionSnapshot(email);
-      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email}. Hãy đăng nhập Personal Finwealth bằng email này một lần rồi chạy lại.`);
+      if(!snapshot)fail(`Chưa thấy phiên đăng nhập web nào của ${email}. Hãy đăng nhập Home Wallet bằng email này một lần rồi chạy lại.`);
       if(!snapshot.owner)fail('Token dịch vụ phải tạo bằng email tài khoản quản trị (chủ).');
       const {READ_TOOLS}=require('./mcp-tools');
       const wanted=[...new Set(String(values.tools||'').split(',').map(item=>item.trim()).filter(Boolean))];

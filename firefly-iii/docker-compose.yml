@@ -55,7 +55,7 @@ services:
     env_file:
       - path: ./import/anthropic.env
         required: false
-      # Tài khoản SMTP gửi email đặt lại mật khẩu (SMTP_HOST/PORT/USER/PASS/FROM, dùng chung ZeptoMail của Finwealth); gitignored, quyền 600.
+      # Tài khoản SMTP gửi email đặt lại mật khẩu (SMTP_HOST/PORT/USER/PASS/FROM, dùng chung ZeptoMail của Home Wallet); gitignored, quyền 600.
       # Thiếu tệp thì nút "Quên mật khẩu?" báo chưa cấu hình, phần khác chạy bình thường.
       - path: ./import/wallet-mail.env
         required: false

@@ -40,7 +40,7 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
   const call=(method,url,{session='owner',profile=P.family,body}={})=>new Promise((resolve,reject)=>{
     const payload=body?JSON.stringify(body):null;
-    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:`finwealth_session=${sessions[session]}; finwealth_profile=${profile}`,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:`homewallet_session=${sessions[session]}; homewallet_profile=${profile}`,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>{let parsed=null;try{parsed=JSON.parse(raw)}catch{}resolve({status:res.statusCode,body:parsed,raw})});
     });
     req.on('error',reject);if(payload)req.write(payload);req.end();
@@ -101,10 +101,10 @@ test('Góp tiền qua API: gắn sổ, chuyển khoản, góp vốn, tách quỹ
     fundId=res.body.data.fund.id;
     const created=firefly.requests.find(item=>item.method==='POST'&&item.route==='/accounts');
     assert.equal(created.token,T.bich,'quỹ nằm cùng hồ sơ với ví');
-    assert.match(created.body.notes,/\[FINWEALTH_SUBACCOUNT\]\{"parent":"10","fund":true,"goal":/);
+    assert.match(created.body.notes,/\[WALLET_SUBACCOUNT\]\{"parent":"10","fund":true,"goal":/);
     const [move]=transfers().slice(before);
     assert.equal(move.body.transactions[0].type,'transfer');assert.equal(move.body.transactions[0].source_id,'10');assert.equal(move.body.transactions[0].destination_id,fundId);
-    assert.ok(move.body.transactions[0].tags.includes('finwealth-source:manual'));
+    assert.ok(move.body.transactions[0].tags.includes('homewallet-source:manual'));
     assert.deepEqual(goalOf(P.family,familyGoal).links.at(-1),{profileId:P.bich,accountId:fundId,mode:'all',amount:0});
     // Danh sách tài khoản của Bích: ví mang quỹ con và số dư như sao kê ngân hàng; quỹ thuộc nhóm Quỹ có mục đích riêng.
     const list=(await call('GET','/api/accounts',{profile:P.bich})).body.data;

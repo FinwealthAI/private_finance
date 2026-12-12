@@ -6,7 +6,7 @@
 //   lend     chuẩn bị đủ một khoản tiền để cho người khác vay/mượn trước một ngày (xoay vốn giúp người thân, bạn bè). Tiền đã chuẩn bị tính y hệt mục tiêu tiết kiệm; khi hoàn thành, ghi bút toán cho vay.
 //   runway   số tháng sống được đạt X tháng (ví dụ quỹ khẩn cấp 6 tháng chi phí sinh hoạt). Số hiện tại lấy từ trang Sức khỏe theo nhóm tài sản chọn (tier). Mục tiêu và tiến độ tính bằng THÁNG;
 //            số tiền cần góp mỗi tháng = số tháng còn thiếu × chi phí sinh hoạt trung bình mỗi tháng.
-// Mô-đun thuần: không đọc Firefly hay SQLite. Dùng chung cho máy chủ (require) và trình duyệt (script.js đọc window.FinwealthGoals), để công thức chỉ nằm một chỗ. Nhận số liệu đã tính sẵn và trả về tiến độ, số tiền cần góp mỗi tháng, ngày dự kiến đạt và tình trạng so với kế hoạch.
+// Mô-đun thuần: không đọc Firefly hay SQLite. Dùng chung cho máy chủ (require) và trình duyệt (script.js đọc window.HomeWalletGoals), để công thức chỉ nằm một chỗ. Nhận số liệu đã tính sẵn và trả về tiến độ, số tiền cần góp mỗi tháng, ngày dự kiến đạt và tình trạng so với kế hoạch.
 // Cách tính theo thông lệ của Firefly III (heo đất: tiền còn thiếu chia cho số tháng còn lại), YNAB (cần góp mỗi tháng) và Monarch (số tiền góp kế hoạch, lãi kỳ vọng, ngày dự kiến đạt, trạng thái vượt/đúng/chậm tiến độ).
 const DAY=86400000,MONTH_DAYS=30.4375;
 const PACE_WINDOW_DAYS=90,PACE_MIN_DAYS=14,MAX_YEARS=50,ROUND_STEP=1000;
@@ -384,7 +384,7 @@ const BREAKDOWN_SAMPLE={baseYear:2026,contingency:10,params:[{label:'Dòng xe d�
 function breakdownToRows({name='',annualRate=null,initialAmount=null}={},breakdown=BREAKDOWN_SAMPLE,growth={}){
   const used=new Set(breakdown.stages.flatMap(stage=>stage.items.map(item=>item.rate)));
   const label=rate=>rate===''?NO_GROWTH_LABEL:growthIndex(rate,growth)?.label||GENERAL_LABEL;
-  const rows=[['Bảng bóc tách mục tiêu (Personal Finwealth). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
+  const rows=[['Bảng bóc tách mục tiêu (Home Wallet). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
     ['Tên mục tiêu',name],['Năm gốc (giá hôm nay)',breakdown.baseYear],['Dự phòng phát sinh (%)',num(breakdown.contingency)],['Lãi suất đầu tư kỳ vọng (%/năm)',annualRate??''],
     ...(initialAmount===null?[]:[['Đã tích lũy (đồng)',num(initialAmount)]]),
     ['Tăng giá',GENERAL_LABEL,growth?.steps?.length?inflationRateFor(growth.steps,breakdown.baseYear):'','theo Cài đặt › Lạm phát; cột Mức tăng giá ghi tên một mức: Lạm phát chung, tên mức riêng trong Cài đặt, hoặc Không tăng'],
@@ -1324,4 +1324,4 @@ function sortRows(rows){
 }
 
 const api={monthAtAge,ageAtMonth,allocationsByAccount,allocationText,allocationChanges,checkAllocations,nameLinks,missingLinks,holdsLinks,contributeSources,contributeReceivers,planLink,linksAfterMove,contributionPreview,reservedByAccount,spendWarning,CONTRIBUTE_RECEIVER_GROUPS,CONTRIBUTE_MOVE_GROUPS,GENERAL_RATE,GENERAL_LABEL,NO_GROWTH_LABEL,cleanPriceIndices,breakdownRateIds,yearsFactor,growthFactor,rateInfo,plainLabel,isCalcParam,matchGoalByName,slugId,breakdownToRows,rowsToCsv,BREAKDOWN_SAMPLE,BREAKDOWN_HEADER,cleanBreakdown,breakdownSchedule,breakdownGoalFields,breakdownPlan,simulateFund,BREAKDOWN_LIMITS,addCostFrom,costStepsFrom,costAt,retireGoalPlan,retirePeople,resolveCostAt,cleanCostChanges,cleanChildren,cleanGoalRoles,monthIndex,goalAssetsInTier,inRunwayTier,RUNWAY_TIER_GROUPS,contributionAnchor,cleanRunwayTarget,cleanCostDrop,cleanRetire,normalizeRunwayPlan,cleanRunwayPlan,LIFESTYLE_LEVELS,LIFESTYLE_DEFAULT,livingClassOf,lifestyleExtraMonthly,lifestyleWeight,lifestyleCosts,cleanLifestyle,parseMoneyText,drawdownNeeded,drawdown,balanceAt,runwayWithPensions,monthlyInflows,cleanInflationSteps,inflationFactor,averageInflation,KINDS,TIERS,isSaving,COLORS,ICONS,PRESETS,STATUS_LABELS,MILESTONES,MONTH_DAYS,isDay,dayDiff,addDays,addMonths,monthsToReach,requiredMonthly,projection,buildSeries,paceOf,evaluate,linkKey,resolveLinks,allocationReport,allocatedByAccount,dueSoon,summarize,inflatedTarget,cleanContribution,contributionNext,CONTRIBUTION_MAX_DAY,monthPlan,contributesMonthly,mergeSharedLinks,contributions,suggestTerm,savingsAdvice,savingCapacity,clean,cleanEntry,sortRows,roundUp,linkChanges,rebasedStart};
-if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.FinwealthGoals=api;
+if(typeof module!=='undefined'&&module.exports)module.exports=api;else globalThis.HomeWalletGoals=api;

@@ -1,10 +1,10 @@
 'use strict';
 // Tiểu khoản: tài khoản của một hồ sơ (ví dụ "VIB_quỹ dự trữ" ở Quỹ dự trữ) thực ra là một phần của cùng một tài khoản ngân hàng
-// ("VIB" ở hồ sơ chủ quỹ). Liên kết lưu ở ghi chú tài khoản tiểu khoản bằng dấu [FINWEALTH_SUBACCOUNT]{"parent":"<id tài khoản cha>"}.
+// ("VIB" ở hồ sơ chủ quỹ). Liên kết lưu ở ghi chú tài khoản tiểu khoản bằng dấu [WALLET_SUBACCOUNT]{"parent":"<id tài khoản cha>"}.
 // Mỗi hồ sơ vẫn ghi sổ riêng; chỉ ở hồ sơ tổng hợp có cả hai bên thì tiểu khoản được gộp vào dòng của tài khoản cha.
 // Quỹ tách từ ví (nút Góp tiền của mục tiêu, "Tách quỹ riêng"): cùng dấu, thêm "fund":true (và "goal": id mục tiêu). Quỹ nằm CÙNG hồ sơ với ví cha,
 // thuộc nhóm "Quỹ có mục đích riêng" (earmarked), vẫn là một tài khoản riêng để chi thẳng từ quỹ; ngân hàng chỉ báo một tổng nên ví cha mang `funds` để đối chiếu.
-const TAG='FINWEALTH_SUBACCOUNT';
+const TAG='WALLET_SUBACCOUNT';
 const pattern=new RegExp(`\\[${TAG}\\](\\{[^\\n]*\\})`);
 
 function parse(notes){

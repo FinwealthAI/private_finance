@@ -1,6 +1,6 @@
 {
-  "appId": "vn.finwealth.app",
-  "appName": "Personal Finwealth",
+  "appId": "com.example.homewallet",
+  "appName": "Home Wallet",
   "webDir": "www",
   "server": {
     "url": "http://100.64.0.1:8081",

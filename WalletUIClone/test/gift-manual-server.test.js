@@ -36,7 +36,7 @@ test('Sổ hiếu hỉ: khoản mình đã đi ghi tay',{timeout:120_000},async 
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
   const call=(method,url,{session='owner',profile=P.bich,body}={})=>new Promise((resolve,reject)=>{
     const payload=body?JSON.stringify(body):null;
-    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:`finwealth_session=${sessions[session]}; finwealth_profile=${profile}`,...(method!=='GET'?{'Content-Type':'application/json'}:{}),...(payload?{'Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',Cookie:`homewallet_session=${sessions[session]}; homewallet_profile=${profile}`,...(method!=='GET'?{'Content-Type':'application/json'}:{}),...(payload?{'Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>{let parsed=null;try{parsed=JSON.parse(raw)}catch{}resolve({status:res.statusCode,body:parsed,raw})});
     });
     req.on('error',reject);if(payload)req.write(payload);req.end();

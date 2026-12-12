@@ -1,8 +1,8 @@
-// Đăng nhập Personal Finwealth bằng tài khoản Firefly. Firefly không có API kiểm tra mật khẩu nên email/mật khẩu được thử qua trang đăng nhập web của nó;
-// Personal Finwealth chỉ lấy kết quả đúng/sai rồi tự cấp phiên riêng, không lưu mật khẩu.
+// Đăng nhập Home Wallet bằng tài khoản Firefly. Firefly không có API kiểm tra mật khẩu nên email/mật khẩu được thử qua trang đăng nhập web của nó;
+// Home Wallet chỉ lấy kết quả đúng/sai rồi tự cấp phiên riêng, không lưu mật khẩu.
 const crypto=require('crypto');
 
-const SESSION_COOKIE='finwealth_session';
+const SESSION_COOKIE='homewallet_session';
 const SESSION_MS=30*24*3600_000;
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 const newSessionToken=()=>crypto.randomBytes(32).toString('hex');

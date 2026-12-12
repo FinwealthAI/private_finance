@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Personal Finwealth</string>
+        <string>Home Wallet</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -55,7 +55,7 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<!-- Giao diện Personal Finwealth chỉ có chế độ sáng: khóa sáng để thanh trạng thái (giờ, pin) luôn chữ tối trên nền header trắng. -->
+	<!-- Giao diện Home Wallet chỉ có chế độ sáng: khóa sáng để thanh trạng thái (giờ, pin) luôn chữ tối trên nền header trắng. -->
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
 	<!-- Máy chủ là http://<IP Tailscale>:8081 (không có HTTPS). Chỉ cho phép nội dung web (WKWebView) tải http; đường truyền đã được Tailscale mã hóa. -->

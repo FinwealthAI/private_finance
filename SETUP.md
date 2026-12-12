@@ -12,7 +12,7 @@ home-wallet gồm 3 phần chạy bằng Docker Compose trong `firefly-iii/`:
 | Giao diện ví (wallet-ui) | `wallet_ui` | `8081` |
 | MCP của ví (wallet-mcp) | `wallet_mcp` | `8082` (trong container là `8090`) |
 
-Ví là nơi **duy nhất** ghi bảo hiểm. health_finwealth và central-brain chỉ đọc (hoặc đề xuất ghi) qua MCP của ví, bằng
+Ví là nơi **duy nhất** ghi bảo hiểm. home-health và central-brain chỉ đọc (hoặc đề xuất ghi) qua MCP của ví, bằng
 token riêng; không ai mở DB của ví.
 
 ## 0. Cần gì
@@ -29,7 +29,7 @@ token riêng; không ai mở DB của ví.
 
 ```bash
 mkdir -p ~/workspace && cd ~/workspace
-git clone https://github.com/FinwealthAI/private_finance.git home-wallet
+git clone https://github.com/<your-org>/private_finance.git home-wallet
 cd home-wallet
 ```
 
@@ -95,9 +95,9 @@ curl -s http://127.0.0.1:18082/healthz; echo
 curl -s -H "Authorization: Bearer $MCP_TOKEN_STRICT" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' http://127.0.0.1:18082/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"thu","version":"0"}}}' | head -c 300; echo
-# token dịch vụ cho health_finwealth, tạo trên DB mẫu:
+# token dịch vụ cho home-health, tạo trên DB mẫu:
 (cd WalletUIClone && WALLET_DB_FILE=/tmp/vi-mau/wallet-ui.db node mcp-admin.js service --email a@example.com \
-  --label "Health Finwealth" --tools get_health_insurance_data)
+  --label "Home Health" --tools get_health_insurance_data)
 ```
 
 Chạy test: `cd WalletUIClone && node --test`.
@@ -140,7 +140,7 @@ Email dùng phải đã đăng nhập web ví ít nhất một lần.
 
 | Ai dùng | Lệnh tạo token | Dán vào |
 |---|---|---|
-| health_finwealth (nhập bảo hiểm, chỉ đọc) | `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Health Finwealth" --tools get_health_insurance_data` | `FINWEALTH_MCP_TOKEN` trong `health_finwealth/mcp/.env` |
+| home-health (nhập bảo hiểm, chỉ đọc) | `docker exec -it wallet_mcp node mcp-admin.js service --email <email-chủ> --label "Home Health" --tools get_health_insurance_data` | `WALLET_MCP_TOKEN` trong `home-health/mcp/.env` |
 | central-brain, đọc | `docker exec -it wallet_mcp node mcp-admin.js token --email <email-chủ> --label central-brain` | `WALLET_MCP_TOKEN` trong `central-brain/.env` |
 | central-brain, ghi (thẻ duyệt mỗi lần) | `docker exec -it wallet_mcp node mcp-admin.js token --email <email-chủ> --label central-brain-ghi --write --privacy off` | `WALLET_WRITE_MCP_TOKEN` trong `central-brain/.env` |
 

@@ -1,12 +1,12 @@
 'use strict';
 // Vay nội bộ giữa hai hồ sơ Firefly cùng nhóm (nhập 1 lần, ghi 2 chân đồng bộ; tự động tạo tài khoản nợ liên kết hồ sơ ở 2 bên).
 // Khi xem hồ sơ tổng hợp (Cả nhà, Tất cả...), công nợ giữa các thành viên trong cùng nhóm được loại trừ khỏi tổng tài sản/nợ và đối soát riêng.
-const ACCOUNT_TAG='FINWEALTH_LOAN_COUNTERPARTY';
-const TXN_TAG='FINWEALTH_INTERNAL_LOAN';
-const INTERNAL_LOAN_FLAG='finwealth-internal-loan';
+const ACCOUNT_TAG='WALLET_LOAN_COUNTERPARTY';
+const TXN_TAG='WALLET_INTERNAL_LOAN';
+const INTERNAL_LOAN_FLAG='homewallet-internal-loan';
 const accountMarkerPattern=new RegExp(`\\[${ACCOUNT_TAG}\\](\\{[^\\n]*\\})`);
 const txnMarkerPattern=new RegExp(`\\[${TXN_TAG}\\](\\{[^\\n]*\\})`);
-const externalIdPattern=/^finwealth-loan-([0-9a-f-]{36})-(out|in)$/;
+const externalIdPattern=/^homewallet-loan-([0-9a-f-]{36})-(out|in)$/;
 
 const ACTIONS={
   lend:{mirror:'borrow',leg:'out',mirrorLeg:'in',type:'withdrawal',mirrorType:'deposit',category:'Cho vay',mirrorCategory:'Đi vay',direction:'credit',mirrorDirection:'debit',label:'Cho vay',mirrorLabel:'Đi vay'},
@@ -18,7 +18,7 @@ const ACTIONS={
 const BLOCKED_ASSET_GROUPS=new Set(['gold','securities','forex','realEstate','provision']);
 const canLoanAsset=account=>Boolean(account&&account.active!==false&&account.type==='asset'&&!BLOCKED_ASSET_GROUPS.has(account.group));
 
-const externalId=(pair,leg)=>`finwealth-loan-${pair}-${leg}`;
+const externalId=(pair,leg)=>`homewallet-loan-${pair}-${leg}`;
 function parseExternalId(value){
   const match=String(value||'').match(externalIdPattern);
   return match?{kind:'loan',pair:match[1],leg:match[2]}:null;
@@ -67,7 +67,7 @@ function buildLegs({pair,uiType,amount,date,description,notes='',currentProfile,
   const desc=String(description||'').trim().slice(0,255);
   const localDesc=desc||`${spec.label} ${partnerProfile.label}`;
   const partnerDesc=desc||`${spec.mirrorLabel} ${currentProfile.label}`;
-  const originTags=origin?[`finwealth-source:${origin}`]:[];
+  const originTags=origin?[`homewallet-source:${origin}`]:[];
 
   const localMarker=txnMarker({pair,leg:spec.leg,action:uiType,owner:currentProfile.id,partner:partnerProfile.id});
   const partnerMarker=txnMarker({pair,leg:spec.mirrorLeg,action:spec.mirror,owner:partnerProfile.id,partner:currentProfile.id});

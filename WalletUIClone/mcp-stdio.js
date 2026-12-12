@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Cầu nối stdio → MCP HTTP, cho ứng dụng chỉ chạy được máy chủ MCP cục bộ qua stdio (Claude Desktop, Cursor, Windsurf, Zed, Cline...).
 // Không chứa logic tài chính và không có phụ thuộc: đọc từng dòng JSON-RPC từ stdin, POST tới máy chủ MCP kèm token, ghi phản hồi ra stdout (log ở stderr).
-//   FINWEALTH_MCP_TOKEN  (bắt buộc) token tạo bằng `mcp-admin.js token`
-//   FINWEALTH_MCP_URL    mặc định http://127.0.0.1:8082/mcp
+//   WALLET_MCP_TOKEN  (bắt buộc) token tạo bằng `mcp-admin.js token`
+//   WALLET_MCP_URL    mặc định http://127.0.0.1:8082/mcp
 // Hỗ trợ cả hai kiểu giao thức: client hiện đại (siêu dữ liệu trong _meta) và client cũ (initialize); bổ sung giúp các header MCP-Protocol-Version/Mcp-Method/Mcp-Name mà HTTP yêu cầu.
 const readline=require('readline');
 
-const URL_=process.env.FINWEALTH_MCP_URL||'http://127.0.0.1:8082/mcp',TOKEN=process.env.FINWEALTH_MCP_TOKEN||'';
+const URL_=process.env.WALLET_MCP_URL||'http://127.0.0.1:8082/mcp',TOKEN=process.env.WALLET_MCP_TOKEN||'';
 const META='io.modelcontextprotocol/';
 let negotiated=null; // phiên bản cũ đã thỏa thuận qua initialize, để gắn header cho các request sau
-if(!TOKEN){console.error('Thiếu FINWEALTH_MCP_TOKEN (tạo bằng: docker exec -it wallet_mcp node mcp-admin.js token --email ...).');process.exit(2)}
+if(!TOKEN){console.error('Thiếu WALLET_MCP_TOKEN (tạo bằng: docker exec -it wallet_mcp node mcp-admin.js token --email ...).');process.exit(2)}
 
 const write=message=>process.stdout.write(`${JSON.stringify(message)}\n`);
 const rpcError=(id,message)=>({jsonrpc:'2.0',id:id??null,error:{code:-32603,message}});
@@ -46,13 +46,13 @@ async function forward(line){
     if(response.status===202)return;
     const text=await response.text();
     let body;try{body=parseBody(response.headers.get('content-type')||'',text)}catch{body=null}
-    if(response.status===401)return id!==undefined&&write(rpcError(id,'Máy chủ Personal Finwealth MCP từ chối token (sai, hết hạn hoặc đã bị thu hồi). Tạo token mới bằng mcp-admin.js.'));
-    if(!body)return id!==undefined&&write(rpcError(id,`Máy chủ Personal Finwealth MCP trả HTTP ${response.status} không có nội dung hợp lệ.`));
+    if(response.status===401)return id!==undefined&&write(rpcError(id,'Máy chủ Home Wallet MCP từ chối token (sai, hết hạn hoặc đã bị thu hồi). Tạo token mới bằng mcp-admin.js.'));
+    if(!body)return id!==undefined&&write(rpcError(id,`Máy chủ Home Wallet MCP trả HTTP ${response.status} không có nội dung hợp lệ.`));
     if(first?.method==='initialize'&&body.result?.protocolVersion)negotiated=body.result.protocolVersion;
     write(body);
   }catch(error){
-    console.error(`finwealth-mcp: ${error.message}`);
-    if(id!==undefined)write(rpcError(id,`Không kết nối được máy chủ Personal Finwealth MCP (${URL_}): ${error.message}`));
+    console.error(`homewallet-mcp: ${error.message}`);
+    if(id!==undefined)write(rpcError(id,`Không kết nối được máy chủ Home Wallet MCP (${URL_}): ${error.message}`));
   }
 }
 

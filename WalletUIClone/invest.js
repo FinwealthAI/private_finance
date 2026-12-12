@@ -1,6 +1,6 @@
 // Tài khoản đầu tư (vàng, chứng khoán, ngoại tệ): đọc/ghi dấu trong ghi chú Firefly và dựng vị thế từ các lần mua/bán.
 const INVEST_KINDS=['gold','securities','forex','realEstate'];
-const INVEST_TAG='FINWEALTH_INVEST',TRADE_TAG='FINWEALTH_TRADE',TRADE_PNL_TAG='FINWEALTH_TRADE_PNL';
+const INVEST_TAG='WALLET_INVEST',TRADE_TAG='WALLET_TRADE',TRADE_PNL_TAG='WALLET_TRADE_PNL';
 const markerPattern=tag=>new RegExp(`\\[${tag}\\](\\{[^\\n]*\\})`);
 const norm=value=>String(value??'').normalize('NFC').trim().toLowerCase();
 const num=value=>Number(value)||0;
@@ -24,7 +24,7 @@ function suggestedKind(name,config){
   return entry?entry[1]:null;
 }
 // Quỹ tách từ ví cho một mục tiêu (dấu tiểu khoản có "fund":true, xem subaccount.js) luôn là quỹ có mục đích riêng.
-const FUND_PATTERN=/\[FINWEALTH_SUBACCOUNT\]\{[^\n]*"fund":true/;
+const FUND_PATTERN=/\[WALLET_SUBACCOUNT\]\{[^\n]*"fund":true/;
 function accountGroup(name,role,notes,config){
   const meta=parseInvestMeta(notes);if(meta)return meta.kind;
   if(FUND_PATTERN.test(String(notes||'')))return 'earmarked';

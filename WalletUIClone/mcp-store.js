@@ -1,5 +1,5 @@
 // Kho dữ liệu của máy chủ MCP (cùng tệp SQLite với Wallet UI, bảng riêng tiền tố mcp_).
-// Mô hình: một "grant" = một kết nối được cấp quyền (một nền tảng chat hoặc một token cố định), gắn với MỘT email Personal Finwealth và chụp lại quyền xem của email đó lúc cấp.
+// Mô hình: một "grant" = một kết nối được cấp quyền (một nền tảng chat hoặc một token cố định), gắn với MỘT email Home Wallet và chụp lại quyền xem của email đó lúc cấp.
 // Token gửi cho nền tảng chỉ là bí mật của MCP; KHÔNG phải phiên đăng nhập web. Chỉ lưu băm SHA-256 của token, mã ghép nối và mã OAuth.
 const crypto=require('crypto');
 const {DatabaseSync}=require('node:sqlite');
@@ -48,7 +48,7 @@ function openMcpStore(file){
     if(!cols.some(column=>column.name==='default_scope'))db.exec(`ALTER TABLE ${table} ADD COLUMN default_scope TEXT`);
     if(!cols.some(column=>column.name==='privacy_mode'))db.exec(`ALTER TABLE ${table} ADD COLUMN privacy_mode TEXT`);
   }
-  // Token dịch vụ (vd. Health Finwealth): danh sách công cụ được mở; NULL = kết nối thường.
+  // Token dịch vụ (vd. Health Home Wallet): danh sách công cụ được mở; NULL = kết nối thường.
   if(!db.prepare('PRAGMA table_info(mcp_grants)').all().some(column=>column.name==='tools'))db.exec('ALTER TABLE mcp_grants ADD COLUMN tools TEXT');
 
   const grantOf=row=>row?{id:row.id,email:row.email,owner:Boolean(row.owner),profileIds:JSON.parse(row.profile_ids),label:row.label,canWrite:Boolean(row.can_write),allowedScopes:row.allowed_scopes?JSON.parse(row.allowed_scopes):null,defaultScope:row.default_scope||null,privacyMode:row.privacy_mode||null,tools:row.tools?JSON.parse(row.tools):null,via:row.via,clientId:row.client_id||null,createdAt:row.created_at,expiresAt:row.expires_at,revokedAt:row.revoked_at||null,revokedReason:row.revoked_reason||null,lastUsedAt:row.last_used_at||null}:null;
@@ -85,7 +85,7 @@ function openMcpStore(file){
         return {grant,token:insertToken(grant.id,'access','fwmcp_',options.days*DAY)};
       });
     },
-    // Token dịch vụ cho một thành phần khác trên máy chủ (vd. Health Finwealth nhập bảo hiểm): chỉ đọc, chỉ các công cụ trong `tools`,
+    // Token dịch vụ cho một thành phần khác trên máy chủ (vd. Health Home Wallet nhập bảo hiểm): chỉ đọc, chỉ các công cụ trong `tools`,
     // riêng tư off (dữ liệu của chính gia đình chủ, đi trong máy chủ). Không bị thu hồi khi chủ "Đăng xuất mọi thiết bị" hay khi khởi động lại;
     // chỉ ngừng khi hết hạn hoặc bị thu hồi bằng mcp-admin.js revoke.
     createServiceToken({email,owner,profileIds,label,tools,days}){

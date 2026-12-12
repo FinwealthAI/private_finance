@@ -266,7 +266,7 @@ async function proposeTransactions({reader,today,input,email}){
 }
 
 // ---- Đề xuất sửa giao dịch hàng loạt theo id ----
-const SOURCE_TAG_PREFIX='finwealth-source:',PROPERTY_TAG_PREFIX='finwealth-property:';
+const SOURCE_TAG_PREFIX='homewallet-source:',PROPERTY_TAG_PREFIX='homewallet-property:';
 function inferUiType(tx){
   const tags=Array.isArray(tx.tags)?tx.tags.map(String):[];
   for(const kind of ['lend','borrow','collect','repay'])if(tags.includes(`wallet-ui:${kind}`))return kind;
@@ -521,7 +521,7 @@ function breakdownCsvFromInput(input,{name,growth}){
   const stages=Array.isArray(input.stages)?input.stages:[];
   if(!stages.length)throw bad('Cần stages (các giai đoạn chi) hoặc csv.');
   const choices=growthChoices(growth),known=new Map(choices.map(item=>[plain(item.label),item.label]));
-  const year=new Date().getFullYear(),rows=[['Bảng bóc tách mục tiêu (Personal Finwealth). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
+  const year=new Date().getFullYear(),rows=[['Bảng bóc tách mục tiêu (Home Wallet). Sửa các ô rồi nhập lại ở Mục tiêu › Nhập từ tệp. Giữ nguyên chữ ở cột đầu.'],
     ['Tên mục tiêu',name],['Năm gốc (giá hôm nay)',input.base_year??year],['Dự phòng phát sinh (%)',input.contingency_pct??0],['Lãi suất đầu tư kỳ vọng (%/năm)',input.annual_rate_pct??''],
     ...(input.initial_amount==null?[]:[['Đã tích lũy (đồng)',Math.round(Number(input.initial_amount)||0)]]),
     ...(input.assumptions||[]).map(item=>['Giả định',clip(item.label,80),clip(item.value,120)]),

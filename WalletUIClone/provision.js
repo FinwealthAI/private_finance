@@ -3,9 +3,9 @@
 // - Dự phòng cần có = Σ số tiền còn nợ của từng lần × tỷ lệ của nhóm. Ghi nhận bằng bút toán trên tài khoản đối trừ "Dự phòng phải thu khó đòi" (số dư âm),
 //   nên tài sản tự giảm mà khoản phải thu gốc vẫn còn nguyên để tiếp tục đòi. Mỗi khách nợ mỗi tháng một bút toán chênh lệch (dương = trích lập, âm = hoàn nhập).
 const {norm,num,day}=require('./invest');
-const PROVISION_TAG='FINWEALTH_PROVISION';
+const PROVISION_TAG='WALLET_PROVISION';
 // Thẻ gắn vào mọi bút toán dự phòng: đây là điều chỉnh định giá không bằng tiền nên không tính vào thu/chi, dòng tiền và tỷ lệ tiết kiệm.
-const PROVISION_FLAG='finwealth-provision';
+const PROVISION_FLAG='homewallet-provision';
 const markerPattern=new RegExp(`\\[${PROVISION_TAG}\\](\\{[^\\n]*\\})`);
 const DEFAULTS={enabled:false,since:null,excludeAccounts:[],level2Months:6,level3Months:12,rates:{1:0,2:0,3:1,5:1},allowanceAccount:'Dự phòng phải thu khó đòi',expenseAccount:'Chi phí dự phòng nợ phải thu',revenueAccount:'Hoàn nhập dự phòng nợ phải thu',category:'Dự phòng nợ phải thu'};
 

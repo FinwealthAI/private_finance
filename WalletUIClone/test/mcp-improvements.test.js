@@ -12,7 +12,7 @@ const cardLib=require('../card');
 const categoriesLib=require('../categories');
 
 const TOKEN='a'.repeat(64);
-const cookie=`finwealth_session=${TOKEN}; finwealth_profile=primary`;
+const cookie=`homewallet_session=${TOKEN}; homewallet_profile=primary`;
 
 function startMockWallet({transactions=[],cards=[],liabilities=[],gifts=[],delayMs=0}={}){
   const writes=[];
@@ -86,7 +86,7 @@ const parseProposalView=text=>JSON.parse(text.match(/<de_xuat>\n([\s\S]*?)\n<\/d
 // ---- P0.1: propose_update_transactions & propose_delete_transactions ----
 test('P0.1: propose_update_transactions & propose_delete_transactions qua confirm_proposal',async()=>{
   const wallet=await startMockWallet({transactions:[
-    {id:'15178',journalId:'15178',type:'withdrawal',date:'2026-09-29T00:00:00+07:00',amount:250000,description:'Mỹ phẩm -> Điện nước',category:'Trang phục',subcategory:'Làm đẹp',sourceId:'2',destinationId:'99',sourceName:'VPB Lady',destinationName:'chi tiêu khác',tags:['finwealth-source:ai'],notes:'',capital:false},
+    {id:'15178',journalId:'15178',type:'withdrawal',date:'2026-09-29T00:00:00+07:00',amount:250000,description:'Mỹ phẩm -> Điện nước',category:'Trang phục',subcategory:'Làm đẹp',sourceId:'2',destinationId:'99',sourceName:'VPB Lady',destinationName:'chi tiêu khác',tags:['homewallet-source:ai'],notes:'',capital:false},
     {id:'15179',journalId:'15179',type:'withdrawal',date:'2026-09-29T00:00:00+07:00',amount:80000,description:'Grab đi làm',category:'Đi lại',subcategory:'',sourceId:'2',destinationId:'99',sourceName:'VPB Lady',destinationName:'chi tiêu khác',tags:[],notes:'',capital:false}
   ]});
   try{

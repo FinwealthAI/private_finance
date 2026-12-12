@@ -1,11 +1,11 @@
 // Hai chân ở hai hồ sơ Firefly, nhập một lần: Góp vốn vào tài sản chung (kind 'capital') và Chuyển nội bộ giữa Bích với Quỹ dự trữ (kind 'fund').
 // Góp vốn: nhập một lần, ghi hai bút toán Góp vốn ở hai hồ sơ Firefly
 // (chân "out" ở hồ sơ góp: chi từ tài khoản; chân "in" ở hồ sơ nhận: thu vào tài sản/quỹ). Hai chân nhận ra nhau qua external_id và ghi chú.
-const TAG='FINWEALTH_CAPITAL';
+const TAG='WALLET_CAPITAL';
 const markerPattern=new RegExp(`\\[${TAG}\\](\\{[^\\n]*\\})`);
-const externalIdPattern=/^finwealth-(capital|fund)-([0-9a-f-]{36})-(out|in)$/;
+const externalIdPattern=/^homewallet-(capital|fund)-([0-9a-f-]{36})-(out|in)$/;
 
-const externalId=(pair,leg,kind='capital')=>`finwealth-${kind}-${pair}-${leg}`;
+const externalId=(pair,leg,kind='capital')=>`homewallet-${kind}-${pair}-${leg}`;
 function parseExternalId(value){const match=String(value||'').match(externalIdPattern);return match?{kind:match[1],pair:match[2],leg:match[3]}:null}
 function partnerExternalId(value){const parsed=parseExternalId(value);return parsed?externalId(parsed.pair,parsed.leg==='out'?'in':'out',parsed.kind):null}
 const marker=info=>`[${TAG}]${JSON.stringify(info)}`;

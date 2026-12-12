@@ -27,7 +27,7 @@ from decimal import Decimal
 
 MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-IMPORT_TAG = "Finwealth import TK gia đình"
+IMPORT_TAG = "Home Wallet import TK gia đình"
 
 
 def amount(value):
@@ -209,7 +209,7 @@ def transaction_notes(*items):
 
 def operation_reference(value):
     digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
-    return f"finwealth-family-{digest}"
+    return f"homewallet-family-{digest}"
 
 
 def build_plan(sheets):
@@ -402,7 +402,7 @@ def create_accounts(api, sheets, debt_accounts, debt_openings, state, state_file
             "currency_code": "VND",
             "active": True,
             "include_net_worth": True,
-            "notes": "[FINWEALTH_IMPORT] TK gia đình.xlsx",
+            "notes": "[WALLET_IMPORT] TK gia đình.xlsx",
         }
         if sheet["opening"]:
             payload["opening_balance"] = str(sheet["opening"])
@@ -425,7 +425,7 @@ def create_accounts(api, sheets, debt_accounts, debt_openings, state, state_file
             "interest_period": "monthly",
             "active": True,
             "include_net_worth": True,
-            "notes": "[FINWEALTH_IMPORT] TK gia đình.xlsx",
+            "notes": "[WALLET_IMPORT] TK gia đình.xlsx",
         }
         if name in debt_openings:
             payload["opening_balance"] = str(debt_openings[name]["amount"])
@@ -454,7 +454,7 @@ def apply_debt_openings(api, debt_accounts, debt_openings, state, state_file):
             "interest_period": attributes.get("interest_period") or "monthly",
             "active": attributes.get("active", True),
             "include_net_worth": attributes.get("include_net_worth", True),
-            "notes": attributes.get("notes") or "[FINWEALTH_IMPORT] TK gia đình.xlsx",
+            "notes": attributes.get("notes") or "[WALLET_IMPORT] TK gia đình.xlsx",
             "opening_balance": str(opening["amount"]),
             "opening_balance_date": opening["date"],
         }

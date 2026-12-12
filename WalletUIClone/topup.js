@@ -1,7 +1,7 @@
 // Ví nguồn góp (vd. "cash bich", "cash giang"): người góp quỹ luôn bù đủ phần đã chi, nhưng không ghi từng lần nạp.
 // Mỗi tháng có một khoản thu "Góp quỹ" tự động bằng đúng phần chi vượt số dư, để ví không âm và thấy được ai góp bao nhiêu.
 const {norm,num,day}=require('./invest');
-const TOPUP_TAG='FINWEALTH_TOPUP';
+const TOPUP_TAG='WALLET_TOPUP';
 const markerPattern=new RegExp(`\\[${TOPUP_TAG}\\](\\{[^\\n]*\\})`);
 
 function parseTopUp(notes){const match=String(notes||'').match(markerPattern);if(!match)return null;try{const value=JSON.parse(match[1]);return /^\d{4}-\d{2}$/.test(value.month)?value:null}catch{return null}}

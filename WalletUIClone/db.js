@@ -370,9 +370,9 @@ function openDatabase(file){
     socialPerson(profileId){const row=db.prepare('SELECT birth,sex FROM social_people WHERE profile_id=?').get(profileId);return row?{birth:row.birth,sex:row.sex}:null},
     saveSocialPerson(profileId,{birth,sex}){upsertSocialPerson.run(profileId,birth,sex,new Date().toISOString())},
     socialSalaries(profileId){return db.prepare('SELECT id,from_month,salary,note FROM social_salaries WHERE profile_id=? ORDER BY from_month').all(profileId).map(row=>({id:row.id,fromMonth:row.from_month,salary:Number(row.salary),note:row.note||''}))},
-    // Dữ liệu thô cho Health Finwealth nhập tự động qua MCP (get_health_insurance_data): bảo hiểm con người (bỏ xe), hồ sơ
+    // Dữ liệu thô cho Health Home Wallet nhập tự động qua MCP (get_health_insurance_data): bảo hiểm con người (bỏ xe), hồ sơ
     // bồi thường, quyền lợi, số duyệt phân bổ vào quyền lợi, giá trị tài khoản mới nhất và BHXH. Cùng câu SQL Health từng
-    // đọc thẳng file này (mcp/health_finwealth/finwealth.py), để hai bên tính ra cùng một kết quả. Chỉ đọc, cả hộ.
+    // đọc thẳng file này (mcp/home_health/homewallet.py), để hai bên tính ra cùng một kết quả. Chỉ đọc, cả hộ.
     healthExport(){
       const all=sql=>db.prepare(sql).all().map(row=>({...row}));
       return {

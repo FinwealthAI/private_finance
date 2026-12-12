@@ -5,7 +5,7 @@
 // Ở đây chỉ thêm các chốt chặn thu hẹp hơn: chỉ GET, chỉ các đường dẫn trong danh sách cho phép, và chỉ hồ sơ nằm trong /api/profiles của phiên.
 const http=require('http');
 
-const SESSION_COOKIE='finwealth_session',PROFILE_COOKIE='finwealth_profile';
+const SESSION_COOKIE='homewallet_session',PROFILE_COOKIE='homewallet_profile';
 // Chỉ đọc. Không có đường nào ghi, nên lời nhắc độc hại nằm trong dữ liệu (diễn giải giao dịch, ghi chú...) cũng không làm gì được ngoài việc đọc thêm.
 const READ_PATHS=new Set(['/api/profiles','/api/health','/api/health/runway-scenario','/api/accounts','/api/transactions','/api/categories','/api/category-taxonomy','/api/category-rules','/api/budgets','/api/group-budget','/api/group/breakdown','/api/capital-report','/api/debt-report','/api/cards','/api/investments','/api/insurance','/api/insurance/health-export','/api/social-insurance','/api/upcoming','/api/bills','/api/goals','/api/goals/capacity','/api/goals/reservations','/api/goals/plan','/api/gifts/lookup']);
 // Đường đọc có tham số trong đường dẫn (chi tiết một mục tiêu / giao dịch).

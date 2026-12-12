@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vẽ lại logo Finwealth (chữ F trên nền gradient xanh–tím, giống logo-mark trong index.html) thành icon app.
+"""Vẽ lại logo Home Wallet (chữ F trên nền gradient xanh–tím, giống logo-mark trong index.html) thành icon app.
 
 Icon iOS phải là hình vuông đặc, không bo góc, không trong suốt: iOS tự bo góc khi hiển thị.
 Chạy:  python3 ios-app/make-icons.py   → ghi vào WalletUIClone/icons/

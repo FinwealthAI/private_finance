@@ -20,7 +20,7 @@ test('Dữ liệu mẫu: server.js đọc được DB mẫu và Firefly giả',{
   t.after(async()=>{server.kill();await firefly.close();fs.rmSync(dir,{recursive:true,force:true})});
   const call=(method,url,{profile,body,session=sample.SESSION_TOKENS.a}={})=>new Promise((resolve,reject)=>{
     const payload=body?JSON.stringify(body):null;
-    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',...(session?{Cookie:`finwealth_session=${session}${profile?`; finwealth_profile=${profile}`:''}`}:{}),...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+    const req=http.request({host:'127.0.0.1',port,path:url,method,headers:{Host:'localhost',...(session?{Cookie:`homewallet_session=${session}${profile?`; homewallet_profile=${profile}`:''}`}:{}),...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
       let raw='';res.on('data',chunk=>raw+=chunk);res.on('end',()=>{let parsed=null;try{parsed=JSON.parse(raw)}catch{}resolve({status:res.statusCode,body:parsed,raw,headers:res.headers})});
     });
     req.on('error',reject);if(payload)req.write(payload);req.end();

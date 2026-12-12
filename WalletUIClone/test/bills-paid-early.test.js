@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const billsLib=require('../bills');
 const upcoming=require('../upcoming');
 
-const marker=(bill,due)=>`[FINWEALTH_BILL_RUN]${JSON.stringify({bill,due})}`;
+const marker=(bill,due)=>`[WALLET_BILL_RUN]${JSON.stringify({bill,due})}`;
 
 test('paidRuns trả ngày giao dịch và kỳ đã trả',()=>{
   const runs=billsLib.paidRuns('2',[{id:'9',journalId:'9',date:'2026-11-27T09:59:00+07:00',notes:marker('2','2026-11-30')}],'2026-11-01','2026-11-30');
