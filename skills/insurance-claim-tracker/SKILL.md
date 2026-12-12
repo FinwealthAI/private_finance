@@ -21,7 +21,7 @@ Dữ liệu chỉ nằm trong app (SQLite của `wallet_ui`), **không đụng F
 
 ## Công cụ
 
-`scripts/insurance_claims.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập). Khi dữ liệu chạy trên máy chủ (finwealth-server), đặt `FINWEALTH_DOCKER_HOST=ssh://bot@100.106.119.10` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker). Mặc định chỉ xét hợp đồng `health` (`--kind` để đổi).
+`scripts/insurance_claims.py` chạy mã của app trong container `wallet_ui` (cần container đang chạy; không cần đăng nhập). Khi dữ liệu chạy trên máy chủ, đặt `FINWEALTH_DOCKER_HOST=ssh://<user>@IP-MAY-CHU` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker). Mặc định chỉ xét hợp đồng `health` (`--kind` để đổi).
 
 ```bash
 python3 scripts/insurance_claims.py contracts                          # hợp đồng, số hiệu quyền lợi (#id), loại hạn mức
@@ -38,7 +38,7 @@ Mã thoát 2 khi có mức GẤP, 1 khi lỗi đầu vào (thông báo lỗi nó
 ## Quy trình mỗi lần người dùng gửi thông báo
 
 1. **Đọc thông báo.** PDF/ảnh/thư gửi kèm trong chat. Cần lấy: người được bảo hiểm; số hồ sơ; ngày khám hoặc nhập viện và ngày ra viện; cơ sở y tế; chẩn đoán; số tiền yêu cầu; số tiền được duyệt; từng khoản được/không được duyệt và lý do; ngày duyệt. Một thư có thể gồm nhiều hồ sơ: mỗi hồ sơ một phần tử JSON. PDF có mật khẩu: xin bản đã mở, không đoán mật khẩu.
-2. **Chọn hợp đồng** bằng `contracts`: mỗi người một hợp đồng (Phan Huy Tín, Phan Tấn Vinh (ba), Lê Thị Lệ Ảnh (mẹ), Phan Hà Thiện Khôi (Sonic)); năm hợp đồng 01/10–30/09, riêng ba (Phan Tấn Vinh, hợp đồng #6, PJICO) là 01/12–30/11 và đã gia hạn cùng điều khoản đến 30/11/2027 ngay trong hợp đồng đó. Ngày khám ngoài hiệu lực thì không thuộc hợp đồng đó (hồ sơ vẫn ghi được nhưng không trừ hạn mức; script báo GẤP): hỏi người dùng hoặc nhập hợp đồng của năm tương ứng.
+2. **Chọn hợp đồng** bằng `contracts`: mỗi người một hợp đồng, tên hợp đồng là tên người được bảo hiểm như `contracts` liệt kê; năm hợp đồng ghi trong từng hợp đồng (có hợp đồng gia hạn cùng điều khoản ngay trong hợp đồng đó, `contracts` cho biết hiệu lực mới). Ngày khám ngoài hiệu lực thì không thuộc hợp đồng đó (hồ sơ vẫn ghi được nhưng không trừ hạn mức; script báo GẤP): hỏi người dùng hoặc nhập hợp đồng của năm tương ứng.
 3. **Phân bổ số được duyệt vào quyền lợi** (`lines`, tổng không vượt số được duyệt). Dùng tên quyền lợi hoặc `#id` từ `contracts`:
 
    | Khoản trên thông báo | Quyền lợi | `days` |
@@ -63,7 +63,7 @@ Mã thoát 2 khi có mức GẤP, 1 khi lỗi đầu vào (thông báo lỗi nó
 
    ```json
    {
-     "contract": "Phan Huy Tín",
+     "contract": "Nguyễn Văn A",
      "claimNo": "số hồ sơ trên thông báo (bỏ trống nếu không có)",
      "treatmentDate": "2026-11-02", "endDate": "2026-11-04", "approvedDate": "2026-11-20",
      "facility": "Tên cơ sở y tế", "diagnosis": "Chẩn đoán",

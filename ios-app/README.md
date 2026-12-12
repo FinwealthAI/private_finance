@@ -1,6 +1,6 @@
 # Finwealth cho iPhone
 
-App chỉ chứa **phần giao diện**. Dữ liệu, đăng nhập Firefly và toàn bộ logic vẫn chạy ở máy chủ `wallet_ui` trên finwealth-server; app mở giao diện từ máy chủ đó qua Tailscale (`http://IP-MAY-CHU:8081`). Nhờ vậy sửa giao diện chỉ cần rebuild container, không phải build lại app.
+App chỉ chứa **phần giao diện**. Dữ liệu, đăng nhập Firefly và toàn bộ logic vẫn chạy ở máy chủ `wallet_ui` trên máy chủ của bạn; app mở giao diện từ máy chủ đó qua Tailscale (`http://IP-MAY-CHU:8081`). Nhờ vậy sửa giao diện chỉ cần rebuild container, không phải build lại app.
 
 Điều kiện dùng app (cả hai cách bên dưới): **Tailscale trên iPhone đang bật** và **laptop đang chạy container `wallet_ui`**. Nếu không, app hiện trang "Không kết nối được" với nút Thử lại.
 
@@ -19,11 +19,11 @@ Dự án Xcode đã sinh sẵn trong `ios/` (Capacitor 8, Swift Package Manager,
 ```bash
 cd ios-app
 npm install          # tải @capacitor/*, Xcode cần thư mục node_modules
-npm run sync         # tạo www/ và đồng bộ vào ios/
+FINWEALTH_SERVER_URL=http://<địa chỉ máy chủ>:8081 npm run sync   # tạo capacitor.config.json, www/ và đồng bộ vào ios/
 npm run open         # mở Xcode
 ```
 
-Trong Xcode: chọn target **App** → **Signing & Capabilities** → chọn **Team** (Apple ID của bạn) → cắm iPhone → bấm Run. Bundle ID là `vn.finwealth.app`; nếu Xcode báo trùng, đổi thành ID riêng của bạn (đổi đồng thời `appId` trong `capacitor.config.json`).
+Trong Xcode: chọn target **App** → **Signing & Capabilities** → chọn **Team** (Apple ID của bạn) → cắm iPhone → bấm Run. Bundle ID là `vn.finwealth.app`; nếu Xcode báo trùng, đổi thành ID riêng của bạn (đổi đồng thời `appId` trong `capacitor.config.example.json` rồi chạy lại `npm run sync`).
 
 - Apple ID miễn phí: app chạy được trên máy của bạn nhưng **hết hạn sau 7 ngày**, phải Run lại từ Xcode.
 - Apple Developer Program (99 USD/năm): cài qua TestFlight, không hết hạn mỗi tuần.
@@ -31,7 +31,7 @@ Trong Xcode: chọn target **App** → **Signing & Capabilities** → chọn **T
 
 ## Đổi địa chỉ máy chủ
 
-Sửa `server.url` và `allowNavigation` trong `capacitor.config.json`, rồi `npm run sync` và Run lại. Địa chỉ phải có trong `ALLOWED_HOSTS` của `wallet-ui` (đặt ở `firefly-iii/docker-compose.override.yml`, hoặc `docker-compose.server.yml` trên máy chủ). `capacitor.config.json` là chỗ duy nhất của app iOS chứa địa chỉ máy chủ của bạn.
+`capacitor.config.json` là tệp riêng, không commit; tạo (hoặc đổi địa chỉ) bằng `FINWEALTH_SERVER_URL=http://<địa chỉ máy chủ>:8081 npm run sync`, từ `capacitor.config.example.json`, rồi Run lại. Địa chỉ phải có trong `ALLOWED_HOSTS` của `wallet-ui` (đặt ở `firefly-iii/docker-compose.override.yml`, hoặc `docker-compose.server.yml` trên máy chủ). `capacitor.config.json` là chỗ duy nhất của app iOS chứa địa chỉ máy chủ của bạn.
 
 ## Ghi chú kỹ thuật
 

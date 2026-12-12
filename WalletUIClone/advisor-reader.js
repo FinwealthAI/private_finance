@@ -44,7 +44,7 @@ function cookieValue(header,name){
 }
 const plain=text=>String(text||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').replace(/\s+/g,' ').toLowerCase().trim();
 
-// Số tài khoản, số thẻ, số điện thoại, số TK chứng khoán (vd 011C066203)... giữ 4 số cuối để còn phân biệt được.
+// Số tài khoản, số thẻ, số điện thoại, số TK chứng khoán (vd 022C123456)... giữ 4 số cuối để còn phân biệt được.
 // Không khớp chuỗi dính chữ cái phía trước (vd PAYOO-NTLONGCHAU58089, PAYOO-BACHHOAXANH36089) để không mất tên cửa hàng.
 const maskIdentifiers=text=>String(text??'').replace(/(?<![A-Za-z0-9])(?:\d{4}(?:[ -]\d{4}){2,3}|\d{2,4}[A-Za-z]\d{5,}|\d{9,19})(?![A-Za-z0-9])/g,value=>`***${value.replace(/\D/g,'').slice(-4)}`);
 

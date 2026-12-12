@@ -203,7 +203,7 @@ test('Vay nội bộ qua HTTP server: phân quyền theo nhóm, tự tạo sổ 
     profiles:[
       {id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'},
       {id:P.madam,name:'Madam',token:T.madam,contributor:'Madam'},
-      {id:P.house,name:'Gia đình Sonic',token:T.house,common:true,contributor:'Gia đình Sonic'},
+      {id:P.house,name:'Gia đình Bin',token:T.house,common:true,contributor:'Gia đình Bin'},
       {id:P.fund,name:'Quỹ đen',token:T.fund,fund:true,fundOwner:P.boss,contributor:'Quỹ đen'},
       {id:P.other,name:'Ngoài nhóm',token:T.other,contributor:'Ngoài nhóm'}
     ],
@@ -240,12 +240,12 @@ test('Vay nội bộ qua HTTP server: phân quyền theo nhóm, tự tạo sổ 
     const bossOpts=await call('GET','/api/internal-loan/options',{session:'boss',profile:P.boss});
     assert.equal(bossOpts.status,200,bossOpts.raw);
     const bossPartnerIds=bossOpts.body.data.partners.map(p=>p.profileId).sort();
-    assert.deepEqual(bossPartnerIds,[P.fund,P.house,P.madam],'Boss thấy Madam, Gia đình Sonic và Quỹ đen; không thấy chính mình và Ngoài nhóm');
+    assert.deepEqual(bossPartnerIds,[P.fund,P.house,P.madam],'Boss thấy Madam, Gia đình Bin và Quỹ đen; không thấy chính mình và Ngoài nhóm');
 
     const madamOpts=await call('GET','/api/internal-loan/options',{session:'madam',profile:P.madam});
     assert.equal(madamOpts.status,200,madamOpts.raw);
     const madamPartnerIds=madamOpts.body.data.partners.map(p=>p.profileId).sort();
-    assert.deepEqual(madamPartnerIds,[P.boss,P.house],'Madam chỉ thấy Boss và Gia đình Sonic, tuyệt đối không thấy Quỹ đen hay Ngoài nhóm');
+    assert.deepEqual(madamPartnerIds,[P.boss,P.house],'Madam chỉ thấy Boss và Gia đình Bin, tuyệt đối không thấy Quỹ đen hay Ngoài nhóm');
 
     // Madam cố gửi yêu cầu vay nội bộ tới Quỹ đen → bị chặn 400
     const forbidden=await call('POST','/api/internal-loan',{session:'madam',profile:P.madam,body:{uiType:'lend',partnerProfileId:P.fund,localAccountId:'20',partnerAccountId:'40',amount:1e6,date:'2026-11-20'}});
@@ -344,7 +344,7 @@ test('Vay nội bộ qua HTTP server: phân quyền theo nhóm, tự tạo sổ 
     assert.equal(firefly.txns.has(upgraded.body.data.to.id),false,'chân cũ bên Madam đã được thay');
   });
 
-  await t.test('Tạo tài khoản thanh khoản mới (POST /api/asset-accounts) ở hồ sơ chung Sonic House và chặn trùng tên',async()=>{
+  await t.test('Tạo tài khoản thanh khoản mới (POST /api/asset-accounts) ở hồ sơ chung Bin House và chặn trùng tên',async()=>{
     const res=await call('POST','/api/asset-accounts',{session:'boss',profile:P.house,body:{name:'Quỹ chi tiêu gia đình',accountRole:'defaultAsset',openingBalance:0,openingDate:'2026-11-30',includeNetWorth:true}});
     assert.equal(res.status,201,res.raw);
     assert.equal(res.body.data.name,'Quỹ chi tiêu gia đình');

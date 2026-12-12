@@ -221,7 +221,7 @@ test('P1.4: phát hiện trùng 2 mức: không bỏ chọn false positive cùng
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
     const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
     const res=await mcpTools.runTool('propose_transactions',{entries:[
-      {date:'2026-11-29',amount:35000,uiType:'expense',description:'bánh ướt Sonic',category:'Con cái',source:'VPB'},
+      {date:'2026-11-29',amount:35000,uiType:'expense',description:'bánh ướt Bin',category:'Con cái',source:'VPB'},
       {date:'2026-11-29',amount:100000,uiType:'expense',description:'nạp đt',category:'Dịch vụ sinh hoạt',source:'VPB'},
       {date:'2026-11-29',amount:50000,uiType:'expense',description:'Grab về Đám cưới',category:'Đi lại',source:'VPB'},
       {date:'2026-11-29',amount:13000,uiType:'expense',description:'grab đi học',category:'Đi lại',source:'VPB'},
@@ -267,7 +267,7 @@ test('P1.5 & P1.6: hỗ trợ lô > 60 khoản (MAX_ITEMS=200) và confirm_propo
 test('P2.7: maskIdentifiers không che nhầm tên merchant PAYOO-NTLONGCHAU58089, vẫn che số TK/thẻ/CK',()=>{
   assert.equal(maskIdentifiers('PAYOO-NTLONGCHAU58089'),'PAYOO-NTLONGCHAU58089');
   assert.equal(maskIdentifiers('PAYOO-BACHHOAXANH36089'),'PAYOO-BACHHOAXANH36089');
-  assert.equal(maskIdentifiers('Chuyển 011C066203 và 0912345678901'),'Chuyển ***6203 và ***8901');
+  assert.equal(maskIdentifiers('Chuyển 022C123456 và 0912345678901'),'Chuyển ***3456 và ***8901');
   assert.equal(maskIdentifiers('Thẻ 4111-2222-3333-6209 và 4111 2222 3333 6209'),'Thẻ ***6209 và ***6209');
   assert.equal(maskIdentifiers('Ăn trưa 150000 VPB_70'),'Ăn trưa 150000 VPB_70');
 });
@@ -332,7 +332,7 @@ test('Chi hộ: propose_transactions với reimburseFor lập đủ 2 bút toán
     const reader=createReader({port:wallet.port,cookieHeader:cookie});
     const ctx={reader,today:'2026-11-29',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
     const res=await mcpTools.runTool('propose_transactions',{createDebtIfMissing:true,entries:[
-      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Mua sữa Sonic',category:'Con cái',subcategory:'Sữa',source:'VPB',reimburseFor:'Boss'},
+      {date:'2026-11-29',amount:500000,uiType:'expense',description:'Mua sữa Bin',category:'Con cái',subcategory:'Sữa',source:'VPB',reimburseFor:'Boss'},
       {date:'2026-11-29',amount:300000,uiType:'expense',description:'Mua vé xe',category:'Đi lại',source:'VPB',reimburseFor:'Huy'}
     ]},ctx);
     assert.equal(res.isError,false,res.content);

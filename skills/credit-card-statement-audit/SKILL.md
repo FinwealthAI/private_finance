@@ -17,7 +17,7 @@ Mục tiêu: mỗi khi người dùng gửi sao kê thẻ, (1) **kiểm tra các
 
 ## Công cụ
 
-`scripts/card_statements.py` (cần `pdftotext`, `docker`, container `wallet_ui` đang chạy). Chạy từ thư mục skill. Khi dữ liệu chạy trên máy chủ (finwealth-server), đặt `FINWEALTH_DOCKER_HOST=ssh://bot@100.106.119.10` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker).
+`scripts/card_statements.py` (cần `pdftotext`, `docker`, container `wallet_ui` đang chạy). Chạy từ thư mục skill. Khi dữ liệu chạy trên máy chủ, đặt `FINWEALTH_DOCKER_HOST=ssh://<user>@IP-MAY-CHU` để `docker exec` chạy trên container `wallet_ui` của máy chủ (cần SSH qua Tailscale và quyền docker).
 
 ```bash
 CARD_PDF_PASSWORD=... python3 scripts/card_statements.py parse "sao-ke.pdf" --out /tmp/…/monthly.json   # sao kê giao dịch

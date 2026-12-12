@@ -14,7 +14,7 @@ function startMultiProfileWallet(){
   let nextId=500;
   const accountsByProfile={
     madam:[{id:'101',name:'Ví Madam',typeLabel:'defaultAsset',balance:10e6,active:true}],
-    'sonic-house':[{id:'201',name:'Tài khoản chung',typeLabel:'defaultAsset',balance:50e6,active:true}],
+    'bin-house':[{id:'201',name:'Tài khoản chung',typeLabel:'defaultAsset',balance:50e6,active:true}],
     primary:[{id:'301',name:'Ví Boss',typeLabel:'defaultAsset',balance:30e6,active:true}]
   };
   const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body))};
@@ -30,8 +30,8 @@ function startMultiProfileWallet(){
         profiles:[
           {id:'madam',name:'Madam',common:false,fund:false},
           {id:'primary',name:'Boss',shared:true,common:false,fund:false},
-          {id:'sonic-house',name:'Sonic House',shared:true,common:true,fund:false},
-          {id:'family-all',name:'Cả nhà',group:true,members:['Madam','Boss','Sonic House'],memberProfiles:[{id:'madam',name:'Madam',fund:false},{id:'primary',name:'Boss',fund:false},{id:'sonic-house',name:'Sonic House',fund:false}]}
+          {id:'bin-house',name:'Bin House',shared:true,common:true,fund:false},
+          {id:'family-all',name:'Cả nhà',group:true,members:['Madam','Boss','Bin House'],memberProfiles:[{id:'madam',name:'Madam',fund:false},{id:'primary',name:'Boss',fund:false},{id:'bin-house',name:'Bin House',fund:false}]}
         ]
       }});
       if(url.pathname==='/api/accounts'){
@@ -67,9 +67,9 @@ test('1. list_scopes: current và shared-profile common:true → readOnly:false;
     const byId=Object.fromEntries(data.available.map(item=>[item.id,item]));
     assert.equal(byId.madam.kind,'profile');
     assert.equal(byId.madam.readOnly,false);
-    assert.equal(byId['sonic-house'].kind,'shared-profile');
-    assert.equal(byId['sonic-house'].common,true);
-    assert.equal(byId['sonic-house'].readOnly,false,'hồ sơ chung common:true phải ghi được');
+    assert.equal(byId['bin-house'].kind,'shared-profile');
+    assert.equal(byId['bin-house'].common,true);
+    assert.equal(byId['bin-house'].readOnly,false,'hồ sơ chung common:true phải ghi được');
     assert.equal(byId.primary.kind,'shared-profile');
     assert.equal(byId.primary.readOnly,true,'hồ sơ cá nhân thành viên khác vẫn readOnly:true');
     assert.equal(byId['family-all'].kind,'group');
@@ -77,30 +77,30 @@ test('1. list_scopes: current và shared-profile common:true → readOnly:false;
   }finally{await wallet.close()}
 });
 
-test('2. propose_transactions(scope: "Sonic House") + confirm_proposal: validate và ghi đúng vào hồ sơ chung',async()=>{
+test('2. propose_transactions(scope: "Bin House") + confirm_proposal: validate và ghi đúng vào hồ sơ chung',async()=>{
   const wallet=await startMultiProfileWallet();
   try{
     const reader=createReader({port:wallet.port,cookieHeader:cookie,defaultScope:'auto'});
     const ctx={reader,today:'2026-11-30',proposals:{store:actions.createProposalStore(),email:'madam@test'}};
-    // Dùng tài khoản của Madam khi scope="Sonic House" phải bị từ chối (chứng minh validate theo đúng tenant Sonic House)
-    const wrongAcct=await mcpTools.runTool('propose_transactions',{scope:'Sonic House',entries:[
+    // Dùng tài khoản của Madam khi scope="Bin House" phải bị từ chối (chứng minh validate theo đúng tenant Bin House)
+    const wrongAcct=await mcpTools.runTool('propose_transactions',{scope:'Bin House',entries:[
       {date:'2026-11-30',amount:5000000,uiType:'expense',description:'Tiền thuê nhà',category:'Nhà cửa',source:'Ví Madam'}
     ]},ctx);
     assert.equal(wrongAcct.isError,true);
     assert.match(wrongAcct.content,/Không có tài khoản nguồn/);
 
-    // Dùng tài khoản của Sonic House → propose & confirm thành công, ghi vào profile sonic-house
-    const proposed=await mcpTools.runTool('propose_transactions',{scope:'Sonic House',entries:[
+    // Dùng tài khoản của Bin House → propose & confirm thành công, ghi vào profile bin-house
+    const proposed=await mcpTools.runTool('propose_transactions',{scope:'Bin House',entries:[
       {date:'2026-11-30',amount:5000000,uiType:'expense',description:'Tiền thuê nhà',category:'Nhà cửa',subcategory:'Thuê nhà',source:'Tài khoản chung'}
     ]},ctx);
     assert.equal(proposed.isError,false,proposed.content);
-    assert.equal(proposed.scopeName,'Sonic House');
+    assert.equal(proposed.scopeName,'Bin House');
     const {proposalId}=parseJson(proposed.content);
     const confirmed=await mcpTools.runTool('confirm_proposal',{proposal_id:proposalId},ctx);
     assert.equal(confirmed.isError,false,confirmed.content);
-    assert.equal(confirmed.scopeName,'Sonic House');
+    assert.equal(confirmed.scopeName,'Bin House');
     assert.equal(wallet.writes.length,1);
-    assert.equal(wallet.writes[0].profile,'sonic-house','phải ghi vào hồ sơ chung sonic-house, không ghi nhầm sang madam');
+    assert.equal(wallet.writes[0].profile,'bin-house','phải ghi vào hồ sơ chung bin-house, không ghi nhầm sang madam');
     assert.equal(wallet.writes[0].body.sourceId,'201');
   }finally{await wallet.close()}
 });

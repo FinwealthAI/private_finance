@@ -18,7 +18,7 @@ Use `scripts/family_expense_sync.py` for deterministic Firefly reads, duplicate 
 - Source profile defaults to `primary`; accept only withdrawal transactions whose category is `Quỹ gia đình` after accent/case normalization.
 - Target profile defaults to `Tài khoản Gia đình` and target asset account to `cash boss`.
 - Preserve the source transaction's exact date/time, amount, and description. Ordinary rows become withdrawals from `cash boss` to `Chi tiêu khác`.
-- A source row whose normalized description is exactly `Quỹ sonic` is the established monthly education-fund movement: create an internal transfer from `cash boss` to `quỹ khuyến học`, regardless of whether the amount is exactly 5 million. Do not apply this rule to other descriptions merely because their amount is similar.
+- A source row whose normalized description matches a key in `family-sync.local.json` (`special_transfers`, in the private config folder next to `category-rules.local.json`) is an established recurring internal movement (for example a child's education fund): create an internal transfer from `cash boss` to the configured destination account, regardless of the amount. Do not apply this rule to other descriptions merely because their amount is similar. No file means no such rule.
 - Infer the parent and child categories from the description, using labeled `cash boss` history from 2025–2026. Never infer either level from amount alone.
 - The child category must come from `WalletUIClone/category-taxonomy.json`, which reflects the actual parent-child pairs in `TK gia đình.xlsx`. Store the parent in Firefly `category_name` and the child in a `finwealth-subcategory:<name>` tag. An empty child is valid after review when the Excel taxonomy has children but the description is ambiguous.
 - Scope work to 2025–2026 unless the user explicitly chooses another period in a later request. Do not interpret “sync” as permission to backfill both years.
@@ -29,15 +29,15 @@ Use `scripts/family_expense_sync.py` for deterministic Firefly reads, duplicate 
 Luật từ khóa nằm ở `WalletUIClone/category-rules.json`, dùng chung với app (gợi ý hạng mục khi nhập tay, rà soát hằng tháng, cố vấn/MCP). Sửa luật ở file đó, không viết cứng trong script. Luật xét theo thứ tự, luật đầu tiên khớp thắng. Các quyết định chính (cập nhật 19/11/2026):
 
 - **Tiền đi đám người khác, theo dịp** (chốt 19/11/2026): đám cưới, đám hỏi → `Lễ nghĩa` ➔ `Weddings`; đám tang, viếng, phúng điếu, đi giỗ nhà người khác, thăm ốm → `Lễ nghĩa` ➔ `Thăm hỏi`; thôi nôi, đầy tháng, tân gia, mừng thọ → `Lễ nghĩa` ➔ `Biếu tặng`. Riêng **kỉ niệm ngày cưới** của hai vợ chồng vào `Tình yêu`. "Cuối năm/cuối tuần" không phải "cưới".
-- **Thờ cúng là việc nhà mình**: cúng rằm, mùng một, giỗ nhà mình, đồ cúng → `Nhà cửa` ➔ `Thờ cúng` (không còn thuộc Lễ nghĩa). Chi phí tổ chức dịp của nhà mình theo đối tượng (thôi nôi Sonic → `Con cái`). Xe, thuê đồ đi đám giữ ở `Đi lại` / `Trang phục`.
+- **Thờ cúng là việc nhà mình**: cúng rằm, mùng một, giỗ nhà mình, đồ cúng → `Nhà cửa` ➔ `Thờ cúng` (không còn thuộc Lễ nghĩa). Chi phí tổ chức dịp của nhà mình theo đối tượng (thôi nôi của con → `Con cái`). Xe, thuê đồ đi đám giữ ở `Đi lại` / `Trang phục`.
 - **Đãi cả nhà** (mời đại gia đình): `Lễ nghĩa` ➔ `Big Family`. `Lễ nghĩa` là tên mới của `Hiếu hỉ` (đổi ngày 18/11/2026).
 - **Cả nhà đi ăn ngoài** ("cả nhà ăn ...", "ăn chay cả nhà", "ăn dimsum cùng gia đình"): `Ăn tiệm`, KHÔNG phải `Lễ nghĩa`.
-- **Khám, tiêm vắc xin, chích ngừa, thuốc của Sonic**: `Con cái` (để trống hạng mục con; luật này đứng trước luật `Sức khỏe`).
+- **Khám, tiêm vắc xin, chích ngừa, thuốc của con**: `Con cái` (để trống hạng mục con; luật này đứng trước luật `Sức khỏe`).
 - **Điện thoại, laptop, máy tính bảng, PC, màn hình, tai nghe, chuột, bàn phím**: `Đồ công nghệ`. Quà cho ba mẹ vẫn vào `Phụng dưỡng ba mẹ` (luật Phụng dưỡng đứng trước).
-- **Mọi khoản chi cho ba mẹ hai bên** (ba Vinh, mẹ Ảnh, mẹ Thoả, ba Thê, ba mẹ vợ; tiền gửi, khám bệnh, quà, lì xì, tiền điện / chi phí nhà Tây Ninh, điện thoại cho ba vợ): `Phụng dưỡng ba mẹ` (không có hạng mục con). Bảo hiểm cho ba mẹ vẫn để `Bảo hiểm`; cho ba mẹ vay / trả nợ ba mẹ vẫn là vay nợ.
+- **Mọi khoản chi cho ba mẹ hai bên** (ba mẹ ruột, ba mẹ vợ/chồng; tiền gửi, khám bệnh, quà, lì xì, tiền điện / chi phí nhà ở quê, điện thoại cho ba mẹ; tên gọi riêng khai trong `category-rules.local.json`): `Phụng dưỡng ba mẹ` (không có hạng mục con). Bảo hiểm cho ba mẹ vẫn để `Bảo hiểm`; cho ba mẹ vay / trả nợ ba mẹ vẫn là vay nợ.
 - **Từ thiện, cúng dường, vé số, việc tốt chung chung** (trước đây "Pay it forward"): `Từ thiện`. Nhậu / ăn với bạn bè: `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
 - **Phí tài khoản AI / công cụ AI** (Claude AI, ChatGPT...): `Phát triển bản thân` ➔ `Học hành`.
-- **Đãi ăn trưa / liên hoan team Eco / nhân viên / đồng nghiệp**: `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
+- **Đãi ăn trưa / liên hoan team / nhân viên / đồng nghiệp**: `Phát triển bản thân` ➔ `Giao lưu, quan hệ`.
 - **Ăn ngoài (nhà hàng, quán, bún bò, ăn trưa/tối bên ngoài)**: `Ăn tiệm` (cafe bên ngoài: `Ăn tiệm` ➔ `Cafe`). Đi chợ/siêu thị, thực phẩm, đồ ăn mua về: `Ăn ở nhà` (tên mới của `Ăn uống`, đổi ngày 18/11/2026).
 - **Phí giữ xe / gửi xe ô tô, xe máy**: `Đi lại` ➔ `Gửi xe`. **Đi metro**: `Đi lại`. **Đăng kiểm**: `Đi lại` ➔ `Sửa chữa, bảo dưỡng xe`.
 - **Nạp tiền điện thoại**: `Dịch vụ sinh hoạt` ➔ `Điện thoại di động`. **Phí quản lý chung cư**: `Dịch vụ sinh hoạt`.
@@ -74,7 +74,7 @@ Luật từ khóa nằm ở `WalletUIClone/category-rules.json`, dùng chung v�
 
 7. Report created/skipped/failed counts. If any failure occurs, stop; a rerun of the same plan is safe because completed rows are detected by external ID.
 
-When a previously imported exact `Quỹ sonic` row must be corrected from an expense to the established transfer, reconcile only explicitly reviewed source journal IDs:
+When a previously imported row matching a configured `special_transfers` description must be corrected from an expense to the established transfer, reconcile only explicitly reviewed source journal IDs:
 
 ```bash
 python3 scripts/family_expense_sync.py reconcile-transfers \

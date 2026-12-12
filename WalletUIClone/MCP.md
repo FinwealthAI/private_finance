@@ -36,7 +36,7 @@ docker compose up -d --build wallet-mcp
 docker logs wallet_mcp --tail 3     # "Finwealth MCP listening on 0.0.0.0:8090"
 ```
 
-`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (bản chính hiện ở finwealth-server: `IP-MAY-CHU:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Finwealth ít nhất một lần (để chụp quyền).
+`wallet-ui` không cần build lại. Dịch vụ nghe ở `127.0.0.1:8082` và địa chỉ Tailscale của máy chạy stack (vd. `IP-MAY-CHU:8082`), chung tệp SQLite `import/db` với wallet-ui. Điều kiện: email đã đăng nhập Finwealth ít nhất một lần (để chụp quyền).
 
 ## Tạo kết nối
 
@@ -74,7 +74,7 @@ docker exec -it wallet_mcp node mcp-admin.js audit --limit 50
 
 Các nền tảng thay đổi giao diện thường xuyên; các bước trên theo tài liệu của họ tại thời điểm viết.
 
-Ví dụ dùng địa chỉ Tailscale của finwealth-server (`IP-MAY-CHU`), nơi đang chạy bản chính; máy khác trong tailnet nối thẳng vào đó. Ngay trên máy chủ thì dùng `127.0.0.1:8082`.
+Ví dụ dùng địa chỉ Tailscale của máy chủ (`IP-MAY-CHU`), nơi chạy bản chính; máy khác trong tailnet nối thẳng vào đó. Ngay trên máy chủ thì dùng `127.0.0.1:8082`.
 
 **Claude Desktop / Cursor (stdio).** Cầu nối `mcp-stdio.js` chạy trên máy bạn, chuyển tiếp tới máy chủ qua HTTP kèm token:
 

@@ -82,13 +82,13 @@
                             <span class="label">Góp vốn</span>
                         </div>
                     </button>
-                    <button class="add-note-btn capital-btn" id="openFund" hidden title="Chuyển tiền giữa Boss và Quỹ đen (ghi hai bút toán ở hai hồ sơ)">
+                    <button class="add-note-btn capital-btn" id="openFund" hidden title="Chuyển tiền giữa hồ sơ cá nhân và quỹ riêng của mình (ghi hai bút toán ở hai hồ sơ)">
                         <div class="add-note-main">
                             <i data-lucide="arrow-left-right"></i>
                             <span class="label">Chuyển nội bộ</span>
                         </div>
                     </button>
-                    <button class="add-note-btn capital-btn" id="openBalance" title="Cân bằng tiểu khoản hai chiều: chuyển nội bộ giữa quỹ đen và tài khoản Boss khi một bên đang âm">
+                    <button class="add-note-btn capital-btn" id="openBalance" title="Cân bằng tiểu khoản hai chiều: chuyển nội bộ giữa quỹ riêng và tài khoản của chủ quỹ khi một bên đang âm">
                         <div class="add-note-main">
                             <i data-lucide="scale"></i>
                             <span class="label">Cân bằng</span>
@@ -385,7 +385,7 @@
                                     
                                 </div>
                                 <div class="wfilter-right">
-                                    <button type="button" class="btn-save subaccount-btn" id="openSubaccount" title="Tạo tài khoản là một phần của tài khoản ngân hàng bên hồ sơ chủ quỹ (ví dụ VIB_quỹ đen thuộc VIB)"><i data-lucide="split"></i> Thêm tiểu khoản</button>
+                                    <button type="button" class="btn-save subaccount-btn" id="openSubaccount" title="Tạo tài khoản là một phần của tài khoản ngân hàng bên hồ sơ chủ quỹ (ví dụ VIB_quỹ riêng thuộc VIB)"><i data-lucide="split"></i> Thêm tiểu khoản</button>
                                     <button type="button" class="icon-action-btn" data-refresh-page title="Làm mới" aria-label="Làm mới danh sách tài khoản"><svg class="refresh-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></button>
                                     <button type="button" class="primary-action-btn" id="openAddAccount"><i data-lucide="plus"></i> Thêm tài khoản</button>
                                 </div>
@@ -1188,7 +1188,7 @@
                                     <select class="form-select" id="txnReimburseDebt"><option value="">Chọn đối tượng được chi hộ...</option></select>
                                     <button type="button" class="new-debtor-open" id="txnNewReimburseDebtorOpen">+ Tạo người vay mới</button>
                                     <div class="new-debtor-form" id="txnNewReimburseDebtorForm" hidden>
-                                        <input type="text" class="form-input" id="txnNewReimburseDebtorName" maxlength="100" autocomplete="off" placeholder="Tên người được chi hộ (vd. Huy, Boss)" aria-label="Tên đối tượng chi hộ">
+                                        <input type="text" class="form-input" id="txnNewReimburseDebtorName" maxlength="100" autocomplete="off" placeholder="Tên người được chi hộ (vd. Minh, chị Hai)" aria-label="Tên đối tượng chi hộ">
                                         <button type="button" class="new-debtor-save" id="txnNewReimburseDebtorSave">Tạo</button>
                                         <button type="button" class="new-debtor-cancel" id="txnNewReimburseDebtorCancel">Hủy</button>
                                     </div>
@@ -1373,7 +1373,7 @@
                         <div class="form-row"><label for="tradeQty" id="tradeQtyLabel">Số lượng</label><input type="number" class="form-input" id="tradeQty" min="0" step="any" placeholder="0"><small class="form-hint" id="tradeQtyHint"></small></div>
                         <div class="form-row"><label for="tradePrice" id="tradePriceLabel">Giá</label><div class="amount-input"><input type="number" id="tradePrice" min="0" step="any" placeholder="0"><span class="currency">đ</span></div><small class="form-hint" id="tradePriceHint"></small></div>
                         <div class="form-row"><label for="tradeDate">Ngày</label><input type="date" class="form-input" id="tradeDate"></div>
-                        <div class="form-row" id="tradeNoteRow" hidden><label for="tradeNote">Ghi chú</label><input type="text" class="form-input" id="tradeNote" placeholder="Ví dụ: Ông bà ngoại tặng Sonic thôi nôi" autocomplete="off" maxlength="150"></div>
+                        <div class="form-row" id="tradeNoteRow" hidden><label for="tradeNote">Ghi chú</label><input type="text" class="form-input" id="tradeNote" placeholder="Ví dụ: Ông bà ngoại tặng bé thôi nôi" autocomplete="off" maxlength="150"></div>
                         <div class="form-row"><label for="tradeCounterpart" id="tradeCounterpartLabel">Tài khoản</label><select class="form-select" id="tradeCounterpart"></select></div>
                         <div class="invest-preview" id="tradePreview"></div>
                     </div>
@@ -1696,7 +1696,7 @@
             <div class="modal-overlay" id="fundModal">
                 <div class="modal-box">
                     <div class="modal-header">
-                        <h3>Chuyển nội bộ Boss ⇄ Quỹ đen</h3>
+                        <h3>Chuyển nội bộ hồ sơ cá nhân ⇄ quỹ riêng</h3>
                         <button class="modal-close" id="closeFund"><i data-lucide="x"></i></button>
                     </div>
                     <div class="modal-body">
@@ -1725,7 +1725,7 @@
                             <input type="date" class="form-input" id="fundDate">
                         </div>
                         <div class="form-row">
-                            <label>Ghi chú (chỉ hiện ở phía Quỹ đen, không bắt buộc)</label>
+                            <label>Ghi chú (chỉ hiện ở phía quỹ riêng, không bắt buộc)</label>
                             <input type="text" class="form-input" id="fundNote" maxlength="200" placeholder="VD: Tiền thưởng ngoài lương">
                         </div>
                         <small class="form-hint" id="fundHint"></small>
@@ -1830,7 +1830,7 @@
                     <div class="modal-body">
                         <div class="profile-security-note"><i data-lucide="shield-check"></i><span>Token chỉ được lưu ở backend Personal Finwealth và không được gửi trả lại trình duyệt.</span></div>
                         <div class="form-row"><label>Tên hồ sơ</label><input class="form-input" id="profileName" type="text" maxlength="60" placeholder="Ví dụ: Tài khoản gia đình"></div>
-                        <div class="form-row"><label>Tên người góp (hiện ở nhãn và nguồn Góp vốn)</label><input class="form-input" id="profileContributor" type="text" maxlength="30" placeholder="Ví dụ: Boss, Madam (để trống nếu là hồ sơ chung)"></div>
+                        <div class="form-row"><label>Tên người góp (hiện ở nhãn và nguồn Góp vốn)</label><input class="form-input" id="profileContributor" type="text" maxlength="30" placeholder="Ví dụ: Chồng, Vợ (để trống nếu là hồ sơ chung)"></div>
                         <div class="form-row"><label class="check-row"><input type="checkbox" id="profileCommon"> Đây là hồ sơ chung của gia đình (nhận Góp vốn)</label></div>
                         <div class="form-row"><label>Personal Access Token</label><textarea class="form-input profile-token-input" id="profileToken" autocomplete="off" spellcheck="false" placeholder="Dán token mới từ Firefly"></textarea><small class="form-hint" id="profileTokenHint">Tạo token trong Firefly của người dùng cần kết nối.</small></div>
                     </div>

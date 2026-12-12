@@ -18,7 +18,7 @@ const freePort=()=>new Promise(resolve=>{const probe=http.createServer();probe.l
 test('Tài khoản gắn mục tiêu: kiểm trùng mọi phạm vi, link tới tài khoản đã xóa, goal-links.js',{timeout:120_000},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fw-goal-links-')),dbFile=path.join(dir,'wallet.db'),profilesFile=path.join(dir,'profiles.json');
   fs.writeFileSync(profilesFile,JSON.stringify({profiles:[
-    {id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'},{id:P.house,name:'Sonic House',token:T.house,common:true},
+    {id:P.boss,name:'Boss',token:T.boss,contributor:'Boss'},{id:P.house,name:'Bin House',token:T.house,common:true},
     {id:P.fund,name:'Quỹ đen',token:T.fund,fund:true,fundOwner:P.boss},{id:P.madam,name:'Madam',token:T.madam,contributor:'Madam'}
   ],groups:[{id:P.family,name:'Cả nhà',members:[P.boss,P.house,P.madam]}]}));
   for(const name of ['gold-price.json','fx-rates.json'])fs.writeFileSync(path.join(dir,name),'{}');

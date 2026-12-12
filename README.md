@@ -9,23 +9,23 @@ Quản lý tài chính gia đình trên Firefly III, có giao diện riêng Finw
 | `skills/` | Kỹ năng Claude Code: đối chiếu sao kê thẻ, bảo hiểm, nhập chi tiêu gia đình |
 
 ## Chạy lại ở máy mới (hoặc cho người khác dùng)
-Code không chứa dữ liệu, tên người nhà, IP hay tên máy của ai. Mọi phần riêng nằm ở các chỗ sau, đều không vào git
-(trừ app iOS):
+Code không chứa dữ liệu, tên người nhà, IP hay tên máy của ai. Mọi phần riêng nằm ở các chỗ sau, đều không vào git.
+Bản clone mới: chạy `firefly-iii/init-local.sh` trước (tạo các tệp còn thiếu từ tệp mẫu, không ghi đè tệp đã có):
 
 | Chỗ | Chứa gì | Tạo từ |
 |---|---|---|
-| `firefly-iii/.env`, `firefly-iii/.db.env` | Cấu hình Firefly III và cơ sở dữ liệu | `database.env` và tài liệu Firefly III |
-| `firefly-iii/import/token.txt`, `import/profiles.json`, `import/db/` | Token Firefly, danh sách hồ sơ/nhóm, SQLite của Finwealth | Tạo tay (xem `WalletUIClone/README.md`) |
-| `firefly-iii/import/anthropic.env`, `import/wallet-mail.env` | Khoá cố vấn AI, tài khoản SMTP (tuỳ chọn) | Tạo tay, quyền 600 |
+| `firefly-iii/.env`, `firefly-iii/.db.env` | Cấu hình Firefly III và cơ sở dữ liệu | `firefly-iii/init-local.sh` (từ `.env.example`, `.db.env.example`, sinh sẵn khoá) |
+| `firefly-iii/import/token.txt`, `import/profiles.json`, `import/db/` | Token Firefly, danh sách hồ sơ/nhóm, SQLite của Finwealth | `firefly-iii/init-local.sh` tạo khung trống; dán token theo `WalletUIClone/README.md` |
+| `firefly-iii/import/anthropic.env`, `import/wallet-mail.env` | Khoá cố vấn AI, tài khoản SMTP (tuỳ chọn) | Chép từ `firefly-iii/import.example/`, quyền 600 |
 | `firefly-iii/docker-compose.override.yml` | Tên máy, IP Tailscale, địa chỉ công khai | `docker-compose.override.example.yml` |
-| `firefly-iii/import/config/health-config.local.json` | Ví nguồn góp, quỹ có mục đích riêng, tài khoản đầu tư... của bạn | Chỉ ghi các khoá muốn đổi so với `WalletUIClone/health-config.json` |
+| `firefly-iii/import/config/health-config.local.json` | Ví nguồn góp, quỹ có mục đích riêng, tài khoản đầu tư... của bạn | Chép `import.example/config/health-config.local.example.json`; chỉ ghi các khoá muốn đổi so với `WalletUIClone/health-config.json` |
 | `firefly-iii/import/config/category-rules.local.json` | Luật hạng mục theo tên người nhà, nơi chốn của bạn | Chép `WalletUIClone/category-rules.json` rồi sửa (mảng `rules` thay toàn bộ) |
-| `ios-app/capacitor.config.json` | Địa chỉ máy chủ cho app iOS (nằm trong git vì Capacitor cần tệp tĩnh) | Sửa `server.url`, `allowNavigation` |
+| `ios-app/capacitor.config.json` | Địa chỉ máy chủ cho app iOS | `FINWEALTH_SERVER_URL=http://<máy chủ>:8081 npm run sync` (từ `capacitor.config.example.json`) |
 
 Hai tệp `*.local.json` đè lên tệp mặc định cùng tên (object gộp theo khoá, mảng thay hẳn; xem `WalletUIClone/local-config.js`).
 Sau đó `cd firefly-iii && docker compose up -d --build`. Không có tệp override thì ứng dụng chỉ nghe ở `127.0.0.1:8081`
 (MCP `:8082`); có tệp override thì thêm địa chỉ Tailscale của máy, không mở ra mạng LAN.
 
-Bản chính hiện chạy trên finwealth-server (Tailscale `IP-MAY-CHU`: wallet-ui `:8081`, MCP `:8082`, Firefly `:8083`). Từ máy khác, script Python đọc `FIREFLY_BASE_URL=http://IP-MAY-CHU:8083`, còn script của skill gọi `docker exec wallet_ui` thì đặt `FINWEALTH_DOCKER_HOST=ssh://bot@IP-MAY-CHU`.
+Bản chính chạy trên máy chủ của bạn (Tailscale `IP-MAY-CHU`: wallet-ui `:8081`, MCP `:8082`, Firefly `:8083`). Từ máy khác, script Python đọc `FIREFLY_BASE_URL=http://IP-MAY-CHU:8083`, còn script của skill gọi `docker exec wallet_ui` thì đặt `FINWEALTH_DOCKER_HOST=ssh://<user>@IP-MAY-CHU`.
 
-**Tự deploy:** push lên `main` là server tự cập nhật trong khoảng 1 phút ([deploy/auto-deploy.sh](deploy/auto-deploy.sh), chạy bằng crontab của user `bot`): đổi `WalletUIClone/` thì build lại wallet-ui + wallet-mcp, chạy unit test trong image mới, backup, thay container và tự quay về bản cũ nếu không lên. Xem tình trạng: `ssh bot@IP-MAY-CHU private_finance/deploy/auto-deploy.sh status`; nhật ký ở `/home/bot/logs/private_finance-deploy.log`.
+**Tự deploy:** push lên `main` là server tự cập nhật trong khoảng 1 phút ([deploy/auto-deploy.sh](deploy/auto-deploy.sh), chạy bằng crontab của user chạy app): đổi `WalletUIClone/` thì build lại wallet-ui + wallet-mcp, chạy unit test trong image mới, backup, thay container và tự quay về bản cũ nếu không lên. Xem tình trạng: `ssh <user>@IP-MAY-CHU private_finance/deploy/auto-deploy.sh status`; nhật ký ở `~/logs/private_finance-deploy.log` (theo dòng crontab đầu script).

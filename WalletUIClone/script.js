@@ -274,7 +274,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const fundsText=account=>account?.funds?.length?`<span class="acc-parts">${esc(account.name)} ${money(account.balance)} + ${account.funds.map(fund=>`${esc(fund.name)} ${money(fund.balance)}`).join(' + ')} = <b>${money(account.bankBalance)}</b> (như sao kê ngân hàng)</span>`:account?.fundOfName?`<span class="acc-parts">Quỹ riêng tách từ ${esc(account.fundOfName)}</span>`:'';
   const partsText=account=>(account&&account.parts?.length>1?`<span class="acc-parts">Gồm ${account.parts.map(part=>`${esc(part.profileLabel||part.profileName)} ${money(part.balance)}`).join(' + ')}</span>`:'')+fundsText(account);
   // Hồ sơ tổng hợp (Cả nhà): mỗi tài khoản/giao dịch mang nhãn người sở hữu (Boss, Madam, Gia đình) để không lẫn thành phần.
-  const memberChip=item=>item&&item.profileLabel?`<span class="member-chip" data-member="${esc(item.profileLabel)}" title="Hồ sơ ${esc(item.profileName||'')}">${esc(item.profileLabel)}</span>`:'';
+  // Màu nhãn thành viên theo thứ tự gặp (không gắn với tên cụ thể): người đầu màu 1, người sau màu 2…
+  const memberTone=label=>{const map=state.memberTones||(state.memberTones=new Map());if(!map.has(label))map.set(label,map.size%4+1);return map.get(label)};
+  const memberChip=item=>item&&item.profileLabel?`<span class="member-chip" data-tone="${memberTone(item.profileLabel)}" title="Hồ sơ ${esc(item.profileName||'')}">${esc(item.profileLabel)}</span>`:'';
   function taxonomyChildren(parent){return state.categoryTaxonomy.find(item=>item.name===parent)?.children||[]}
   let taxonomyRequest=null;
   async function ensureCategoryTaxonomy(){if(state.categoryTaxonomy.length)return;if(!taxonomyRequest)taxonomyRequest=api('/category-taxonomy').then(result=>{state.categoryTaxonomy=result.data.categories||[]});try{await taxonomyRequest}finally{taxonomyRequest=null}}
@@ -1240,7 +1242,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const box=$('#groupBreakdown');if(!box)return;
     if(!data){box.hidden=true;box.innerHTML='';return}
     const people=data.people,cell=value=>value?money(value):'<span class="muted">—</span>';
-    const rows=people.map(person=>`<tr><td><span class="member-chip" data-member="${esc(person.label)}">${esc(person.label)}</span></td><td class="num-col">${money(person.own)}</td><td class="num-col">${money(person.contributed)}</td><td class="num-col"><b>${money(person.own+person.contributed)}</b></td></tr>`).join('');
+    const rows=people.map(person=>`<tr><td><span class="member-chip" data-tone="${memberTone(person.label)}">${esc(person.label)}</span></td><td class="num-col">${money(person.own)}</td><td class="num-col">${money(person.contributed)}</td><td class="num-col"><b>${money(person.own+person.contributed)}</b></td></tr>`).join('');
     const accounts=data.accounts.map(account=>`<tr><td>${esc(account.name)}</td>${people.map(person=>`<td class="num-col">${cell(account.contributors[person.label])}</td>`).join('')}<td class="num-col">${cell(account.other)}</td><td class="num-col"><b>${money(account.balance)}</b></td></tr>`).join('');
     box.innerHTML=`<div class="health-section-head"><h2>Thành phần theo thành viên</h2><p>Phần của từng người: tài sản riêng ở hồ sơ cá nhân và phần đã góp vào tài sản chung</p></div>
       <div class="settings-card"><div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Thành viên</th><th class="num-col">Tài sản riêng</th><th class="num-col">Đã góp vào tài sản chung</th><th class="num-col">Tổng</th></tr></thead><tbody>${rows}<tr><td>Chưa rõ nguồn (trong tài sản chung)</td><td class="num-col"><span class="muted">—</span></td><td class="num-col">${money(data.unattributed)}</td><td class="num-col"><b>${money(data.unattributed)}</b></td></tr></tbody><tfoot><tr><td><b>Cả nhà</b></td><td></td><td></td><td class="num-col"><b>${money(data.total)}</b></td></tr></tfoot></table></div>
@@ -1266,8 +1268,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const box=$('#capitalReport'),data=state.capitalReport;if(!box)return;
     if(!data){box.innerHTML='<div class="api-empty">Đang tải dữ liệu...</div>';return}
     if(data.error){box.innerHTML=`<div class="api-empty api-error">${esc(data.error)}</div>`;return}
-    const people=data.people,chip=who=>`<span class="member-chip" data-member="${esc(who)}">${esc(who)}</span>`,cell=value=>value?money(value):'<span class="muted">—</span>',periodSum=Object.values(data.totalPeriod).reduce((a,b)=>a+b,0),allSum=Object.values(data.totalAll).reduce((a,b)=>a+b,0);
-    if(!people.length){box.innerHTML='<div class="api-empty">Chưa có khoản Góp vốn nào. Dùng nút Góp vốn ở hồ sơ cá nhân của Boss hoặc Madam.</div>';return}
+    const people=data.people,chip=who=>`<span class="member-chip" data-tone="${memberTone(who)}">${esc(who)}</span>`,cell=value=>value?money(value):'<span class="muted">—</span>',periodSum=Object.values(data.totalPeriod).reduce((a,b)=>a+b,0),allSum=Object.values(data.totalAll).reduce((a,b)=>a+b,0);
+    if(!people.length){box.innerHTML='<div class="api-empty">Chưa có khoản Góp vốn nào. Dùng nút Góp vốn ở hồ sơ cá nhân của một thành viên.</div>';return}
     const tiles=`<div class="report-metric-grid">${[investMetric('Đã góp trong kỳ',money(periodSum),`${data.entryCount} khoản`),investMetric('Đã góp từ trước đến nay',money(allSum),'Mọi thời gian, không phụ thuộc bộ lọc'),...people.map(who=>investMetric(`${chip(who)} trong kỳ`,money(data.totalPeriod[who]||0),`Từ trước đến nay ${money(data.totalAll[who]||0)}`))].join('')}</div>`;
     const accountRows=data.accounts.map(account=>`<tr><td>${esc(account.name)}</td>${people.map(who=>`<td class="num-col">${cell(account.contributors[who])}</td>`).join('')}<td class="num-col">${cell(account.other)}</td><td class="num-col"><b>${money(account.balance)}</b></td></tr>`).join('');
     const accountTable=`<div class="report-chart-card"><div class="report-card-heading"><div><h3>Theo tài sản / quỹ</h3><p>Phần của từng người trong số dư hiện tại. "Chưa rõ nguồn" gồm số dư mở đầu, tiền mừng, lãi hoặc khoản góp chưa ghi rõ người góp.</p></div></div><div class="health-table-wrap"><table class="invest-table"><thead><tr><th>Tài sản / quỹ</th>${people.map(who=>`<th class="num-col">${esc(who)} góp</th>`).join('')}<th class="num-col">Chưa rõ nguồn</th><th class="num-col">Số dư</th></tr></thead><tbody>${accountRows}</tbody></table></div></div>`;
@@ -1276,8 +1278,8 @@ document.addEventListener('DOMContentLoaded', () => {
     box.innerHTML=`${tiles}<div class="report-chart-card"><div class="report-card-heading"><div><h3>Góp vốn theo tháng</h3><p>Cột chồng theo người góp, trong kỳ đã chọn</p></div></div><div class="report-chart-box cashflow"><canvas id="capitalChart"></canvas></div></div>${accountTable}${entryTable}`;
     if(typeof Chart==='undefined'||!data.monthly.length)return;
     state.capitalChart?.destroy();
-    const colors={Boss:'rgba(37,99,235,.8)',Madam:'rgba(219,39,119,.75)'},fallback=['rgba(16,163,127,.75)','rgba(245,158,11,.75)','rgba(100,116,139,.7)'];
-    state.capitalChart=new Chart($('#capitalChart'),{type:'bar',data:{labels:data.monthly.map(row=>monthLabel(row.month)),datasets:people.map((who,index)=>({label:who,data:data.monthly.map(row=>row.byPerson[who]||0),backgroundColor:colors[who]||fallback[index%fallback.length],borderRadius:4}))},options:{responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:value=>`${numberText(value/1e6,0)}tr`}}},plugins:{tooltip:{callbacks:{label:context=>`${context.dataset.label}: ${money(context.raw)}`}}}}});
+    const colors=['rgba(37,99,235,.8)','rgba(219,39,119,.75)','rgba(16,163,127,.75)','rgba(245,158,11,.75)'];
+    state.capitalChart=new Chart($('#capitalChart'),{type:'bar',data:{labels:data.monthly.map(row=>monthLabel(row.month)),datasets:people.map((who,index)=>({label:who,data:data.monthly.map(row=>row.byPerson[who]||0),backgroundColor:colors[(memberTone(who)-1)%colors.length],borderRadius:4}))},options:{responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:value=>`${numberText(value/1e6,0)}tr`}}},plugins:{tooltip:{callbacks:{label:context=>`${context.dataset.label}: ${money(context.raw)}`}}}}});
   }
   function renderReportView(){
     const view=state.reportView,config=REPORT_VIEWS[view],health=state.health;
@@ -3773,7 +3775,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderBudgetSettings(){
     const list=state.budgetSettings;if(!list)return '';
     const data=state.budgetSettingsData,groupOptions=list.groups.map(group=>`<option value="${esc(group.id)}" ${group.id===state.budgetSettingsGroup?'selected':''}>${esc(group.name)}${group.hasBudget?'':' · chưa thiết lập'}</option>`).join('');
-    const head=`<div class="settings-card"><div class="settings-card-head"><h2>Ngân sách nhóm</h2><p>Mỗi nhóm hồ sơ (ví dụ “Cả nhà”, “Boss + Quỹ đen”) có bộ ngân sách riêng, tính tự động từ chi sinh hoạt thật của các thành viên: <b>quỹ chung</b> theo tháng, <b>phần của từng thành viên</b>, từng <b>hạng mục</b> theo tháng và <b>hạn mức theo năm</b> (hạng mục chỉ theo năm, chi đột xuất). Quỹ chung là giới hạn thật; phần thành viên để biết ai đang dùng nhiều. Báo cáo › Ngân sách chỉ để xem tình hình.</p></div>${list.groups.length?`<div class="bs-toolbar"><label class="bs-group"><span>Nhóm</span><select class="form-select" data-bs-group>${groupOptions}</select></label>${data?`<span class="muted">Thành viên: ${data.memberLabels.map(esc).join(', ')}</span>`:''}<a href="#reports-budget" class="card-link" data-bs-report>Xem báo cáo ngân sách →</a></div>`:''}</div>`;
+    const head=`<div class="settings-card"><div class="settings-card-head"><h2>Ngân sách nhóm</h2><p>Mỗi nhóm hồ sơ (ví dụ “Cả nhà”, “Chồng + quỹ riêng”) có bộ ngân sách riêng, tính tự động từ chi sinh hoạt thật của các thành viên: <b>quỹ chung</b> theo tháng, <b>phần của từng thành viên</b>, từng <b>hạng mục</b> theo tháng và <b>hạn mức theo năm</b> (hạng mục chỉ theo năm, chi đột xuất). Quỹ chung là giới hạn thật; phần thành viên để biết ai đang dùng nhiều. Báo cáo › Ngân sách chỉ để xem tình hình.</p></div>${list.groups.length?`<div class="bs-toolbar"><label class="bs-group"><span>Nhóm</span><select class="form-select" data-bs-group>${groupOptions}</select></label>${data?`<span class="muted">Thành viên: ${data.memberLabels.map(esc).join(', ')}</span>`:''}<a href="#reports-budget" class="card-link" data-bs-report>Xem báo cáo ngân sách →</a></div>`:''}</div>`;
     if(!list.groups.length||!data)return head+'<div class="settings-card"><div class="api-empty">Chưa có nhóm nào. Tạo nhóm ở Cài đặt › Nhóm hồ sơ rồi quay lại đây.</div></div>';
     const living=data.living,over=data.allocated>living.limit&&living.limit>0;
     const livingCard=`<div class="settings-card"><div class="settings-card-head"><h2>Chi sinh hoạt theo tháng (quỹ chung)</h2><p>Hạn mức một tháng cho mọi chi sinh hoạt của nhóm. ${living.average>0?`Chi bình quân 12 tháng: <b>${money(Math.round(living.average))}</b>/tháng${living.spike?` (đã bỏ tháng đột biến ${monthShort(living.spike.month)} ${money(Math.round(living.spike.amount))})`:''}.`:'Chưa có dữ liệu 12 tháng.'} Tháng này đã chi ${money(living.spent)}${living.limit>0?` (${Math.round(living.percent)}%)`:''}.</p></div>${bsEdit(living,100000,false)}<div class="bs-actions"><button type="button" class="btn-save compact-btn" data-bs-reset title="Đặt quỹ chung, thành viên, hạng mục và chi đột xuất theo gợi ý; giữ ngưỡng, từ khóa, hạng mục luôn tính tháng và hạng mục theo năm">Áp dụng gợi ý cho mọi mục</button>${data.hasBudget?'<button type="button" class="btn-cancel compact-btn" data-bs-clear>Xóa toàn bộ ngân sách của nhóm</button>':''}</div></div>`;
@@ -3835,7 +3837,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const GROUP_MODES={
     all:['Chỉ người vào được TẤT CẢ hồ sơ thành viên','Chỉ ai đăng nhập vào được cả các hồ sơ thành viên mới xem được nhóm. Mỗi người vợ/chồng chỉ vào được hồ sơ của mình nên thường chỉ chủ xem được; chọn mục dưới nếu muốn vợ xem cả nhóm.'],
     any:['Người vào được ÍT NHẤT MỘT hồ sơ thành viên','Ai vào được một hồ sơ thành viên cũng xem được cả nhóm (chỉ đọc), gồm cả phần của các thành viên khác. Ví dụ vợ xem "Cả nhà" gồm cả phần của chồng.'],
-    members:['Như trên, và xem được TỪNG hồ sơ thành viên khác','Ngoài cả nhóm, ai vào được một hồ sơ thành viên còn chọn xem riêng từng hồ sơ thành viên khác trong nhóm (chỉ đọc, ghi chép vẫn ở hồ sơ của mình). Hồ sơ quỹ riêng như Quỹ đen không bao giờ được chia sẻ kiểu này.'],
+    members:['Như trên, và xem được TỪNG hồ sơ thành viên khác','Ngoài cả nhóm, ai vào được một hồ sơ thành viên còn chọn xem riêng từng hồ sơ thành viên khác trong nhóm (chỉ đọc, ghi chép vẫn ở hồ sơ của mình). Hồ sơ quỹ riêng không bao giờ được chia sẻ kiểu này.'],
     viewers:['Chỉ những email chỉ định','Chỉ đúng các email được chọn xem được nhóm, kể cả chủ nếu không có trong danh sách.']
   };
   function groupUsers(data){const users=new Map();for(const profile of data.profiles)if(profile.email){const user=users.get(profile.email)||{email:profile.email,owner:false,names:[]};user.owner=user.owner||profile.owner;user.names.push(profile.name);users.set(profile.email,user)}return [...users.values()]}
@@ -3860,7 +3862,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rows=data.profiles.map(profile=>{
       const role=profile.fund?'fund':profile.common?'common':'personal',owners=data.profiles.filter(item=>item.id!==profile.id&&!item.fund);
       return `<tr data-role-row="${esc(profile.id)}"><td><b>${esc(profile.name)}</b><small class="muted">${profile.email?`${esc(profile.email)}${profile.owner?' · chủ':''}`:'Chưa xác định user Firefly'}</small></td>
-        <td><input class="form-input compact" data-role-contributor maxlength="30" value="${esc(profile.contributor)}" placeholder="Boss, Madam…"></td>
+        <td><input class="form-input compact" data-role-contributor maxlength="30" value="${esc(profile.contributor)}" placeholder="Chồng, Vợ…"></td>
         <td><select class="form-select compact" data-role-kind><option value="personal" ${role==='personal'?'selected':''}>Cá nhân</option><option value="common" ${role==='common'?'selected':''}>Chung (nhận Góp vốn)</option><option value="fund" ${role==='fund'?'selected':''}>Quỹ riêng</option></select></td>
         <td><select class="form-select compact" data-role-owner ${role==='fund'?'':'hidden'}>${owners.map(item=>`<option value="${esc(item.id)}" ${item.id===profile.fundOwner?'selected':''}>${esc(item.name)}</option>`).join('')}</select></td>
         <td><button type="button" class="btn-save compact-btn" data-role-save="${esc(profile.id)}"><i data-lucide="save"></i> Lưu</button></td></tr>`;
@@ -5083,7 +5085,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const data=state.fund;
     if(data.message)return toast(data.message,true);
     if(!data.from.length||!data.targets.length)return toast('Hồ sơ này chưa có tài khoản nào để chuyển.',true);
-    $('#fundIntro').textContent=data.fundSide?`Chuyển từ hồ sơ ${data.profileName} về hồ sơ cá nhân.`:`Chuyển từ hồ sơ ${data.profileName} sang quỹ đen. Phía Boss chỉ ghi "Chuyển khoản nội bộ", phần ghi chú chỉ nằm ở quỹ đen.`;
+    $('#fundIntro').textContent=data.fundSide?`Chuyển từ hồ sơ ${data.profileName} về hồ sơ cá nhân.`:`Chuyển từ hồ sơ ${data.profileName} sang quỹ riêng. Phía hồ sơ cá nhân chỉ ghi "Chuyển khoản nội bộ", phần ghi chú chỉ nằm ở quỹ riêng.`;
     $('#fundFrom').innerHTML=data.from.map(item=>`<option value="${esc(item.id)}">${esc(capitalAccountLabel(item))}</option>`).join('');
     $('#fundToProfile').innerHTML=data.targets.map(item=>`<option value="${esc(item.profileId)}">${esc(item.profileName)}</option>`).join('');$('#fundToProfile').disabled=data.targets.length===1;
     fillFundTargetAccounts();$('#fundAmount').value='';$('#fundDate').value=isoDate();$('#fundNote').value='';updateFundHint();
@@ -5092,7 +5094,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---- Cân bằng: chuyển nội bộ từ tiểu khoản quỹ đen về tài khoản Boss đang âm, về mức đệm hợp lí thay vì 0.
   // Cùng công thức với server (balanceAmount): toParent = Quỹ đen → tài khoản cha đang âm; toSub = tài khoản cha → tiểu khoản Quỹ đen đang âm. Bên cho không bị kéo xuống âm.
   const balanceAmount=(item,target)=>item.direction==='toParent'?Math.max(0,Math.min(Math.floor(item.subBalance),Math.floor(target-item.parentBalance))):item.direction==='toSub'?Math.max(0,Math.min(Math.floor(item.parentBalance),Math.ceil(target-item.subBalance))):0;
-  const balanceSkipText=(item,owner)=>item.parentBalance>=0&&item.subBalance>=0?'Cả hai bên đều không âm nên không cần cân bằng.':item.parentBalance<0&&item.subBalance<0?'Cả hai bên đều âm, không có số dư dương để chuyển.':item.parentBalance<0?'Quỹ đen không có số dư dương để chuyển.':`${esc(owner)} không có số dư dương để chuyển.`;
+  const balanceSkipText=(item,owner)=>item.parentBalance>=0&&item.subBalance>=0?'Cả hai bên đều không âm nên không cần cân bằng.':item.parentBalance<0&&item.subBalance<0?'Cả hai bên đều âm, không có số dư dương để chuyển.':item.parentBalance<0?'Quỹ riêng không có số dư dương để chuyển.':`${esc(owner)} không có số dư dương để chuyển.`;
   const closeBalance=()=>$('#balanceModal').classList.remove('open');
   function balanceTarget(item){const input=$(`[data-balance-target="${item.subId}"]`);return input?Number(input.value):NaN}
   function updateBalanceResults(){
@@ -5104,8 +5106,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const toSub=item.direction==='toSub',short=amount>0&&(toSub?item.subBalance+amount<target:item.parentBalance+amount<target);
       box.className=`balance-result${amount>0?' ok':''}`;
       box.innerHTML=amount<=0?'Mức mong muốn không cao hơn số dư hiện tại nên không chuyển.':toSub
-        ?`Chuyển <b>${money(amount)}</b> từ ${esc(item.parentName)} sang ${esc(item.subName)}: ${esc(plan.ownerName)} còn <b>${money(item.parentBalance-amount)}</b>, Quỹ đen còn <b>${money(item.subBalance+amount)}</b>.${short?` ${esc(plan.ownerName)} chỉ có ${money(item.parentBalance)} nên ${esc(item.subName)} vẫn thấp hơn mức mong muốn.`:''}`
-        :`Chuyển <b>${money(amount)}</b> từ ${esc(item.subName)} về ${esc(item.parentName)}: ${esc(plan.ownerName)} còn <b>${money(item.parentBalance+amount)}</b>, Quỹ đen còn <b>${money(item.subBalance-amount)}</b>.${short?` Quỹ đen chỉ đủ ${money(item.subBalance)} nên ${esc(item.parentName)} vẫn thấp hơn mức mong muốn.`:''}`;
+        ?`Chuyển <b>${money(amount)}</b> từ ${esc(item.parentName)} sang ${esc(item.subName)}: ${esc(plan.ownerName)} còn <b>${money(item.parentBalance-amount)}</b>, Quỹ riêng còn <b>${money(item.subBalance+amount)}</b>.${short?` ${esc(plan.ownerName)} chỉ có ${money(item.parentBalance)} nên ${esc(item.subName)} vẫn thấp hơn mức mong muốn.`:''}`
+        :`Chuyển <b>${money(amount)}</b> từ ${esc(item.subName)} về ${esc(item.parentName)}: ${esc(plan.ownerName)} còn <b>${money(item.parentBalance+amount)}</b>, Quỹ riêng còn <b>${money(item.subBalance-amount)}</b>.${short?` Quỹ riêng chỉ đủ ${money(item.subBalance)} nên ${esc(item.parentName)} vẫn thấp hơn mức mong muốn.`:''}`;
     }
     $('#balanceHint').textContent=count?`Sẽ ghi ${count} lần chuyển nội bộ, tổng ${money(total)}. Mỗi lần gồm hai bút toán ở hai hồ sơ, không tính vào thu chi; tiền thật trong ngân hàng không đổi.`:'';
     $('#saveBalance').disabled=!count;
@@ -5113,10 +5115,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderBalanceRows(){
     const plan=state.balancePlan;
     $('#balanceList').innerHTML=plan.items.map(item=>{
-      const head=`<div class="balance-row"><div class="balance-title"><strong>${esc(item.parentName)}</strong> ⇄ ${esc(item.subName)}</div><div class="balance-now">${esc(plan.ownerName)} <b class="${item.parentBalance<0?'neg':''}">${money(item.parentBalance)}</b> · Quỹ đen <b class="${item.subBalance<0?'neg':''}">${money(item.subBalance)}</b></div>`;
+      const head=`<div class="balance-row"><div class="balance-title"><strong>${esc(item.parentName)}</strong> ⇄ ${esc(item.subName)}</div><div class="balance-now">${esc(plan.ownerName)} <b class="${item.parentBalance<0?'neg':''}">${money(item.parentBalance)}</b> · Quỹ riêng <b class="${item.subBalance<0?'neg':''}">${money(item.subBalance)}</b></div>`;
       if(!item.direction)return `${head}<div class="balance-skip">${balanceSkipText(item,plan.ownerName)}</div></div>`;
       if(item.direction==='toSub')return `${head}<label class="balance-target">Số dư ${esc(item.subName)} mong muốn sau khi cân bằng<div class="amount-input"><input type="number" min="0" step="100000" data-balance-target="${esc(item.subId)}" value="${item.suggestedSubTarget}"><span class="currency">đ</span></div></label><small class="form-hint">${esc(item.subName)} đang âm nên chuyển từ ${esc(item.parentName)} sang để đưa về mức này (mặc định 0). Chỉ chuyển tối đa số dư đang có của ${esc(item.parentName)}.</small><div class="balance-result" data-balance-result="${esc(item.subId)}"></div></div>`;
-      return `${head}<label class="balance-target">Số dư ${esc(item.parentName)} mong muốn sau khi cân bằng<div class="amount-input"><input type="number" min="0" step="100000" data-balance-target="${esc(item.subId)}" value="${item.suggestedTarget}"><span class="currency">đ</span></div></label><small class="form-hint">Gợi ý ${money(item.suggestedTarget)}, khoảng nửa tháng chi của ${esc(item.parentName)}: ${plan.months} tháng gần nhất bình quân ${money(item.monthlyOutflow)}/tháng (chi trực tiếp và trả thẻ tín dụng), làm tròn lên 1 triệu. Đủ dùng mà không phải về 0 và Quỹ đen vẫn giữ phần còn lại.</small><div class="balance-result" data-balance-result="${esc(item.subId)}"></div></div>`;
+      return `${head}<label class="balance-target">Số dư ${esc(item.parentName)} mong muốn sau khi cân bằng<div class="amount-input"><input type="number" min="0" step="100000" data-balance-target="${esc(item.subId)}" value="${item.suggestedTarget}"><span class="currency">đ</span></div></label><small class="form-hint">Gợi ý ${money(item.suggestedTarget)}, khoảng nửa tháng chi của ${esc(item.parentName)}: ${plan.months} tháng gần nhất bình quân ${money(item.monthlyOutflow)}/tháng (chi trực tiếp và trả thẻ tín dụng), làm tròn lên 1 triệu. Đủ dùng mà không phải về 0 và Quỹ riêng vẫn giữ phần còn lại.</small><div class="balance-result" data-balance-result="${esc(item.subId)}"></div></div>`;
     }).join('')||'<div class="api-empty">Chưa có tiểu khoản nào. Thêm tiểu khoản ở trang Tài khoản trước.</div>';
     updateBalanceResults();
   }
@@ -5124,7 +5126,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{state.balancePlan=(await api('/fund/balance-plan')).data}catch(error){return toast(error.message,true)}
     const plan=state.balancePlan;
     if(!plan.enabled)return toast('Chỉ hồ sơ quỹ mới cân bằng được.',true);
-    $('#balanceIntro').textContent=`Cân bằng hai chiều cho từng tiểu khoản: bên ${plan.ownerName} âm mà Quỹ đen dương thì chuyển từ Quỹ đen về để ${plan.ownerName} có số dư đệm; Quỹ đen âm mà ${plan.ownerName} dương thì chuyển từ ${plan.ownerName} sang để Quỹ đen không âm. Bạn chỉnh mức mong muốn rồi bấm Cân bằng.`;
+    $('#balanceIntro').textContent=`Cân bằng hai chiều cho từng tiểu khoản: bên ${plan.ownerName} âm mà quỹ riêng dương thì chuyển từ quỹ riêng về để ${plan.ownerName} có số dư đệm; Quỹ riêng âm mà ${plan.ownerName} dương thì chuyển từ ${plan.ownerName} sang để Quỹ riêng không âm. Bạn chỉnh mức mong muốn rồi bấm Cân bằng.`;
     renderBalanceRows();$('#balanceModal').classList.add('open');
   }
   $('#openBalance').addEventListener('click',openBalanceModal);$('#closeBalance').addEventListener('click',closeBalance);$('#cancelBalance').addEventListener('click',closeBalance);
@@ -5144,7 +5146,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const data=state.subaccount;
     if(!data.enabled)return toast('Chỉ hồ sơ quỹ mới thêm được tiểu khoản.',true);
     if(!data.parents.length)return toast(`Hồ sơ ${data.ownerName} chưa có tài khoản nào để làm tài khoản cha.`,true);
-    $('#subaccountIntro').textContent=`Tạo tài khoản trong hồ sơ này là một phần của tài khoản bên hồ sơ ${data.ownerName}, ví dụ VIB_quỹ đen là phần của VIB.`;
+    $('#subaccountIntro').textContent=`Tạo tài khoản trong hồ sơ này là một phần của tài khoản bên hồ sơ ${data.ownerName}, ví dụ VIB_quỹ riêng là phần của VIB.`;
     $('#subaccountParent').innerHTML=data.parents.map(item=>`<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
     suggestSubaccountName();$('#subaccountModal').classList.add('open');
   }

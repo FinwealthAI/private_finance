@@ -8,7 +8,7 @@ const subaccount=require('../subaccount');
 const invest=require('../invest');
 
 const BOSS='boss',HOUSE='house';
-// Case của người dùng: mục tiêu #31 "Bổ sung quỹ khẩn cấp" (nhóm), đã gắn sổ VIB 6 tháng của Sonic House; muốn tính thêm sổ VPB_70 (Boss, 70tr).
+// Case của người dùng: mục tiêu #31 "Bổ sung quỹ khẩn cấp" (nhóm), đã gắn sổ VIB 6 tháng của Bin House; muốn tính thêm sổ VPB_70 (Boss, 70tr).
 const accounts=[
   {key:`${HOUSE}:135`,profileId:HOUSE,accountId:'135',name:'VIB 6 tháng',balance:60e6,group:'savings',profileLabel:'Gia đình',active:true,type:'asset'},
   {key:`${BOSS}:248`,profileId:BOSS,accountId:'248',name:'VPB_70',balance:70e6,group:'savings',profileLabel:'Boss',active:true,type:'asset'},
@@ -149,13 +149,13 @@ test('Tiền góp tháng: khoản chuyển vào tài khoản gắn một phần 
 });
 
 test('Tài khoản đã dành hết cho mục tiêu khác (vd. đất gắn cả số dư với Mua nhà): xếp cuối, đánh dấu exhausted, không gắn được',()=>{
-  const land={key:`${HOUSE}:500`,profileId:HOUSE,accountId:'500',name:'Đất Tây Ninh',balance:1650e6,group:'realEstate',profileLabel:'Gia đình',active:true,type:'asset'};
+  const land={key:`${HOUSE}:500`,profileId:HOUSE,accountId:'500',name:'Đất Long An',balance:1650e6,group:'realEstate',profileLabel:'Gia đình',active:true,type:'asset'};
   const home={goal:{id:15,kind:'save',name:'Mua nhà',status:'active'},rows:goals.resolveLinks([{profileId:HOUSE,accountId:'500',mode:'all'},{profileId:BOSS,accountId:'10',mode:'all'}],new Map([[land.key,land],...accountMap]),'save').rows};
   const rows=goals.contributeSources({goal,accounts:[...accounts,land],allocations:goals.allocationsByAccount([home],31)});
-  const row=rows.find(item=>item.name==='Đất Tây Ninh'),wallet=rows.find(item=>item.name==='Ví VPB');
+  const row=rows.find(item=>item.name==='Đất Long An'),wallet=rows.find(item=>item.name==='Ví VPB');
   assert.equal(row.exhausted,true);assert.equal(row.free,0);assert.equal(row.status,'đã dành cả số dư 1,65 tỷ cho “Mua nhà”');
   assert.equal(wallet.exhausted,true,'ví gắn cả số dư với mục tiêu khác cũng hết chỗ');
-  assert.deepEqual(rows.slice(-2).map(item=>item.name).sort(),['Ví VPB','Đất Tây Ninh'].sort(),'xếp cuối danh sách');
+  assert.deepEqual(rows.slice(-2).map(item=>item.name).sort(),['Ví VPB','Đất Long An'].sort(),'xếp cuối danh sách');
   assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'all'}),/không gắn cả số dư được/);
   assert.throws(()=>goals.planLink({links:goal.links,source:row,mode:'amount',amount:1e6}),/chỉ còn trống/);
   assert.equal(rows.find(item=>item.name==='VPB_70').exhausted,false);

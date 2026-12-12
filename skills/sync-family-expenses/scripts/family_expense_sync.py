@@ -26,7 +26,21 @@ LOCAL_CONFIG_DIR = os.environ.get("WALLET_CONFIG_DIR") or os.path.join(REPO_ROOT
 IMPORT_TAG = "Finwealth sync Quỹ gia đình"
 SUBCATEGORY_TAG_PREFIX = "finwealth-subcategory:"
 OBSERVATION_YEARS = {2025, 2026}
-SPECIAL_TRANSFERS = {"quy sonic": "quỹ khuyến học"}
+
+
+def load_special_transfers(config_dir=None):
+    """Diễn giải → tài khoản đích của khoản chuyển nội bộ định kỳ (riêng mỗi nhà, vd quỹ học của con): đọc
+    <thư mục cấu hình riêng>/family-sync.local.json dạng {"special_transfers": {"Quỹ học bé": "quỹ khuyến học"}}.
+    Không có file thì không có quy ước nào (mọi dòng là khoản chi)."""
+    path = os.path.join(config_dir or LOCAL_CONFIG_DIR, "family-sync.local.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    return {normalize(key): value for key, value in (data.get("special_transfers") or {}).items()}
+
+
 
 
 def normalize(value):
@@ -34,6 +48,9 @@ def normalize(value):
     value = unicodedata.normalize("NFD", value)
     value = "".join(char for char in value if unicodedata.category(char) != "Mn")
     return re.sub(r"[^a-z0-9]+", " ", value).strip()
+
+
+SPECIAL_TRANSFERS = load_special_transfers()
 
 
 def tokens(value):
@@ -376,7 +393,7 @@ def make_plan(args, source_api, target_api, taxonomy):
         transfer_destination = SPECIAL_TRANSFERS.get(normalize(row.get("description")))
         if transfer_destination:
             category, confidence = "", "not_applicable"
-            evidence = "quy ước chuyển khoản nội bộ theo lịch sử Quỹ sonic"
+            evidence = "quy ước chuyển khoản nội bộ trong family-sync.local.json"
             subcategory, subcategory_confidence = "", "not_applicable"
             subcategory_evidence = "chuyển khoản nội bộ không dùng hạng mục"
             kind = "transfer"

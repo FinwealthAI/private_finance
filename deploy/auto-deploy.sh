@@ -1,6 +1,7 @@
 #!/bin/bash
-# Tự deploy khi có commit mới trên origin/main — chạy trên finwealth-server bằng crontab của user bot, mỗi phút:
-#   * * * * * /home/bot/private_finance/deploy/auto-deploy.sh >> /home/bot/logs/private_finance-deploy.log 2>&1
+# Tự deploy khi có commit mới trên origin/main — chạy trên máy chủ chạy stack bằng crontab của user chạy app, mỗi phút:
+#   * * * * * $HOME/private_finance/deploy/auto-deploy.sh >> $HOME/logs/private_finance-deploy.log 2>&1
+# Thư mục repo mặc định là thư mục chứa script này (đè bằng PF_REPO); trạng thái ở ~/.local/state (đè bằng PF_DEPLOY_STATE).
 #
 # Vì server chỉ mở qua Tailscale nên GitHub không gọi webhook vào được: server tự hỏi GitHub (git fetch qua deploy key).
 # Mỗi lần có commit mới:
@@ -28,9 +29,9 @@ main() {
   # PF_EXTRA_PATH: chỉ dùng khi kiểm thử script (thay docker/curl bằng bản giả)
   export PATH=${PF_EXTRA_PATH:+$PF_EXTRA_PATH:}/usr/local/bin:/usr/bin:/bin
 
-  local REPO=${PF_REPO:-/home/bot/private_finance}
+  local REPO=${PF_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
   local APP=$REPO/firefly-iii
-  local STATE=${PF_DEPLOY_STATE:-/home/bot/.local/state/private_finance-deploy}
+  local STATE=${PF_DEPLOY_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/private_finance-deploy}
   local BRANCH=main
   local -a COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.server.yml)
   local -a WALLET_SERVICES=(wallet-ui wallet-mcp)

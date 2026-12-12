@@ -42,17 +42,17 @@ const STAGES=[
 const run=input=>actions.proposeGoalBreakdown({reader:fakeReader(),today:TODAY,input,email:'a@b.c'});
 
 test('stages → mục tiêu MỚI: đi qua bộ nhập mẫu, mức tăng giá theo tên trong Cài đặt, trả CSV để lưu',async()=>{
-  const built=await run({scope:'Boss',name:'Quỹ đại học cho Sonic',contingency_pct:10,annual_rate_pct:6,stages:STAGES});
+  const built=await run({scope:'Boss',name:'Quỹ đại học cho Bin',contingency_pct:10,annual_rate_pct:6,stages:STAGES});
   const item=built.proposal.items[0];
   assert.equal(item.action.method,'POST');assert.equal(item.action.path,'/api/goals');
-  assert.equal(item.action.body.name,'Quỹ đại học cho Sonic');assert.equal(item.action.body.kind,'save');assert.equal(item.action.body.annualRate,6);
+  assert.equal(item.action.body.name,'Quỹ đại học cho Bin');assert.equal(item.action.body.kind,'save');assert.equal(item.action.body.annualRate,6);
   const bd=item.action.body.breakdown;
   assert.equal(bd.contingency,10);assert.equal(bd.stages.length,2);
   assert.deepEqual(bd.stages[0].items.map(entry=>entry.rate),['hoc-phi',require('../goals').GENERAL_RATE],'“học phí đại học” (khác hoa/thường) → id mức riêng; bỏ trống → lạm phát chung');
   assert.equal(bd.stages[1].items[0].rate,'','Không tăng → giữ giá');
   assert.equal(bd.source.method,'template');
-  assert.match(built.csv,/^Bảng bóc tách mục tiêu/);assert.match(built.csv,/Quỹ đại học cho Sonic/);assert.ok(!built.csv.startsWith('﻿'));
-  assert.equal(built.fileName,'bang-boc-tach-quy-dai-hoc-cho-sonic.csv');
+  assert.match(built.csv,/^Bảng bóc tách mục tiêu/);assert.match(built.csv,/Quỹ đại học cho Bin/);assert.ok(!built.csv.startsWith('﻿'));
+  assert.equal(built.fileName,'bang-boc-tach-quy-dai-hoc-cho-bin.csv');
   assert.match(built.text,/tạo mục tiêu mới/);assert.equal(built.proposal.scopeId,'primary');
 });
 

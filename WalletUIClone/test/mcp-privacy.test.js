@@ -21,7 +21,7 @@ const {PrivacyGuard,parsePrivacyConfig,parseAliases,loadDbSecrets}=require('../m
 
 const MODERN='2026-07-28',META='io.modelcontextprotocol/';
 const ROOT=path.join(__dirname,'..');
-const OWNER_EMAIL='tin.phan@example.com';
+const OWNER_EMAIL='duc.hoang@example.com';
 const WIFE_EMAIL='lan.tran@example.com';
 
 // ---------- Unit test: cấu hình & bí danh ----------
@@ -50,17 +50,17 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
     currentId:'uuid-chong-001',
     defaultId:'grp-canha',
     list:[
-      {id:'uuid-chong-001',name:'Phan Trung Tín',kind:'profile'},
+      {id:'uuid-chong-001',name:'Hoàng Minh Đức',kind:'profile'},
       {id:'uuid-vo-002',name:'Nguyễn Thị Lan',kind:'shared-profile'},
       {id:'common-house',name:'Tài sản chung',kind:'profile',common:true},
       {id:'fund-black',name:'Quỹ đen',kind:'private-fund'},
-      {id:'grp-canha',name:'Cả nhà',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Phan Trung Tín',fund:false},{id:'uuid-vo-002',name:'Nguyễn Thị Lan',fund:false}]},
-      {id:'grp-with-name',name:'Phan Trung Tín + Quỹ đen',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Phan Trung Tín',fund:false},{id:'fund-black',name:'Quỹ đen',fund:true}]}
+      {id:'grp-canha',name:'Cả nhà',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Hoàng Minh Đức',fund:false},{id:'uuid-vo-002',name:'Nguyễn Thị Lan',fund:false}]},
+      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ đen',kind:'group',memberProfiles:[{id:'uuid-chong-001',name:'Hoàng Minh Đức',fund:false},{id:'fund-black',name:'Quỹ đen',fund:true}]}
     ]
   };
   const guard=new PrivacyGuard({
     scopes,
-    customAliases:{'Phan Trung Tín':'Chồng','Nguyễn Thị Lan':'Vợ'},
+    customAliases:{'Hoàng Minh Đức':'Chồng','Nguyễn Thị Lan':'Vợ'},
     grantEmail:OWNER_EMAIL,
     today:'2026-12-01'
   });
@@ -81,9 +81,9 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
   assert.equal(guard.resolveScopeInput('Chồng + Quỹ đen'),'grp-with-name');
 
   // Từ chối tên thật & UUID thật của thành viên, KHÔNG lộ tên thật hay ánh xạ trong thông báo lỗi
-  assert.throws(()=>guard.resolveScopeInput('Phan Trung Tín'),err=>{
+  assert.throws(()=>guard.resolveScopeInput('Hoàng Minh Đức'),err=>{
     assert.equal(err.code,'scope_not_allowed');
-    assert.ok(!err.message.includes('Phan Trung Tín'),'không lặp tên thật trong lỗi');
+    assert.ok(!err.message.includes('Hoàng Minh Đức'),'không lặp tên thật trong lỗi');
     assert.ok(!err.message.includes('Nguyễn Thị Lan'),'không liệt kê tên thật trong lỗi');
     assert.ok(!err.message.includes('uuid-chong-001'),'không lộ UUID thật');
     assert.match(err.message,/Chồng \(p1\)/);
@@ -98,14 +98,14 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
   const out=guard.sanitizeToolPayload('list_scopes',{
     today:'2026-12-01',
     default:{id:'grp-canha',name:'Cả nhà',kind:'group'},
-    current:{id:'uuid-chong-001',name:'Phan Trung Tín',kind:'profile'},
+    current:{id:'uuid-chong-001',name:'Hoàng Minh Đức',kind:'profile'},
     available:[
-      {id:'uuid-chong-001',name:'Phan Trung Tín',kind:'profile',readOnly:false},
+      {id:'uuid-chong-001',name:'Hoàng Minh Đức',kind:'profile',readOnly:false},
       {id:'uuid-vo-002',name:'Nguyễn Thị Lan',kind:'shared-profile',readOnly:true},
       {id:'common-house',name:'Tài sản chung',kind:'profile',common:true,readOnly:false},
       {id:'fund-black',name:'Quỹ đen',kind:'private-fund',readOnly:false},
-      {id:'grp-canha',name:'Cả nhà',kind:'group',readOnly:true,members:[{name:'Phan Trung Tín'},{name:'Nguyễn Thị Lan'}]},
-      {id:'grp-with-name',name:'Phan Trung Tín + Quỹ đen',kind:'group',readOnly:true,members:[{name:'Phan Trung Tín'},{name:'Quỹ đen',privateFund:true}]}
+      {id:'grp-canha',name:'Cả nhà',kind:'group',readOnly:true,members:[{name:'Hoàng Minh Đức'},{name:'Nguyễn Thị Lan'}]},
+      {id:'grp-with-name',name:'Hoàng Minh Đức + Quỹ đen',kind:'group',readOnly:true,members:[{name:'Hoàng Minh Đức'},{name:'Quỹ đen',privateFund:true}]}
     ]
   });
   assert.equal(out.default.name,'Cả nhà');
@@ -121,27 +121,27 @@ test('Lớp 1: chỉ bí danh hoá thành viên, giữ nguyên tên nhóm (Cả 
 // ---------- Unit test: Lớp 3 — PII Scrubber bảo toàn số liệu tài chính ----------
 test('Lớp 3: che triệt để PII tiếng Việt nhưng KHÔNG làm hỏng số tiền, tỷ lệ %, ngày giao dịch hay tên merchant',()=>{
   const guard=new PrivacyGuard({
-    scopes:{list:[{id:'p-1',name:'Phan Trung Tín',kind:'profile'},{id:'p-2',name:'Nguyễn Thị Lan',kind:'shared-profile'}]},
+    scopes:{list:[{id:'p-1',name:'Hoàng Minh Đức',kind:'profile'},{id:'p-2',name:'Nguyễn Thị Lan',kind:'shared-profile'}]},
     dbSecrets:{
-      people:[{name:'Phan Minh Khôi',birth:'2020-05-09'}],
+      people:[{name:'Hoàng Gia Huy',birth:'2020-05-09'}],
       births:['1990-03-14','1992-11-25','2020-05-09'],
       secrets:['AIA-UL-998877','CLM-2026-0042'],
       emails:[OWNER_EMAIL,WIFE_EMAIL]
     },
-    customAliases:{'Phan Trung Tín':'Chồng','Nguyễn Thị Lan':'Vợ','Phan Minh Khôi':'Sonic'}
+    customAliases:{'Hoàng Minh Đức':'Chồng','Nguyễn Thị Lan':'Vợ','Hoàng Gia Huy':'Bin'}
   });
 
   // Che tên đầy đủ (có/không dấu, đảo thứ tự, 2 từ cuối), ngày sinh, bí mật, email, BHYT, CCCD, SĐT, địa chỉ, STK/thẻ
   const dirty=[
-    'CK cho PHAN TRUNG TIN (Tin Phan Trung, Trung Tín) sinh 14/03/1990 và 9/5/2020',
-    'Email tin.phan@example.com hoặc backup@gmail.com',
+    'CK cho HOANG MINH DUC (Duc Hoang Minh, Minh Đức) sinh 14/03/1990 và 9/5/2020',
+    'Email duc.hoang@example.com hoặc backup@gmail.com',
     'HĐ AIA-UL-998877 bồi thường CLM-2026-0042',
     'BHYT DN4791234567890 CCCD 079090012345 SĐT 0912.345.678 hoặc +84 987 654 321',
-    'Địa chỉ: 123 Nguyễn Huệ, Q1, TP.HCM; STK: 19034567890123; TK VCB ***4567; Thẻ 4111-2222-3333-4444; CK 011C066203'
+    'Địa chỉ: 123 Nguyễn Huệ, Q1, TP.HCM; STK: 19034567890123; TK VCB ***4567; Thẻ 4111-2222-3333-4444; CK 022C123456'
   ].join(' | ');
   const cleaned=guard.scrubText(dirty);
 
-  for(const leak of ['PHAN TRUNG TIN','Tin Phan Trung','Trung Tín','14/03/1990','9/5/2020','tin.phan@example.com','backup@gmail.com','AIA-UL-998877','CLM-2026-0042','DN4791234567890','079090012345','0912.345.678','987 654 321','123 Nguyễn Huệ','19034567890123','4567','4111-2222-3333-4444','011C066203']){
+  for(const leak of ['HOANG MINH DUC','Duc Hoang Minh','Minh Đức','14/03/1990','9/5/2020','duc.hoang@example.com','backup@gmail.com','AIA-UL-998877','CLM-2026-0042','DN4791234567890','079090012345','0912.345.678','987 654 321','123 Nguyễn Huệ','19034567890123','4567','4111-2222-3333-4444','022C123456']){
     assert.ok(!cleaned.includes(leak),`còn sót PII: ${leak} trong "${cleaned}"`);
   }
   assert.match(cleaned,/Chồng/);
@@ -168,10 +168,10 @@ async function startPiiWallet(){
       return send({
         currentId:'prof-boss-real-id',
         profiles:[
-          {id:'prof-boss-real-id',name:'Phan Trung Tín',common:false,fund:false},
+          {id:'prof-boss-real-id',name:'Hoàng Minh Đức',common:false,fund:false},
           {id:'prof-madam-real-id',name:'Nguyễn Thị Lan',shared:true,common:false,fund:false},
           {id:'prof-fund-real-id',name:'Quỹ đen',common:false,fund:true},
-          {id:'grp-family-id',name:'Cả nhà',group:true,members:['Phan Trung Tín','Nguyễn Thị Lan'],memberProfiles:[{id:'prof-boss-real-id',name:'Phan Trung Tín',fund:false},{id:'prof-madam-real-id',name:'Nguyễn Thị Lan',fund:false}]}
+          {id:'grp-family-id',name:'Cả nhà',group:true,members:['Hoàng Minh Đức','Nguyễn Thị Lan'],memberProfiles:[{id:'prof-boss-real-id',name:'Hoàng Minh Đức',fund:false},{id:'prof-madam-real-id',name:'Nguyễn Thị Lan',fund:false}]}
         ]
       });
     }
@@ -181,11 +181,11 @@ async function startPiiWallet(){
         netWorth:{current:5_000_000_000,assets:5_200_000_000,debt:200_000_000,composition:[{label:'Tiền mặt',value:500_000_000}],series:[{date:'2026-11-30',value:5_000_000_000}]},
         flow:{rows:[{month:'2026-11',income:100_000_000,expense:40_000_000,livingExpense:35_000_000,exemptExpense:5_000_000,repay:0,saved:60_000_000,rate:0.6}],averageRate:0.6,target:30,window:6},
         runway:{livingCost:35_000_000,regular:30_000_000,big:5_000_000,window:12,categories:[{name:'Ăn uống',amount:15_000_000}],now:{liquid:500_000_000,savings:1_000_000_000,investments:2_000_000_000,others:1_500_000_000,tier1:1_500_000_000,tier2:3_500_000_000,tier3:5_000_000_000,tier1Months:42.8,tier2Months:100,tier3Months:142.8},min:6,target:12,
-          bigItems:[{date:'2026-10-01',description:'Học phí cho Phan Minh Khôi',category:'Giáo dục',member:'Phan Trung Tín',amount:30_000_000,reason:'lớn'}],
+          bigItems:[{date:'2026-10-01',description:'Học phí cho Hoàng Gia Huy',category:'Giáo dục',member:'Hoàng Minh Đức',amount:30_000_000,reason:'lớn'}],
           memberWarnings:[{member:'Nguyễn Thị Lan',months:3,recent:2_000_000,previous:15_000_000}]},
         runwayPlan:{
-          children:[{name:'Phan Minh Khôi',birth:'2020-05-09'}],
-          pension:{people:[{id:'prof-boss-real-id',label:'Phan Trung Tín',birth:'1990-03-14',monthly:12_000_000,startDate:'2052-03',eligibleNow:false}]}
+          children:[{name:'Hoàng Gia Huy',birth:'2020-05-09'}],
+          pension:{people:[{id:'prof-boss-real-id',label:'Hoàng Minh Đức',birth:'1990-03-14',monthly:12_000_000,startDate:'2052-03',eligibleNow:false}]}
         },
         debt:{total:200_000_000,rows:[{name:'Vay mua nhà VCB',amount:150_000_000,kind:'loan'},{name:'Lê Văn Hùng',amount:50_000_000,kind:'personal'}],receivables:80_000_000,allowance:0,toAssets:0.04,toIncome:0.17,serviceRatio:0.1,monthlyRepay:10_000_000,monthlyIncome:100_000_000,warn:30,danger:40},
         budget:{limit:40_000_000,spent:10_000_000,percent:25,unbudgetedCount:0},
@@ -194,7 +194,7 @@ async function startPiiWallet(){
     }
     if(url.pathname==='/api/accounts'){
       return send([
-        {id:'1',name:'VCB Phan Trung Tín 19034567890123',group:'Ngân hàng',balance:350_000_000,active:true,profileName:'Phan Trung Tín'},
+        {id:'1',name:'VCB Hoàng Minh Đức 19034567890123',group:'Ngân hàng',balance:350_000_000,active:true,profileName:'Hoàng Minh Đức'},
         {id:'2',name:'TCB Nguyễn Thị Lan ***8899',group:'Ngân hàng',balance:150_000_000,active:true,profileName:'Nguyễn Thị Lan'}
       ]);
     }
@@ -202,9 +202,9 @@ async function startPiiWallet(){
       return send({
         asOf:'2026-12-01',
         cards:[{
-          id:'9',name:'VIB Phan Trung Tín 4111-2222-3333-4444',active:true,configured:true,debt:12_000_000,limit:100_000_000,available:88_000_000,utilization:12,
+          id:'9',name:'VIB Hoàng Minh Đức 4111-2222-3333-4444',active:true,configured:true,debt:12_000_000,limit:100_000_000,available:88_000_000,utilization:12,
           meta:{bank:'VIB',ref:{last4:'4444',accountNo:'00998877665544'},statementDay:15,dueOffset:25},
-          payFrom:{name:'VCB Phan Trung Tín 19034567890123',balance:350_000_000},
+          payFrom:{name:'VCB Hoàng Minh Đức 19034567890123',balance:350_000_000},
           entries:[{date:'2026-11-20',kind:'spend',amount:1_250_000,description:'PAYOO-NTLONGCHAU58089 SĐT 0912345678'}]
         }]
       });
@@ -213,27 +213,27 @@ async function startPiiWallet(){
       return send({
         asOf:'2026-12-01',group:true,summary:{count:1,totalSumAssured:2_000_000_000},
         contracts:[{
-          id:7,kind:'life',name:'AIA Khỏe Trọn Vẹn - Phan Trung Tín',insurer:'AIA',policyNo:'AIA-UL-998877',policyholder:'Phan Trung Tín',
-          insured:'Phan Trung Tín',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',status:'active',sumAssured:2_000_000_000,premiumAmount:30_000_000,
-          notes:'Sinh ngày 14/03/1990, CCCD 079090012345, email tin.phan@example.com',
+          id:7,kind:'life',name:'AIA Khỏe Trọn Vẹn - Hoàng Minh Đức',insurer:'AIA',policyNo:'AIA-UL-998877',policyholder:'Hoàng Minh Đức',
+          insured:'Hoàng Minh Đức',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',status:'active',sumAssured:2_000_000_000,premiumAmount:30_000_000,
+          notes:'Sinh ngày 14/03/1990, CCCD 079090012345, email duc.hoang@example.com',
           benefits:[{product:'Chính',category:'life',name:'Tử vong',amount:2_000_000_000,basis:'100% STBH',conditions:'',waitingDays:0,endDate:'2060-01-01'}],
           claims:[{id:1,claimNo:'CLM-2026-0042',treatmentDate:'2026-10-10',facility:'Bệnh viện Vinmec',diagnosis:'Khám tổng quát',claimed:5_000_000,approved:4_500_000,status:'approved',note:'BHYT DN4791234567890',source:'/local/uploads/hoa-don-tin.pdf'}]
         }],
-        coverage:[{insured:'Phan Trung Tín',totals:{life:2_000_000_000},contracts:['AIA Khỏe Trọn Vẹn - Phan Trung Tín']}]
+        coverage:[{insured:'Hoàng Minh Đức',totals:{life:2_000_000_000},contracts:['AIA Khỏe Trọn Vẹn - Hoàng Minh Đức']}]
       });
     }
     if(url.pathname==='/api/social-insurance'){
       return send({
         available:true,group:true,
-        people:[{profileName:'Phan Trung Tín',configured:true,person:{birth:'1990-03-14',sex:'male'},paid:{months:120},pension:{estimatedMonthly:11_500_000},notes:['SĐT liên hệ 0909123456']}]
+        people:[{profileName:'Hoàng Minh Đức',configured:true,person:{birth:'1990-03-14',sex:'male'},paid:{months:120},pension:{estimatedMonthly:11_500_000},notes:['SĐT liên hệ 0909123456']}]
       });
     }
     if(url.pathname==='/api/goals'){
       return send({
         today:'2026-12-01',summary:{count:1,requiredMonthly:10_000_000},
         goals:[{
-          id:15,name:'Học phí cho Phan Minh Khôi',kind:'save',status:'active',targetDate:'2038-09-01',
-          owner:{label:'Phan Trung Tín'},
+          id:15,name:'Học phí cho Hoàng Gia Huy',kind:'save',status:'active',targetDate:'2038-09-01',
+          owner:{label:'Hoàng Minh Đức'},
           sharedWith:[{label:'',email:WIFE_EMAIL},{label:'Nguyễn Thị Lan',email:WIFE_EMAIL}],
           view:{status:'on_track',percent:25,current:250_000_000,goalAmount:1_000_000_000,remaining:750_000_000,regular:true,requiredMonthly:10_000_000}
         }]
@@ -247,16 +247,16 @@ async function startPiiWallet(){
     }
     if(url.pathname==='/api/transactions'){
       return send([
-        {id:'101',date:'2026-11-25',type:'withdrawal',amount:2_500_000,category:'Ăn uống',subcategory:'Siêu thị',description:'CK Phan Trung Tín SĐT 0912345678 STK 19034567890123 PAYOO-NTLONGCHAU58089',sourceName:'VCB Phan Trung Tín 19034567890123',destinationName:'Siêu thị',tags:[],profileName:'Phan Trung Tín'}
+        {id:'101',date:'2026-11-25',type:'withdrawal',amount:2_500_000,category:'Ăn uống',subcategory:'Siêu thị',description:'CK Hoàng Minh Đức SĐT 0912345678 STK 19034567890123 PAYOO-NTLONGCHAU58089',sourceName:'VCB Hoàng Minh Đức 19034567890123',destinationName:'Siêu thị',tags:[],profileName:'Hoàng Minh Đức'}
       ]);
     }
     if(url.pathname==='/api/group/breakdown'){
       return send({
         asOf:'2026-12-01',
-        members:[{name:'Phan Trung Tín',label:'Phan Trung Tín',netWorth:3_000_000_000},{name:'Nguyễn Thị Lan',label:'Nguyễn Thị Lan',netWorth:2_000_000_000}],
-        people:{'Phan Trung Tín':1_200_000_000,'Nguyễn Thị Lan':800_000_000},
+        members:[{name:'Hoàng Minh Đức',label:'Hoàng Minh Đức',netWorth:3_000_000_000},{name:'Nguyễn Thị Lan',label:'Nguyễn Thị Lan',netWorth:2_000_000_000}],
+        people:{'Hoàng Minh Đức':1_200_000_000,'Nguyễn Thị Lan':800_000_000},
         commonTotal:2_000_000_000,unattributed:0,total:5_000_000_000,
-        accounts:[{name:'Sổ tiết kiệm chung 19034567890123',profile:'Tài sản chung',balance:2_000_000_000,contributors:{'Phan Trung Tín':1_200_000_000,'Nguyễn Thị Lan':800_000_000},other:0}]
+        accounts:[{name:'Sổ tiết kiệm chung 19034567890123',profile:'Tài sản chung',balance:2_000_000_000,contributors:{'Hoàng Minh Đức':1_200_000_000,'Nguyễn Thị Lan':800_000_000},other:0}]
       });
     }
     res.writeHead(404,{'Content-Type':'application/json'});res.end(JSON.stringify({message:'Not found'}));
@@ -292,14 +292,14 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     // Nạp dữ liệu PII thật vào SQLite để kiểm loadDbSecrets()
     const cid=appStore.saveInsuranceContract(null,{
       profileId:'prof-boss-real-id',kind:'life',name:'AIA Khỏe Trọn Vẹn',insurer:'AIA',policyNo:'AIA-UL-998877',
-      policyholder:'Phan Trung Tín',insured:'Phan Trung Tín',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',
+      policyholder:'Hoàng Minh Đức',insured:'Hoàng Minh Đức',insuredBirth:'1990-03-14',beneficiary:'Nguyễn Thị Lan',
       startDate:'2020-01-01',endDate:null,status:'active',premiumAmount:30_000_000,premiumPeriod:'year',anchorDate:null,
       graceDays:0,mandatoryYears:3,sumAssured:2_000_000_000,asset:1,accountId:null,openingCost:0,assumedRate:null,
       adminFeeMonth:0,guarantee:null,costSchedule:null,benefits:null,notes:''
     });
     appStore.saveInsuranceClaim(null,{contractId:cid,claimNo:'CLM-2026-0042',treatmentDate:'2026-10-10',endDate:null,approvedDate:null,facility:'Bệnh viện Vinmec',diagnosis:'Khám',claimed:5_000_000,approved:4_500_000,status:'approved',note:'',source:'hoa-don.pdf',lines:[]});
     appStore.saveSocialPerson('prof-boss-real-id',{birth:'1990-03-14',sex:'male'});
-    appStore.saveSetting('runway_targets',{'grp-family-id':{children:[{name:'Phan Minh Khôi',birth:'2020-05-09'}]}});
+    appStore.saveSetting('runway_targets',{'grp-family-id':{children:[{name:'Hoàng Gia Huy',birth:'2020-05-09'}]}});
 
     const loaded=loadDbSecrets(dbFile);
     assert.ok(loaded.secrets.includes('AIA-UL-998877')&&loaded.secrets.includes('CLM-2026-0042'));
@@ -311,7 +311,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
       WALLET_UI_URL:`http://127.0.0.1:${wallet.port}`,
       WALLET_DB_FILE:dbFile,
       ALLOWED_HOSTS:'localhost,127.0.0.1',
-      MCP_MEMBER_ALIASES:'Phan Trung Tín=Chồng,Nguyễn Thị Lan=Vợ,Phan Minh Khôi=Sonic'
+      MCP_MEMBER_ALIASES:'Hoàng Minh Đức=Chồng,Nguyễn Thị Lan=Vợ,Hoàng Gia Huy=Bin'
     });
     assert.equal(config.privacy.mode,'strict');
     const sessions={cookieFor:()=>`finwealth_session=${'a'.repeat(64)}`,wasKilled:()=>false,forget(){}};
@@ -344,7 +344,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
 
     // Gọi lần lượt mọi tool tài chính quan trọng và kiểm tra KHÔNG CÓ PII lọt ra, số liệu tài chính giữ nguyên
     const FORBIDDEN_PII=[
-      'Phan Trung Tín','Trung Tín','Nguyễn Thị Lan','Thị Lan','Phan Minh Khôi','Minh Khôi',
+      'Hoàng Minh Đức','Minh Đức','Nguyễn Thị Lan','Thị Lan','Hoàng Gia Huy','Gia Huy',
       'prof-boss-real-id','prof-madam-real-id',
       '1990-03-14','14/03/1990','2020-05-09','09/05/2020',
       OWNER_EMAIL,WIFE_EMAIL,
@@ -368,9 +368,9 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     assert.ok(scopes.data.available.some(x=>x.name==='Quỹ đen'),'giữ nguyên tên Quỹ đen');
 
     // Dò tên thật ở scope → bị từ chối, không lộ tên thật
-    const probe=extractPayload(await rpc(base,strictToken,'tools/call',{name:'get_financial_overview',arguments:{scope:'Phan Trung Tín'}}));
+    const probe=extractPayload(await rpc(base,strictToken,'tools/call',{name:'get_financial_overview',arguments:{scope:'Hoàng Minh Đức'}}));
     assert.equal(probe.isError,true);
-    assert.ok(!probe.text.includes('Phan Trung Tín')&&!probe.text.includes('Nguyễn Thị Lan'));
+    assert.ok(!probe.text.includes('Hoàng Minh Đức')&&!probe.text.includes('Nguyễn Thị Lan'));
     assert.match(probe.text,/Chồng \(p1\)/);
 
     // Gọi bằng bí danh "Chồng" và nhóm "Cả nhà" → thành công & giữ số liệu tài chính
@@ -414,7 +414,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
 
     const freedom=extractPayload(await rpc(base,strictToken,'tools/call',{name:'get_financial_freedom',arguments:{scope:'Cả nhà'}}));
     assertClean('get_financial_freedom',freedom);
-    assert.equal(freedom.data.children[0].name,'Sonic');
+    assert.equal(freedom.data.children[0].name,'Bin');
     assert.equal(freedom.data.children[0].birth,undefined);
     assert.equal(freedom.data.children[0].age,6);
     assert.equal(freedom.data.livingCost.perMonth,35_000_000);
@@ -450,7 +450,7 @@ test('HTTP E2E (4 lớp): mặc định strict ẩn toàn bộ PII, giữ số l
     const offTools=(await rpc(base,offToken,'tools/list')).json.result.tools.map(t=>t.name);
     assert.equal(offTools.length,37,'grant --privacy off giữ đầy đủ công cụ ghi & đọc');
     const offScopes=extractPayload(await rpc(base,offToken,'tools/call',{name:'list_scopes',arguments:{}}));
-    assert.equal(offScopes.data.current.name,'Phan Trung Tín','grant --privacy off trả nguyên tên thật');
+    assert.equal(offScopes.data.current.name,'Hoàng Minh Đức','grant --privacy off trả nguyên tên thật');
   }finally{
     if(server){server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve))}
     await wallet.close();

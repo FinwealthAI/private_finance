@@ -189,7 +189,7 @@ test('reader: chỉ GET, chỉ đường dẫn cho phép, từ chối phiên gi�
 });
 
 test('công cụ: kiểm tra tham số, che số tài khoản, máy tính tài chính',async()=>{
-  assert.equal(maskIdentifiers('Chuyển 011C066203 và 0912345678901'),'Chuyển ***6203 và ***8901');
+  assert.equal(maskIdentifiers('Chuyển 022C123456 và 0912345678901'),'Chuyển ***3456 và ***8901');
   assert.equal(maskIdentifiers('Ăn trưa 150000 VPB_70'),'Ăn trưa 150000 VPB_70');
   const wallet=await startFakeWallet();
   try{
@@ -198,7 +198,7 @@ test('công cụ: kiểm tra tham số, che số tài khoản, máy tính tài c
     assert.ok((await tools.executeTool('search_transactions',{start:'2020-01-01',end:'2026-01-01'},ctx)).content.includes('24 tháng'));
     assert.ok((await tools.executeTool('nope',{},ctx)).isError);
     const accounts=(await tools.executeTool('get_accounts',{},ctx)).content;
-    assert.ok(accounts.includes('***6203')&&!accounts.includes('011C066203'));
+    assert.ok(accounts.includes('***3456')&&!accounts.includes('022C123456'));
     const fv=tools.CALCULATORS.future_value({present:0,monthly_contribution:1e6,annual_rate_pct:0,years:1});
     assert.equal(fv.futureValue,12e6);
     const loan=tools.CALCULATORS.loan_payment({principal:120e6,annual_rate_pct:0,months:12});
@@ -288,7 +288,7 @@ test('chính sách dữ liệu: mặc định chỉ gửi tới mô hình trong 
   assert.equal(cloudOff.enabled,false);assert.match(cloudOff.disabledReason,/api\.anthropic\.com nằm ngoài mạng riêng/);
   const cloudOn=advisorLib.loadConfig({ADVISOR_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'sk-x',ADVISOR_DATA_POLICY:'cloud'});
   assert.deepEqual([cloudOn.enabled,cloudOn.provider,cloudOn.model,cloudOn.effort],[true,'anthropic','claude-opus-5-5','medium']);
-  for(const url of ['http://ollama:11434/v1','http://127.0.0.1:8080/v1','http://192.168.1.50:1234/v1','http://100.106.119.10:11434/v1','https://gpu-box.tail2a402b.ts.net/v1','http://[fd7a:115c:a1e0::1]:11434/v1','http://host.docker.internal:11434/v1']){
+  for(const url of ['http://ollama:11434/v1','http://127.0.0.1:8080/v1','http://192.168.1.50:1234/v1','http://100.64.0.10:11434/v1','https://gpu-box.tailnet-mau.ts.net/v1','http://[fd7a:115c:a1e0::1]:11434/v1','http://host.docker.internal:11434/v1']){
     const config=advisorLib.loadConfig({ADVISOR_LOCAL_URL:url,ADVISOR_MODEL:'qwen3:14b'});
     assert.deepEqual([config.enabled,config.provider],[true,'local'],url);
   }

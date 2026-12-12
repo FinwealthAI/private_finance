@@ -126,7 +126,7 @@ test('propose_transactions: kiểm hạng mục/tài khoản/ngày, bỏ chọn 
     const result=await tools.executeTool('propose_transactions',{entries:[
       {date:'2026-11-03',amount:150000,uiType:'expense',description:'Ăn trưa',category:'ăn uống',subcategory:'nhà hàng',source:'VCB'},
       {date:'2026-11-05',amount:20000000,uiType:'income',description:'Lương',category:'Lương',destination:'1'},
-      {date:'2026-11-06',amount:500000,uiType:'transfer',description:'Nạp quỹ',source:'VCB',destination:'***6203'.replace('***','011C06')}
+      {date:'2026-11-06',amount:500000,uiType:'transfer',description:'Nạp quỹ',source:'VCB',destination:'***3456'.replace('***','022C12')}
     ]},{reader:env.reader,today:'2026-11-09',proposals});
     assert.ok(!result.isError,result.content);
     assert.equal(proposals.list.length,1);

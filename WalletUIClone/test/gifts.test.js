@@ -56,8 +56,8 @@ test('ghép diễn giải: trùng tên hai nhóm hỏi chọn, "X và Y", lỗi 
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Ăn kỉ niệm ngày cưới',category:'Tình yêu'}),false,'kỉ niệm ngày cưới của mình');
   // Dịp của chính nhà mình nằm ở hạng mục theo đối tượng: không phải tiền đi đám.
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Cọc chụp hình cưới',category:'Tình yêu',subcategory:'Đám cưới'}),false);
-  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Đãi tiệc thôi nôi sonic',category:'Con cái'}),false);
-  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Cho ba Thê đi đám cưới',category:'Phụng dưỡng ba mẹ'}),false);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Đãi tiệc thôi nôi bé Bin',category:'Con cái'}),false);
+  assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Cho ba Tư đi đám cưới',category:'Phụng dưỡng ba mẹ'}),false);
   // Xe, đồ, trang điểm đi đám người khác đã ở Đi lại / Trang phục: không phải tiền đi, không đưa vào ghép.
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Grab đám cưới Duy',category:'Đi lại',subcategory:'Taxi/thuê xe'}),false);
   assert.equal(gifts.isGiftTransaction({type:'withdrawal',description:'Make up đám cưới Duy',category:'Trang phục',subcategory:'Làm đẹp'}),false);

@@ -18,17 +18,17 @@ const {startFakeWallet,TOKEN_OWNER,TOKEN_MADAM,cookie}=require('./helpers');
 const OWNER_EMAIL='chu@test.invalid',MADAM_EMAIL='madam@test.invalid';
 const profile=(id,name,extra={})=>({id,name,kind:'profile',...extra});
 const group=(id,name,members)=>({id,name,kind:'group',memberProfiles:members});
-const BOSS={id:'boss',name:'Boss'},MADAM={id:'madam',name:'Madam'},SONIC={id:'sonic',name:'Sonic House'},FUND={id:'fund',name:'Quỹ đen',fund:true};
+const BOSS={id:'boss',name:'Boss'},MADAM={id:'madam',name:'Madam'},HOUSE={id:'bin-house',name:'Bin House'},FUND={id:'fund',name:'Quỹ đen',fund:true};
 
 test('chọn mặc định: nhóm chứa hồ sơ riêng, bỏ nhóm có quỹ riêng, nhiều nhóm thì đông thành viên nhất, không có nhóm thì hồ sơ riêng',()=>{
-  const bossList=[profile('boss','Boss'),profile('sonic','Sonic House',{common:true}),{id:'fund',name:'Quỹ đen',kind:'private-fund'},
-    group('family','Cả nhà',[BOSS,SONIC,MADAM]),group('boss-fund','Boss + Quỹ đen',[BOSS,FUND]),group('all','Tất cả',[BOSS,SONIC,MADAM,FUND])];
+  const bossList=[profile('boss','Boss'),profile('bin-house','Bin House',{common:true}),{id:'fund',name:'Quỹ đen',kind:'private-fund'},
+    group('family','Cả nhà',[BOSS,HOUSE,MADAM]),group('boss-fund','Boss + Quỹ đen',[BOSS,FUND]),group('all','Tất cả',[BOSS,HOUSE,MADAM,FUND])];
   assert.equal(autoDefaultScope(bossList),'family','Boss → Cả nhà (Tất cả và Boss + Quỹ đen có Quỹ đen)');
-  const madamList=[profile('madam','Madam'),{id:'boss',name:'Boss',kind:'shared-profile'},{id:'sonic',name:'Sonic House',kind:'shared-profile'},group('family','Cả nhà',[BOSS,SONIC,MADAM])];
+  const madamList=[profile('madam','Madam'),{id:'boss',name:'Boss',kind:'shared-profile'},{id:'bin-house',name:'Bin House',kind:'shared-profile'},group('family','Cả nhà',[BOSS,HOUSE,MADAM])];
   assert.equal(autoDefaultScope(madamList),'family','Madam → Cả nhà');
   assert.equal(autoDefaultScope([profile('boss','Boss'),group('boss-fund','Boss + Quỹ đen',[BOSS,FUND])]),'boss','chỉ có nhóm có quỹ riêng → hồ sơ riêng');
   assert.equal(autoDefaultScope([profile('boss','Boss')]),'boss','không có nhóm → hồ sơ riêng');
-  assert.equal(autoDefaultScope([profile('boss','Boss'),group('small','Hai người',[BOSS,MADAM]),group('family','Cả nhà',[BOSS,SONIC,MADAM])]),'family','đông thành viên nhất');
+  assert.equal(autoDefaultScope([profile('boss','Boss'),group('small','Hai người',[BOSS,MADAM]),group('family','Cả nhà',[BOSS,HOUSE,MADAM])]),'family','đông thành viên nhất');
 });
 
 async function boot(){

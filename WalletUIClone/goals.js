@@ -914,7 +914,7 @@ function monthlyInflows({links,transactionsByAccount,today,months=3,extra=[]}){
 // target: mốc dài hạn {months, tier, level?} (level = mức tự do tài chính của mốc, không có = Độc lập);
 // lifestyle: các mức tự do tài chính {classes: {hạng mục: 'need'|'want'} (chỉ hạng mục đã đổi khỏi mặc định), freedom / absolute: [{name, amount, per: 'month'|'year'}] khoản mơ ước};
 // costChanges: chi phí sinh hoạt thay đổi theo thời gian, mỗi hạng mục một dòng {category, mode: 'end' (hết hẳn) | 'pct' (giảm pct%), pct, at: {month:'YYYY-MM'} | {child, age}};
-// children: [{name, birth:'YYYY-MM'}] để đặt mốc theo tuổi con (vd. "khi Sonic 22 tuổi"). Bản cũ costDrop {from, categories} đọc thành các dòng 'end' cùng mốc.
+// children: [{name, birth:'YYYY-MM'}] để đặt mốc theo tuổi con (vd. "khi bé Bin 22 tuổi"). Bản cũ costDrop {from, categories} đọc thành các dòng 'end' cùng mốc.
 // retire: kịch bản về hưu {month: 'YYYY-MM', realRate: 0 | 0.02 | 0.04,
 //   goalRoles: [{id, role, full}] vai trò tiền của từng mục tiêu khi nghỉ: 'live' (dùng để sống: giữ số đang có + phần sẽ góp tới lúc nghỉ theo kế hoạch,
 //     full=true thì coi như góp đủ trước khi nghỉ) | 'spend' (chi cho mục tiêu: trừ số đang có khỏi tài sản); không có dòng = giữ nguyên số đang có.

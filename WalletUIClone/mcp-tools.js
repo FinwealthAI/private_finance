@@ -112,7 +112,7 @@ const hasTool=(grant,name,privacy)=>isToolAllowed(grant,CATALOG.get(name),privac
 const instructionsFor=privacy=>privacy?.strict?STRICT_INSTRUCTIONS:INSTRUCTIONS;
 
 // ---- Lời nhắc mẫu (hiện như lệnh "/" trong nhiều nền tảng) ----
-const SCOPE_ARG={name:'scope',description:'Tên hồ sơ hoặc nhóm (vd. Cả nhà, Boss). Bỏ trống = phạm vi mặc định của kết nối (thường là nhóm gia đình).',required:false};
+const SCOPE_ARG={name:'scope',description:'Tên hồ sơ hoặc nhóm (vd. Cả nhà, Chồng). Bỏ trống = phạm vi mặc định của kết nối (thường là nhóm gia đình).',required:false};
 const SCOPE_ARG_STRICT={name:'scope',description:'Bí danh/id mờ của thành viên (vd. p1) hoặc tên nhóm (vd. Cả nhà). Bỏ trống = phạm vi mặc định của kết nối.',required:false};
 const PROMPTS=[
   {name:'tong_quan_tai_chinh',title:'Tổng quan tài chính',description:'Tình hình tài sản, thu chi, quỹ khẩn cấp, nợ và các cảnh báo.',arguments:[SCOPE_ARG],
@@ -136,7 +136,7 @@ const WRITE_PROMPTS=[
 ];
 WRITE_PROMPTS.push({name:'nhap_sao_ke',title:'Nhập sao kê vào sổ',description:'Đối chiếu sao kê (ngân hàng, ví, thẻ tín dụng, bảo hiểm) bạn đính kèm với sổ rồi lập đề xuất ghi phần còn thiếu.',arguments:[{name:'tai_khoan',description:'Tài khoản hoặc thẻ trong sổ ứng với sao kê (vd. VPB, VIB Tin dung).',required:false},SCOPE_ARG],
   text:args=>`Tôi đính kèm sao kê${args.tai_khoan?` của ${args.tai_khoan}`:''}${args.scope?` (hồ sơ "${args.scope}")`:''}. Đọc toàn bộ các dòng và số dư đầu/cuối kỳ. Tài khoản ngân hàng/ví: gọi audit_account_statement; thẻ tín dụng: audit_card_statement; sao kê bảo hiểm: propose_insurance_value. Báo dòng còn thiếu, dòng chỉ có trong sổ, số dư lệch. Sau đó lập đề xuất ghi các dòng còn thiếu (propose_transactions / propose_card_statement), chọn hạng mục bằng get_categories, trình bày từng khoản cho tôi duyệt. Chỉ gọi confirm_proposal khi tôi đồng ý rõ ràng.`});
-WRITE_PROMPTS.push({name:'boc_tach_muc_tieu',title:'Lập bảng bóc tách mục tiêu',description:'Dự trù chi phí một mục tiêu theo giai đoạn (vd học phí cho con), tạo mục tiêu hoặc gắn bảng vào mục tiêu có sẵn; chỉ ghi sau khi bạn đồng ý.',arguments:[{name:'muc_tieu',description:'Mục tiêu và các giả định (vd học phí cho Sonic từ mầm non tới đại học, trường quốc tế).',required:true},SCOPE_ARG],
+WRITE_PROMPTS.push({name:'boc_tach_muc_tieu',title:'Lập bảng bóc tách mục tiêu',description:'Dự trù chi phí một mục tiêu theo giai đoạn (vd học phí cho con), tạo mục tiêu hoặc gắn bảng vào mục tiêu có sẵn; chỉ ghi sau khi bạn đồng ý.',arguments:[{name:'muc_tieu',description:'Mục tiêu và các giả định (vd học phí cho con từ mầm non tới đại học, trường quốc tế).',required:true},SCOPE_ARG],
   text:args=>`Lập bảng bóc tách chi phí cho mục tiêu: ${args.muc_tieu||'(chưa nêu)'}${args.scope?` (hồ sơ/nhóm "${args.scope}")`:''}.\nQuy trình: gọi get_goal_breakdown_template (định dạng, mức tăng giá dùng được, mục tiêu có sẵn) và get_goals; nếu đã có mục tiêu cùng ý nghĩa thì gắn bảng vào mục tiêu đó (goal), không tạo trùng. Hỏi tôi các giả định còn thiếu (năm bắt đầu, mức chi mỗi năm theo giá hôm nay) thay vì tự đoán. Lập đề xuất bằng propose_goal_breakdown, trình bày số tiền mục tiêu, hạn, mức cần góp và từng giai đoạn; gửi kèm nội dung tệp CSV để tôi lưu. Chỉ gọi confirm_proposal khi tôi đồng ý.`});
 const promptsFor=(grant,privacy)=>{
   if(privacy?.strict){

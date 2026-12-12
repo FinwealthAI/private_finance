@@ -1811,8 +1811,8 @@ const accountOption=item=>({id:item.id,name:item.name,balance:item.balance,group
 async function capitalOptions(session){
   const current=profiles.find(item=>item.id===profileKey());if(!current)throw badRequest('Chưa chọn hồ sơ.');
   const mine=(await getAccounts('asset')).filter(capitalLib.canGiveFrom).map(accountOption);
-  if(current.common)return {profileName:current.name,contributor:contributorOf(current),from:[],targets:[],message:'Hồ sơ gia đình là nơi nhận góp vốn. Hãy chọn hồ sơ cá nhân của Boss hoặc Madam để góp vào.'};
-  if(current.fund)return {profileName:current.name,contributor:contributorOf(current),from:[],targets:[],message:'Quỹ đen không góp vốn vào tài sản chung. Hãy chuyển nội bộ về Boss rồi góp từ hồ sơ Boss.'};
+  if(current.common)return {profileName:current.name,contributor:contributorOf(current),from:[],targets:[],message:'Hồ sơ gia đình là nơi nhận góp vốn. Hãy chọn hồ sơ cá nhân của một thành viên để góp vào.'};
+  if(current.fund)return {profileName:current.name,contributor:contributorOf(current),from:[],targets:[],message:'Quỹ riêng không góp vốn vào tài sản chung. Hãy chuyển nội bộ về hồ sơ chủ quỹ rồi góp từ hồ sơ đó.'};
   const targets=await Promise.all(visibleProfiles(session).filter(item=>item.id!==current.id&&item.common).map(async profile=>({profileId:profile.id,profileName:profile.name,common:Boolean(profile.common),accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(capitalLib.canReceiveTo).map(accountOption)})));
   return {profileName:current.name,contributor:contributorOf(current),from:mine,targets};
 }
@@ -1851,7 +1851,7 @@ const fundPartners=(current,session)=>visibleProfiles(session).filter(item=>curr
 async function fundOptions(session){
   const current=profiles.find(item=>item.id===profileKey());if(!current)throw badRequest('Chưa chọn hồ sơ.');
   const partners=fundPartners(current,session);
-  if(!partners.length)return {profileName:current.name,fundSide:Boolean(current.fund),from:[],targets:[],message:'Hồ sơ này không chuyển nội bộ với quỹ đen.'};
+  if(!partners.length)return {profileName:current.name,fundSide:Boolean(current.fund),from:[],targets:[],message:'Hồ sơ này không chuyển nội bộ với quỹ riêng.'};
   const from=(await getAccounts('asset')).filter(capitalLib.canMoveFund).map(accountOption);
   const targets=await Promise.all(partners.map(async profile=>({profileId:profile.id,profileName:profile.name,accounts:(await inProfile(profile.id,()=>getAccounts('asset'))).filter(capitalLib.canMoveFund).map(accountOption)})));
   return {profileName:current.name,fundSide:Boolean(current.fund),from,targets};
@@ -1920,9 +1920,9 @@ async function subaccountParent(session,parentId){
   return {parent};
 }
 async function postFundTransfer(session,input){
-  const current=profiles.find(item=>item.id===profileKey());if(!current)throw badRequest('Hồ sơ này không chuyển nội bộ với quỹ đen.');
+  const current=profiles.find(item=>item.id===profileKey());if(!current)throw badRequest('Hồ sơ này không chuyển nội bộ với quỹ riêng.');
   const target=fundPartners(current,session).find(item=>item.id===String(input.toProfileId||''));
-  if(!target)throw badRequest('Chỉ chuyển giữa quỹ đen và hồ sơ chủ quỹ.');
+  if(!target)throw badRequest('Chỉ chuyển giữa quỹ riêng và hồ sơ chủ quỹ.');
   const amount=Math.round(Number(input.amount));if(!Number.isFinite(amount)||amount<=0||amount>1e13)throw badRequest('Số tiền không hợp lệ.');
   if(!validDate(input.date))throw badRequest('Ngày không hợp lệ.');
   const fromId=String(input.fromAccountId||''),toId=String(input.toAccountId||'');if(!/^\d+$/.test(fromId)||!/^\d+$/.test(toId))throw badRequest('Chọn tài khoản chuyển và tài khoản nhận.');
@@ -2990,7 +2990,7 @@ async function handleApi(req, res, url) {
     if(sourceId&&amount>0){try{await firefly('/transactions',{method:'POST',body:JSON.stringify({error_if_duplicate_hash:false,apply_rules:true,fire_webhooks:true,transactions:[{type:'transfer',date:input.startDate,amount:String(amount),description:`Gửi tiết kiệm ${payload.name}`,source_id:sourceId,destination_id:String(result.data.id)}]})})}catch(error){await firefly(`/accounts/${result.data.id}`,{method:'DELETE'}).catch(()=>{});clearProfileCaches();throw error}}
     clearProfileCaches();return json(res,201,{data:account(result.data)});
   }
-  // Tạo tài khoản thanh khoản mới (ngân hàng/quỹ hoặc ví tiền mặt) cho hồ sơ hiện tại (kể cả hồ sơ chung như Sonic House).
+  // Tạo tài khoản thanh khoản mới (ngân hàng/quỹ hoặc ví tiền mặt) cho hồ sơ hiện tại (kể cả hồ sơ chung của gia đình).
   if(req.method==='POST'&&url.pathname==='/api/asset-accounts'){
     const input=await readJsonBody(req),name=String(input.name||'').replace(/\s+/g,' ').trim().slice(0,100);
     const accountRole=['defaultAsset','cashWalletAsset'].includes(input.accountRole)?input.accountRole:'defaultAsset';

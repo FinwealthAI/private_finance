@@ -3,8 +3,10 @@
   "appName": "Personal Finwealth",
   "webDir": "www",
   "server": {
-    "url": "http://100.106.119.10:8081",
-    "allowNavigation": ["100.106.119.10"],
+    "url": "http://100.64.0.10:8081",
+    "allowNavigation": [
+      "100.64.0.10"
+    ],
     "errorPath": "offline.html"
   },
   "ios": {
