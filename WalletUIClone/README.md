@@ -13,6 +13,8 @@ docker compose up -d --build wallet-ui
 
 Mở `http://localhost:8081`.
 
+**Chạy thử bằng dữ liệu giả** (không cần Docker, không đụng database thật): `node scripts/sample-data.js --out /tmp/vi-mau --serve` tạo `wallet-ui.db` mẫu (2 hộ, phiên đăng nhập, ngân sách, mục tiêu, bảo hiểm, BHXH, hiếu hỉ, kết nối MCP giả), `profiles.json`, `sample.env` và chạy một Firefly GIẢ; rồi `set -a; . /tmp/vi-mau/sample.env; set +a; node server.js`. Cách dùng chi tiết ở đầu `scripts/sample-data.js`.
+
 ## Đăng nhập
 
 Phải đăng nhập bằng email + mật khẩu của một user Firefly (kiểm tra qua trang đăng nhập web của Firefly; mật khẩu không được lưu). User phải là chủ token của ít nhất một hồ sơ trong `profiles.json`. Chủ (`owner`) của Firefly thấy mọi hồ sơ; user khác chỉ thấy hồ sơ của chính mình và không dùng được bảo hiểm, nhóm hạng mục chung, quản lý kết nối. Phiên giữ 30 ngày, lưu băm trong SQLite (`auth_sessions`) nên rebuild container không làm đăng xuất.
