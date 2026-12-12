@@ -456,16 +456,18 @@ async function getBills(month){
     }).filter(item=>item.name).sort((a,b)=>(b.active-a.active)||String(a.nextDate).localeCompare(String(b.nextDate))||a.name.localeCompare(b.name,'vi'));
     const accountNames=new Map((await getAccounts('asset')).map(item=>[item.id,item.name]));
     for(const row of rows)if(row.rule)row.rule={...row.rule,accountName:accountNames.get(row.rule.accountId)||'(tài khoản đã xóa)',...(row.rule.targetId?{targetName:accountNames.get(row.rule.targetId)||'(tài khoản đã xóa)'}:{})};
-    // Firefly chỉ đánh dấu "đã trả" cho giao dịch chi gắn hóa đơn; hóa đơn thu và đầu tư (thu/chuyển khoản) nhận biết kỳ đã ghi bằng dấu trong ghi chú giao dịch.
-    const markerRows=rows.filter(row=>row.rule?.direction==='invest'||row.rule?.direction==='income');
-    if(markerRows.length){
-      const monthTransactions=await getTransactions(start,end);
-      for(const row of markerRows){
-        row.paidDates=billsLib.paidRuns(row.id,monthTransactions,start,end);row.paid=row.paidDates.length>0;
-        // Kỳ tới đã được ghi (ghi tay trước hạn) thì nhảy sang kỳ sau, giống Firefly làm với hóa đơn chi.
-        const lastDue=row.paidDates.map(item=>item.due).sort().at(-1);
-        if(lastDue&&row.nextDate&&row.nextDate<=lastDue)row.nextDate=billsLib.nextDue({first:row.date,freq:row.repeatFreq,skip:row.skip,from:billsLib.addDays(lastDue,1),endDate:row.endDate});
-      }
+    // Kỳ nào đã trả: Firefly chỉ coi giao dịch chi gắn hóa đơn là trả cho các kỳ đến hạn TRƯỚC ngày giao dịch (ghi trước hạn vẫn bị nhắc quá hạn kỳ tới),
+    // và không biết giao dịch thu/chuyển khoản. Nên tự gán từng giao dịch vào kỳ nó trả (bills.settleBill), nhìn lùi một chu kỳ để thấy cả khoản ghi từ tháng trước.
+    const active=rows.filter(row=>row.active);
+    if(active.length){
+      const lookback=Math.max(...active.map(row=>billsLib.periodMonths(row.repeatFreq,row.skip)));
+      try{
+        const transactions=await getTransactions(`${shiftMonth(month,-lookback)}-01`,end);
+        for(const row of active){
+          const settled=billsLib.settleBill(row,transactions,{start,end});
+          row.paidDates=settled.paidDates;row.paid=row.paidDates.length>0;row.nextDate=settled.nextDate;
+        }
+      }catch(error){console.error(`Hóa đơn định kỳ: không đọc được giao dịch để đối chiếu kỳ đã trả: ${error.message}`)}
     }
     const expected=rows.filter(item=>item.active).reduce((sum,item)=>sum+(item.amountAvg||(item.amountMin+item.amountMax)/2),0);
     const paid=rows.filter(item=>item.paid).length;
