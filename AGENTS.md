@@ -21,3 +21,12 @@ Thay vào đó:
 
 - Không ghi log tên người, số tiền, số tài khoản / thẻ, chẩn đoán hay nội dung chứng từ; log chỉ ghi id nội bộ, số đếm, trạng thái.
 - Không commit dữ liệu thật hay bí mật; ví dụ và test dùng tên, số giả.
+
+## Chỉ nói chuyện với dự án khác qua API / MCP
+
+Bốn dự án (central-brain, comm-radar, private_finance / Ví, health_finwealth) là các thành phần riêng. Một thành phần
+chỉ lấy hay gửi dữ liệu của thành phần khác qua API / MCP mà bên kia mở ra, có token riêng và quyền tối thiểu.
+KHÔNG mở DB, file cấu hình, thư mục dữ liệu hay volume của dự án khác, kể cả chỉ đọc, kể cả làm "đường dự phòng".
+Cần dữ liệu mà bên kia chưa có API: thêm API bên đó (chỉ đọc, đúng phạm vi cần) rồi gọi, không đọc thẳng file.
+Ở đây: Ví mở MCP (`wallet_mcp`); thành phần khác dùng token riêng, vd. Health dùng token dịch vụ
+(`mcp-admin.js service --tools get_health_insurance_data`). Không đọc DB hay file của Health hay dự án khác.
